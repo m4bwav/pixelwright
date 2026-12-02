@@ -1167,6 +1167,21 @@ class TestCommands(Base):
         code, res = self.run_sw("pack", "bad.png", "machine.png", "small.png")
         self.assertEqual(code, 1)
 
+    def test_atlas_packs_mixed_sizes_with_extruded_edges(self):
+        Image.new("RGBA", (8, 8), (255, 0, 0, 255)).save(self.dir / "small.png")
+        Image.new("RGBA", (20, 12), (0, 0, 255, 255)).save(self.dir / "wide.png")
+        code, res = self.run_sw("atlas", "at.png", "machine.png", "small.png", "wide.png", "--max", "64")
+        self.assertEqual((code, res["sprites"]), (0, 3))
+        data = json.loads((self.dir / "at.json").read_text())
+        sheet = np.array(Image.open(self.dir / "at.png").convert("RGBA"))
+        f = data["frames"]["small.png"]["frame"]
+        self.assertEqual((f["w"], f["h"]), (8, 8))
+        self.assertEqual(tuple(sheet[f["y"] - 1, f["x"]]), (255, 0, 0, 255))  # extruded edge, not a gap
+        code, res = self.run_sw("atlas", "two.png", "machine.png", "small.png", "wide.png", "--max", "40")
+        self.assertEqual((code, len(res["pages"])), (0, 2))
+        code, res = self.run_sw("atlas", "no.png", "machine.png", "--max", "16")
+        self.assertEqual(code, 1)
+
     def test_review_page_lists_and_hides_decided(self):
         self.frames(brief(use=PULSE))
         code, page = self.run_sw("review", ".", "--print-page")

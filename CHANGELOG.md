@@ -4,6 +4,15 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261201-1 · 2026-12-01 · 0.32.0: atlas (mixed-size sprites into engine atlas pages)
+- because: technique harvest d12-praxinoscope (DozenTwelve/Praxinoscope, MIT, its `export` command; written fresh)
+- files: pxw.py (`shelf_pack`, `cmd_atlas`, usage text), tests/test_pxw.py (1 test), pixelwright-make SKILL.md
+  (engine bullets), plugin.json, pxw.py VERSION
+- `pack` refuses mixed sizes. `atlas` shelf-packs any sizes tallest first into `--max` pages, repeats each
+  sprite's edge pixels `--extrude` times and writes TexturePacker hash JSON. On 26 sprites (24 of 32x48, one 96,
+  one 32): padded strip fill 0.197, atlas fill 0.471, edge leaks 966 without extrude, 0 with it; held-out set the
+  same fill and 2 leaks to 0.
+
 ### C-20261121-2 · 2026-11-21 · 0.31.0: rigid_shape_drift (report-only)
 - because: user request (books round 7, track 74: Thomas and Johnston, The Illusion of Life, PDF p. 466, Doorknob)
 - files: pxw.py (`_rigid_drift`, `gates`), tests/test_pxw.py (TestRound2Gates, 1 test), pixelwright-animate
