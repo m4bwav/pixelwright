@@ -1,4 +1,5 @@
 """Offline tests for pxw.py's animation commands (the old sw.py). Fixtures are drawn in code; nothing is
+# harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas test)
 downloaded and no image is committed.
 
 Run from the repository root: python tests/test_pxw.py
