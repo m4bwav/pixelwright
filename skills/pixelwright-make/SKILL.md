@@ -152,6 +152,9 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
   credit its author; plain-backdrop reference only, scenery leaks into a ground strip). Its 4x grid is soft:
   auto snap missed it on 4/4 sheets, so force `pxw.py snap sheet.png s.png --scale 4 --offset 0,0` (192x192),
   then `bg`, `palette`, and `pxw.py dirs s.png frames/ --grid 6x4` (24 frames, walk baselines per row).
+- Many finished sprites of mixed sizes for one engine: `pxw.py atlas out.png a.png b.png ... --max 2048 --pad 2
+  --extrude 1` shelf-packs them into pages with TexturePacker hash JSON (Phaser `load.atlas`, PixiJS). Keep
+  `--extrude 1`: without it filtering sampled 966 off-colour edge pixels on a 26-sprite test set, with it 0.
 - Engine import (point filter, no compression, integer pixels per unit): the engine plugin, named, not configured.
 - Other fixers: Pixel Snapper, unfake, proper-pixel-art (artwright-pixel's references). Use one when the human
   already has it; compare with `aw.py pixel` and keep whichever scores cleaner.

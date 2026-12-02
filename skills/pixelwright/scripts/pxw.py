@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -44,6 +45,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   font    <atlas.png> <out.ttf> --grid CxR --chars S [--px WxH] [--baseline N] [--mono]
                                                              atlas to TTF (needs fontTools); empty cells = missing
   pack    <out.png> <frame.png>...                           horizontal strip in the order given
+  atlas   <out.png> <img.png>... [--max 2048] [--pad 2] [--extrude 1]  mixed-size sprites shelf-packed into
+                                                             pages + TexturePacker hash JSON (Phaser, PixiJS)
   review  <dir> [--port 8765] [--extra items.json]           click page; every click saves <dir>/picks.json
   doctor                                                     versions, dependencies, artwright's aw.py
 
@@ -62,7 +65,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "0.31.0"
+VERSION = "0.32.0"
 
 try:
     import numpy as np
@@ -5240,6 +5243,68 @@ def extrude_sheet(frames, n):
     return sheet, [dict(x=i * cw + n, y=n, w=w, h=h) for i in range(len(frames))]
 
 
+# harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01
+def shelf_pack(sizes, maxside):
+    """Place (w, h) boxes on shelves, tallest first, opening a new page when one is full.
+    Returns [(page, x, y)] in input order and each page's used (w, h)."""
+    order = sorted(range(len(sizes)), key=lambda i: (-sizes[i][1], -sizes[i][0], i))
+    pages, where = [], [None] * len(sizes)
+    for i in order:
+        w, h = sizes[i]
+        if w > maxside or h > maxside:
+            fail(f"item {i} is {w}x{h}, larger than --max {maxside}")
+        for pi, pg in enumerate(pages):
+            spot = None
+            for sh in pg["shelves"]:  # [y, height, x used]
+                if h <= sh[1] and sh[2] + w <= maxside:
+                    spot = (sh[2], sh[0]); sh[2] += w; break
+            if spot is None and pg["top"] + h <= maxside:
+                pg["shelves"].append([pg["top"], h, w]); spot = (0, pg["top"]); pg["top"] += h
+            if spot:
+                where[i] = (pi, *spot); break
+        else:
+            pages.append({"shelves": [[0, h, w]], "top": h}); where[i] = (len(pages) - 1, 0, 0)
+    used = []
+    for pi, pg in enumerate(pages):
+        used.append((max(sh[2] for sh in pg["shelves"]), pg["top"]))
+    return where, used
+
+
+def cmd_atlas(a):
+    """Sprites of any size into atlas pages: each padded by --extrude copies of its edge pixels (filtering never
+    samples a neighbour) and --pad transparent pixels, shelf-packed. JSON is TexturePacker's hash format."""
+    need_deps()
+    e, pad = a.extrude, a.pad
+    ims = [np.array(Image.open(p).convert("RGBA")) for p in a.images]
+    names = [Path(p).stem for p in a.images]
+    if len(set(names)) != len(names):
+        fail("two images share a file name; frame keys would clash")
+    boxes = [(im.shape[1] + 2 * e + pad, im.shape[0] + 2 * e + pad) for im in ims]
+    where, used = shelf_pack(boxes, a.max)
+    outp = Path(a.out)
+    paths = [outp] if len(used) == 1 else [outp.with_name(f"{outp.stem}-{i}{outp.suffix}") for i in range(len(used))]
+    sheets = [np.zeros((uh, uw, 4), np.uint8) for uw, uh in used]
+    frames = [dict() for _ in used]
+    for im, nm, (pi, x, y) in zip(ims, names, where):
+        h, w = im.shape[:2]
+        sheets[pi][y:y + h + 2 * e, x:x + w + 2 * e] = np.pad(im, ((e, e), (e, e), (0, 0)), mode="edge") if e else im
+        r = dict(x=x + e, y=y + e, w=w, h=h)
+        frames[pi][nm + ".png"] = dict(frame=r, rotated=False, trimmed=False,
+                                      spriteSourceSize=dict(x=0, y=0, w=w, h=h), sourceSize=dict(w=w, h=h))
+    area = sum(im.shape[0] * im.shape[1] for im in ims)
+    pages = []
+    for i, (pth, sh) in enumerate(zip(paths, sheets)):
+        Image.fromarray(sh).save(pth)
+        meta = dict(app="pixelwright pxw.py atlas", version=VERSION, image=pth.name, format="RGBA8888",
+                    size=dict(w=sh.shape[1], h=sh.shape[0]), scale="1", extrude=e, padding=pad)
+        if len(paths) > 1:
+            meta["related_multi_packs"] = [p.with_suffix(".json").name for j, p in enumerate(paths) if j != i]
+        pth.with_suffix(".json").write_text(json.dumps(dict(frames=frames[i], meta=meta), indent=1), encoding="utf-8")
+        pages.append(dict(image=str(pth), size=[sh.shape[1], sh.shape[0]], frames=len(frames[i])))
+    total = sum(s.shape[0] * s.shape[1] for s in sheets)
+    out(dict(ok=True, pages=pages, sprites=len(ims), fill=round(area / total, 3)))
+
+
 # ---- review page ----
 
 def review_items(root, decided):
@@ -6163,6 +6228,13 @@ def main(argv=None):
     c.add_argument("out")
     c.add_argument("frames", nargs="+")
     c.set_defaults(fn=cmd_pack)
+    c = sub.add_parser("atlas", help="mixed-size sprites shelf-packed into pages + TexturePacker hash JSON, edges extruded")
+    c.add_argument("out")
+    c.add_argument("images", nargs="+")
+    c.add_argument("--max", type=int, default=2048, help="page side in pixels")
+    c.add_argument("--pad", type=int, default=2, help="transparent gap between sprites")
+    c.add_argument("--extrude", type=int, default=1, help="edge pixels repeated around each sprite")
+    c.set_defaults(fn=cmd_atlas)
     c = sub.add_parser("review")
     c.add_argument("dir")
     c.add_argument("--port", type=int, default=8765)
