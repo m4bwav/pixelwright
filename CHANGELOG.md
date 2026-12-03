@@ -4,6 +4,14 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261202-4 · 2026-12-02 · 0.35.0: fxcheck wisps and hold endings, tail and centre reports
+- because: technique harvest of baenv/beanfx (MIT), its craft gates for one-shots (fade to wisps at most 5 % of the
+  peak, no wasted blank cell, a held ending, a centred cell), written fresh from the harvest notes, no code copied
+- files: pxw.py (`cmd_fxcheck`, fxcheck parser), tests/test_pxw.py (test_fxcheck_beanfx_tail_hold_centre),
+  pixelwright-animate references/timing-and-gates.md (fxcheck section), plugin.json, pxw.py VERSION
+- every run reports `trailing_empty`, `tail_ratio`, `centre_offset_px`; `--wisps [share]` and `--hold` replace the
+  empty-end gate for effects that fade to wisps or end held. Held out: beanfx's meteor (180 frames) and sigil (90)
+  demo sheets fail the plain gate and pass `--wisps` at tail ratios 0.015 and 0.0008. The default gate is unchanged.
 ### C-20261202-3 · 2026-12-02 · 0.34.1: tells (speckle, even detail, exact mirror)
 - because: technique harvest aseprite-ai-artist (with-pebbly/aseprite-ai-artist, MIT, rules/92 generated-art tells;
   written fresh from the harvest notes, no code copied): the tells aw.py pixel does not measure

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas)
+# harvestwright: beanfx https://github.com/baenv/beanfx post - 2026-12-02 (fxcheck trailing_empty, tail_ratio, centre_offset_px, --wisps, --hold; MIT, clean room)
 # harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (anim --light-layer, fxcheck; MIT, after Hugo Duprez's two-buffer method)
 # harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
@@ -44,7 +45,7 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   anim    <frames> <outdir> --light-layer [--light-steps 4] [--light-floor 96]
                                                              soft-alpha effect -> palette sheet (Bayer-dithered
                                                              mid alpha) + additive <name>_light.png glow sheet
-  fxcheck <sheet.json> [--loop]                              effect gates: one-shot ends empty, no edge clip,
+  fxcheck <sheet.json> [--loop|--hold|--wisps [S]]            effect gates: one-shot ends empty, no edge clip,
                                                              empty/duplicate frames, loop seam
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
                                                              first/last-frame stills on a floor strip for a
@@ -78,7 +79,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.34.1"
+VERSION = "0.35.0"
 
 try:
     import numpy as np
@@ -3527,6 +3528,8 @@ def cmd_fxcheck(a):
     edge (the effect is clipped), empty and duplicate neighbouring frames counted, and for a loop the seam (last to
     first) no bigger than the largest step inside, the rule `gates` uses."""
     need_deps()
+    if sum((bool(a.loop), bool(a.hold), a.wisps is not None)) > 1:
+        fail("pick one ending: --loop, --hold or --wisps")
     frames, d = _sheet_frames(a.sheet)
     if not frames:
         fail("the sheet has no frames")
@@ -3538,6 +3541,20 @@ def cmd_fxcheck(a):
     dup = sum(1 for i in range(len(frames) - 1) if np.array_equal(frames[i], frames[i + 1]))
     res = dict(frames=len(frames), loop=bool(a.loop), empty_frames=sum(1 for v in vis if not v.any()),
                dup_adjacent=dup, edge_clip_px=clip, last_coverage=round(float(vis[-1].mean()), 4))
+    # beanfx craft gates: blank cells wasted at the end, the tail's share of the peak, a lopsided cell
+    counts = [int(v.sum()) for v in vis]
+    trail = 0
+    while trail < len(counts) and counts[-1 - trail] == 0:
+        trail += 1
+    last_drawn = counts[-1 - trail] if trail < len(counts) else 0
+    res["trailing_empty"] = trail
+    tail = last_drawn / max(max(counts), 1)
+    res["tail_ratio"] = round(tail, 4)
+    union = np.logical_or.reduce(vis)
+    if union.any():
+        ys, xs = np.nonzero(union)
+        h, w = union.shape
+        res["centre_offset_px"] = [int(xs.min() - (w - 1 - xs.max())), int(ys.min() - (h - 1 - ys.max()))]
     ok = clip == 0
     if a.loop:
         if len(frames) > 2:
@@ -3545,6 +3562,12 @@ def cmd_fxcheck(a):
             res["seam_px"] = int((frames[-1] != frames[0]).any(-1).sum())
             res["loop_seam_ok"] = res["seam_px"] <= max(steps)
             ok = ok and res["loop_seam_ok"]
+    elif a.hold:
+        res["ends_on_hold"] = bool(vis[-1].any())
+        ok = ok and res["ends_on_hold"]
+    elif a.wisps is not None:
+        res["ends_in_wisps"] = trail <= 1 and tail <= a.wisps
+        ok = ok and res["ends_in_wisps"]
     else:
         res["ends_empty"] = not vis[-1].any()
         ok = ok and res["ends_empty"]
@@ -6521,6 +6544,10 @@ def main(argv=None):
     c = sub.add_parser("fxcheck", help="effect sheet gates: one-shot ends empty, no edge clipping, dup/empty frames, loop seam")
     c.add_argument("sheet", help="the sheet's JSON (pxw anim or TexturePacker array/hash); image beside it")
     c.add_argument("--loop", action="store_true", help="a looping effect: check the seam instead of the empty end")
+    c.add_argument("--hold", action="store_true", help="the effect ends on a held state the engine keeps: last frame must be drawn")
+    c.add_argument("--wisps", type=float, nargs="?", const=0.05, default=None,
+                   help="one-shot fades to wisps: at most one blank cell at the end and the last drawn frame at most "
+                        "this share of the peak's pixels (default 0.05; after baenv/beanfx)")
     c.set_defaults(fn=cmd_fxcheck)
     c = sub.add_parser("overlap", help="silhouette-overlap gate: repaint outline vs its guide render (IoU)")
     c.add_argument("guide", help="the guide render (alpha, or a flat background)")
