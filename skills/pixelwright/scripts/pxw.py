@@ -11,6 +11,10 @@
 # harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (gait, anim --ground-speed; MIT, idea only, clean room)
 # harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (locality, unpad --before/--edit; MIT, idea only, clean room)
 # harvestwright: gh-pixelbolt https://github.com/skulitom/Pixelbolt tier - 2026-12-03 (nineslice; MIT, idea from its craft notes, clean room)
+# harvestwright: sg-chroma-alpha https://github.com/aldegad/sprite-gen/blob/main/docs/chroma-alpha.md tier - 2026-12-03 (bg --key measured|auto; Apache-2.0, clean room)
+# harvestwright: sg-pixel-unfake https://github.com/aldegad/sprite-gen/blob/main/docs/pixel-unfake.md tier - 2026-12-03 (snap --pitch-fallback runlen; Apache-2.0, clean room)
+# harvestwright: sg-loop-repair https://github.com/aldegad/sprite-gen/blob/main/docs/loop-repair.md tier - 2026-12-03 (loopcheck, fxcheck --loop, find-loop velocity; Apache-2.0, clean room)
+# harvestwright: sg-breathe-recolor https://github.com/aldegad/sprite-gen/blob/main/docs/breathing.md tier - 2026-12-03 (idle-breathe; Apache-2.0, clean room)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -96,7 +100,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.40.0"
+VERSION = "0.41.0"
 
 try:
     import numpy as np
@@ -3245,6 +3249,80 @@ def cmd_breathe(a):
              files=paths, fps=a.fps))
 
 
+# harvestwright: sg-breathe-recolor https://github.com/aldegad/sprite-gen/blob/main/docs/breathing.md tier - 2026-12-03 (idle-breathe; Apache-2.0, written fresh from the notes)
+BREATHE_MAX_GAIN = 0.25
+
+
+def idle_breathe_frames(still, frames=4, gain=0.2, neck=None, chest=None, hip=None, axis=None):
+    """Standing idle breath from one still: every row between the neck and hip lines is widened about the torso
+    axis by gain x a triangle envelope (0 at the neck and hip, 1 at the chest row), nearest-neighbour, so head and
+    legs never move and no colour is added. Frame k uses gain x (1 - cos(2 pi k / frames)) / 2: 0, g/2, g, g/2 for
+    four. Rows default from the alpha box: neck 25 %, chest 35 %, hip 60 % of its height; the axis is the opaque
+    centre of the torso rows. After aldegad/sprite-gen docs/breathing.md, pixel mode (Apache-2.0)."""
+    if gain > BREATHE_MAX_GAIN:
+        raise ValueError(f"--gain {gain} is over {BREATHE_MAX_GAIN}: the chest would tear; lower --gain")
+    al = still[..., 3] > 0
+    if not al.any():
+        raise ValueError("the still is empty")
+    ys, xs = np.nonzero(al)
+    top, bot = int(ys.min()), int(ys.max())
+    hgt = bot - top + 1
+    neck = top + int(round(0.25 * hgt)) if neck is None else neck
+    chest = top + int(round(0.35 * hgt)) if chest is None else chest
+    hip = top + int(round(0.60 * hgt)) if hip is None else hip
+    if not neck < chest < hip:
+        raise ValueError(f"need neck < chest < hip rows, got {neck}, {chest}, {hip}")
+    if axis is None:
+        tx = np.nonzero(al[neck:hip + 1])[1]
+        axis = (tx.min() + tx.max() + 1) / 2.0
+    h, w = al.shape
+    env = np.zeros(h)
+    for y in range(neck + 1, hip):
+        env[y] = (y - neck) / (chest - neck) if y <= chest else (hip - y) / (hip - chest)
+    out_frames = []
+    cx = np.arange(w) + 0.5
+    for k in range(frames):
+        g = gain * (1 - math.cos(2 * math.pi * k / frames)) / 2
+        f = still.copy()
+        for y in range(neck + 1, hip):
+            s = g * env[y]
+            if s <= 0:
+                continue
+            src = np.floor(axis + (cx - axis) / (1 + s)).astype(int)
+            okx = (src >= 0) & (src < w)
+            row = np.zeros_like(still[y])
+            row[okx] = still[y, src[okx]]
+            f[y] = row
+        out_frames.append(f)
+    pal = {tuple(c) for c in still[al].tolist()}
+    changed = [int((f != still).any(-1).sum()) for f in out_frames]
+    head = sum(int((f[:neck + 1] != still[:neck + 1]).any(-1).sum()) for f in out_frames)
+    legs = sum(int((f[hip:] != still[hip:]).any(-1).sum()) for f in out_frames)
+    offp = sum(sum(1 for c in f[f[..., 3] > 0].tolist() if tuple(c) not in pal) for f in out_frames)
+    return out_frames, dict(rows=dict(neck=neck, chest=chest, hip=hip), axis=round(float(axis), 2), gain=gain,
+                            changed_px=changed, head_changed=head, legs_changed=legs, off_palette=offp)
+
+
+def cmd_idle_breathe(a):
+    need_deps()
+    still = load_u8(a.still)
+    try:
+        frames, info = idle_breathe_frames(still, a.frames, a.gain, a.neck_row, a.chest_row, a.hip_row, a.axis_x)
+    except ValueError as e:
+        out(dict(ok=False, error=str(e)), 2)
+    od = Path(a.outdir)
+    od.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for i, f in enumerate(frames):
+        p = od / f"{a.name}_{i}.png"
+        save_u8(f, str(p))
+        paths.append(p.as_posix())
+    sheet = od / f"{a.name}-{len(frames)}f.png"
+    save_u8(np.concatenate(frames, axis=1), str(sheet))
+    ok = info["head_changed"] == 0 and info["legs_changed"] == 0 and info["off_palette"] == 0
+    out(dict(ok=ok, frames=len(frames), sheet=sheet.as_posix(), files=paths, **info), 0 if ok else 1)
+
+
 def _anim_load(inputs):
     """Frames (RGBA u8) and durations in ms from one animated file (GIF, APNG, WebP) or several stills."""
     frames, durs = [], []
@@ -3639,8 +3717,14 @@ def cmd_fxcheck(a):
         if len(frames) > 2:
             steps = [int((frames[j] != frames[j + 1]).any(-1).sum()) for j in range(len(frames) - 1)]
             res["seam_px"] = int((frames[-1] != frames[0]).any(-1).sum())
-            res["loop_seam_ok"] = res["seam_px"] <= max(steps)
+            res.update(loop_metrics(frames))  # sg-loop-repair: seam over the median step, no jump frame
             ok = ok and res["loop_seam_ok"]
+        else:
+            res["loop_seam_ok"] = None
+            res["warn"] = "a loop needs at least 3 frames to check its seam"
+            ok = False
+        if res["empty_frames"] == len(frames):
+            ok = False
     elif a.hold:
         res["ends_on_hold"] = bool(vis[-1].any())
         ok = ok and res["ends_on_hold"]
@@ -3744,22 +3828,97 @@ def _video_frames(path):
         shutil.rmtree(td, ignore_errors=True)
 
 
-def _loop_search(al, least):
-    """Window [i, j) of at least `least` frames whose wrap jump (frame j back to frame i) is smallest, reported
-    against the median step between neighbouring frames (under 1: the seam is smoother than a normal step)."""
+def _loop_search(al, least, radius=3, beta=5.0):
+    """Window [i, j) of at least `least` frames whose wrap (frame j back to frame i) costs least, reported
+    against the median step between neighbouring frames (under 1: the seam is smoother than a normal step). The
+    cost is Gaussian-windowed (radius 3) over the frames around both ends: position distance plus beta (5) times
+    velocity distance, so the cut also lands on the same phase of a flicker or sway (sg-loop-repair, after
+    aldegad/sprite-gen docs/loop-repair.md, Apache-2.0); dvel_over_step is the velocity mismatch at the cut."""
     n = len(al)
     if n <= least:
         return None
-    v = np.stack([f.astype(np.float32) for f in al])
-    step = float(np.median([np.abs(v[i + 1] - v[i]).mean() for i in range(n - 1)]))
+    v = np.stack([f.astype(np.float32) for f in al]).reshape(n, -1)
+    dv = v[1:] - v[:-1]
+    D = np.zeros((n, n), np.float32)
+    V = np.zeros((n, n), np.float32)
+    for i in range(n):
+        D[i, i + 1:] = np.abs(v[i + 1:] - v[i]).mean(1)
+        if i < n - 1:
+            V[i, i + 1:n - 1] = np.abs(dv[i + 1:] - dv[i]).mean(1)
+    D, V = D + D.T, V + V.T
+    step = float(np.median([D[i, i + 1] for i in range(n - 1)]))
+    ks = np.arange(-radius, radius + 1)
+    wk = np.exp(-0.5 * (ks / max(radius / 2, 1e-6)) ** 2)
     best = None
     for i in range(n - least):
-        d = np.abs(v[i + least:] - v[i]).reshape(n - i - least, -1).mean(1)
-        k = int(d.argmin())
-        if best is None or d[k] < best[0]:
-            best = (float(d[k]), i, i + least + k)
+        for j in range(i + least, n):
+            ok = (i + ks >= 0) & (j + ks < n - 1)
+            if not ok.any():
+                c = float(D[i, j])
+                pos, vel = c, 0.0
+            else:
+                w = wk[ok]
+                pos = float((w * D[i + ks[ok], j + ks[ok]]).sum() / w.sum())
+                vel = float((w * V[i + ks[ok], j + ks[ok]]).sum() / w.sum())
+                c = pos + beta * vel
+            if best is None or c < best[0]:
+                best = (c, i, j, float(D[i, j]), vel)
     return dict(start=best[1], end=best[2], frames=best[2] - best[1],
-                jump_over_step=round(best[0] / max(step, 1e-6), 2))
+                jump_over_step=round(best[3] / max(step, 1e-6), 2), dvel_over_step=round(best[4] / max(step, 1e-6), 2))
+
+
+# harvestwright: sg-loop-repair https://github.com/aldegad/sprite-gen/blob/main/docs/loop-repair.md tier - 2026-12-03 (loopcheck, fxcheck --loop gate, find-loop velocity term; Apache-2.0, written fresh from the notes)
+JUMP_FLOW_OFF, SEAM_OVER_MEDIAN = 3.0, 2.0
+
+
+def loop_metrics(frames):
+    """Seam and jump readings of a loop, all in units of the median step (mean absolute RGBA change between
+    neighbouring frames, the wrap excluded). seam_over_median: the wrap step (last to first). flow_off per frame:
+    its distance from the midpoint of its two neighbours (cyclic); 3.0 or more is a jump frame (an ordinary walk
+    reads up to about 1.65). jolt_index: mean |step - mean of its two neighbour steps|, reported only.
+    loop_seam_ok: seam_over_median <= 2.0 and no jump frame. loop_seam_ok_max keeps the older rule (wrap step no
+    bigger than the largest inner step), which a clip with one big inner jump passes because the jump raises its
+    own bar. After aldegad/sprite-gen docs/loop-repair.md (Apache-2.0)."""
+    v = [f.astype(np.float32) for f in frames]
+    n = len(v)
+    steps = [float(np.abs(v[(i + 1) % n] - v[i]).mean()) for i in range(n)]
+    med = max(float(np.median(steps[:-1])), 1e-6)
+    S = np.array(steps)
+    off = [float(np.abs(v[i] - (v[i - 1] + v[(i + 1) % n]) / 2).mean()) / med for i in range(n)]
+    jumps = [i for i, o in enumerate(off) if o >= JUMP_FLOW_OFF]
+    som = steps[-1] / med
+    px = [int((frames[j] != frames[j + 1]).any(-1).sum()) for j in range(n - 1)]
+    seam_px = int((frames[-1] != frames[0]).any(-1).sum())
+    return dict(seam_over_median=round(som, 2),
+                jolt_index=round(float(np.mean(np.abs(S - (np.roll(S, 1) + np.roll(S, -1)) / 2))) / max(float(np.median(S)), 1e-6), 2),
+                max_flow_off=round(max(off), 2), max_flow_off_at=int(np.argmax(off)), jump_frames=jumps,
+                loop_seam_ok_max=seam_px <= max(px), loop_seam_ok=bool(som <= SEAM_OVER_MEDIAN and not jumps))
+
+
+def cmd_loopcheck(a):
+    """Loop gate on a GIF, a folder of frames or a horizontal strip: seam over the median step, jump frames by
+    flow-off, jolt; --find-loop also picks the best loop window (position plus velocity match)."""
+    need_deps()
+    src = Path(a.input)
+    if src.is_dir():
+        frames = [load_u8(str(f)) for f in sorted(src.glob("*.png"))]
+    elif src.suffix.lower() == ".gif":
+        im = Image.open(src)
+        frames = []
+        for k in range(getattr(im, "n_frames", 1)):
+            im.seek(k)
+            frames.append(np.array(im.convert("RGBA")))
+    else:
+        img = load_u8(str(src))
+        fw = int(a.frame_width or img.shape[0])
+        frames = [img[:, x:x + fw] for x in range(0, img.shape[1] - fw + 1, fw)]
+    if len(frames) < 3:
+        fail("need at least 3 frames", frames=len(frames))
+    res = dict(frames=len(frames), **loop_metrics(frames))
+    if a.find_loop:
+        res["loop"] = _loop_search(frames, a.loop_min)
+    res["ok"] = res["loop_seam_ok"]
+    out(res, 0 if res["ok"] else 1)
 
 
 # harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/gait_loop.py tier - 2026-12-02 (MIT, idea only)
@@ -5157,6 +5316,62 @@ def snap_grid(a, scale=None, offset=None, smax=64, elastic=None):
                       if elastic else {}))
 
 
+# harvestwright: sg-pixel-unfake https://github.com/aldegad/sprite-gen/blob/main/docs/pixel-unfake.md tier - 2026-12-03 (snap --pitch-fallback runlen; Apache-2.0, written fresh from the notes)
+def runlen_pitch(a, step=30, smax=64):
+    """Pitch of a fake pixel-art upscale from its same-colour runs, a second estimate beside detect_scale's edge
+    coherence. Along every row (x) and column (y) a run ends where any channel jumps by more than `step`; runs of
+    one pixel are blend seams between two blocks and are folded away, runs touching the image edge are cut short
+    and dropped. The modal run length per axis is the pitch; the two axes are averaged when within 20 %.
+    After aldegad/sprite-gen docs/pixel-unfake.md (Apache-2.0)."""
+    f = a.astype(np.int16)
+    res = {}
+    for name, axis in (("x", 1), ("y", 0)):
+        d = np.abs(np.diff(f, axis=axis)).max(-1) > step
+        if axis == 0:
+            d = d.T
+        hist = np.zeros(smax + 1, np.int64)
+        for row in d:
+            cuts = np.nonzero(row)[0]
+            if len(cuts) < 2:
+                continue
+            runs = np.diff(cuts)
+            runs = runs[(runs > 1) & (runs <= smax)]
+            np.add.at(hist, runs, 1)
+        hist[:2] = 0
+        res[name] = (int(hist.argmax()) if hist.any() else 0, int(hist.sum()))
+    px, py = res["x"][0], res["y"][0]
+    pitch = None
+    if px >= 2 and py >= 2:
+        pitch = (px + py) / 2 if abs(px - py) / max(px, py) <= 0.2 else None
+    elif max(px, py) >= 2:
+        pitch = float(max(px, py))
+    return pitch, dict(runlen=[px, py], runs=[res["x"][1], res["y"][1]])
+
+
+def snap_with_fallback(a, scale=None, offset=None, smax=64, elastic=None, fallback="runlen"):
+    """snap_grid, then the run-length crosscheck: when auto detection found no grid on either axis, snap again at
+    the modal run length with elastic cuts (pitch_source runlen); when both found a pitch and they sit near a
+    factor of 2 or 3 apart, warn (harmonic) and keep the detected one."""
+    img, info = snap_grid(a, scale, offset, smax, elastic)
+    if scale or fallback == "off":
+        return img, info
+    pitch, rl = runlen_pitch(a, smax=smax)
+    info.update(rl)
+    info["pitch_source"] = "coherence" if info["scale"] != [1, 1] else "none"
+    if info["scale"] == [1, 1]:
+        if pitch:
+            img, info2 = snap_grid(a, pitch, None, smax, True)
+            coh = info.get("coherence")
+            info = dict(info2, **rl, pitch_source="runlen", detected=True, coherence=coh)
+    elif pitch:
+        s = max(info["scale"])
+        r = max(s, pitch) / min(s, pitch)
+        if any(abs(r - k) <= 0.15 * k for k in (2, 3)):
+            info.setdefault("warnings", []).append(
+                f"harmonic: coherence scale {s} and run length {pitch} differ by about {round(r)}x; kept {s}")
+    return img, info
+
+
 def _flood(near, seeds):
     """Pixels of `near` 4-connected to any seed."""
     h, w = near.shape
@@ -5239,6 +5454,126 @@ def chroma_key(a, key="green", ramp=None):
     return b, dict(key=[int(v) for v in k], ramp=[lo, hi], soft=bool(ramp),
                    cleared=int((was & (alpha == 0)).sum()), partial=int(((alpha > 0) & (alpha < 255)).sum()),
                    despilled=int(spill.sum()))
+
+
+# harvestwright: sg-chroma-alpha https://github.com/aldegad/sprite-gen/blob/main/docs/chroma-alpha.md tier - 2026-12-03 (bg --key measured|auto; Apache-2.0, written fresh from the notes)
+def _flood_fast(near, seeds):
+    """Pixels of `near` 4-connected to any seed, by Pillow's C flood fill (big renders flood in milliseconds)."""
+    im = Image.fromarray(near.astype(np.uint8)).copy()  # floodfill does not write into an array-backed image
+    for y, x in seeds:
+        if im.getpixel((int(x), int(y))) == 1:
+            ImageDraw.floodfill(im, (int(x), int(y)), 2)
+    return np.array(im) == 2
+
+
+def _hue_deg(rgb):
+    r, g, b = (rgb[..., i].astype(np.float64) for i in range(3))
+    mx, mn = np.maximum(np.maximum(r, g), b), np.minimum(np.minimum(r, g), b)
+    d = np.where(mx > mn, mx - mn, 1.0)
+    h = np.where(mx == r, (g - b) / d % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4))
+    return h * 60.0, np.where(mx > 0, (mx - mn) / np.maximum(mx, 1), 0.0)
+
+
+def _ring_background(rgb, band=4):
+    """Background colour as the mode of a ring just inside the border (colours binned at 4 levels a channel, the
+    median of the winning bin) and its spread (the median per-channel distance of the ring pixels in that bin's
+    neighbourhood)."""
+    h, w = rgb.shape[:2]
+    m = np.zeros((h, w), bool)
+    m[:band], m[-band:], m[:, :band], m[:, -band:] = True, True, True, True
+    px = rgb[m].astype(np.int32)
+    key = ((px[:, 0] >> 2) << 12) | ((px[:, 1] >> 2) << 6) | (px[:, 2] >> 2)
+    vals, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+    bg = np.median(px[inv.reshape(-1) == int(np.argmax(cnt))], axis=0)
+    d = np.abs(px - bg).max(1)
+    spread = float(np.median(d[d <= 40])) if (d <= 40).any() else 0.0
+    return bg, spread
+
+
+def measured_key(a, floor=26.0, edge=2, pocket=5):
+    """Key a render on whatever background the model actually painted. The background is measured from the
+    border ring (mode and spread), not assumed to be pure green. Background-like: every channel within
+    max(floor, 4 x spread) of it, or, on a saturated background, the same hue within 30 degrees and saturation
+    within 0.25 at another brightness (a shaded key, not a paler subject).
+    Only background-like pixels connected to the border are keyed, so a subject that wears the key colour inside
+    survives; enclosed background pockets of `pocket`+ pixels go too on a saturated background. Then a line unmix
+    in the `edge`-pixel band next to the keyed set: alpha is where the observed colour falls on the line from the
+    background B to the nearest solid subject colour P, and the pixel is written as P, so no key tint survives.
+    After aldegad/sprite-gen docs/chroma-alpha.md (Apache-2.0)."""
+    rgb = a[..., :3].astype(np.float64)
+    h, w = rgb.shape[:2]
+    bg, spread = _ring_background(a[..., :3])
+    tol = max(floor, 4 * spread)
+    near = np.abs(rgb - bg).max(-1) <= tol
+    hb, sb = _hue_deg(bg[None, None].astype(np.float64))
+    sat = float(sb[0, 0]) >= 0.35
+    if sat:
+        hp, sp = _hue_deg(rgb)
+        dh = np.abs((hp - float(hb[0, 0]) + 180) % 360 - 180)
+        near |= (dh <= 30) & (np.abs(sp - float(sb[0, 0])) <= 0.25)  # a shade of the key, not a paler subject
+    near |= a[..., 3] < 128
+    seeds = [(y, x) for y in range(h) for x in (0, w - 1)] + [(y, x) for x in range(w) for y in (0, h - 1)]
+    keyed = _flood_fast(near, seeds)
+    pockets = 0
+    if sat:
+        left = near & ~keyed
+        im = Image.fromarray(left.astype(np.uint8)).copy()
+        for y, x in zip(*np.nonzero(left)):
+            if im.getpixel((int(x), int(y))) != 1:
+                continue
+            ImageDraw.floodfill(im, (int(x), int(y)), 3)
+            part = np.array(im) == 3
+            if part.sum() >= pocket:
+                keyed |= part
+                pockets += 1
+            im = Image.fromarray(np.where(part, 4, np.array(im)).astype(np.uint8)).copy()
+    subj = ~keyed
+    band = subj & _dilate(keyed, edge)
+    solid = subj & ~band
+    # P: colour of the nearest solid pixel, grown outward one ring at a time
+    P = np.where(solid[..., None], rgb, 0.0)
+    have = solid.copy()
+    for _ in range(edge + 2):
+        if have[band].all():
+            break
+        acc, n = np.zeros_like(rgb), np.zeros((h, w))
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            m = _shift(have, dy, dx, False)
+            acc += _shift(P, dy, dx, 0.0) * m[..., None]
+            n += m
+        new = (n > 0) & ~have
+        P[new] = acc[new] / n[new][:, None]
+        have |= new
+    alpha = np.where(keyed, 0.0, 1.0)
+    out_rgb = rgb.copy()
+    m = band & have
+    if m.any():
+        d = P[m] - bg
+        t = ((rgb[m] - bg) * d).sum(1) / np.maximum((d * d).sum(1), 1e-6)
+        alpha[m] = np.clip(t, 0.0, 1.0)
+        out_rgb[m] = P[m]
+    alpha = np.round(alpha * a[..., 3])
+    b = np.dstack([np.clip(np.round(out_rgb), 0, 255), alpha]).astype(np.uint8)
+    b[alpha == 0] = 0
+    residue = int(((alpha > 0) & (np.abs(b[..., :3].astype(np.float64) - bg).max(-1) <= tol)).sum())
+    return b, dict(key="measured", background=[int(round(v)) for v in bg], spread=round(spread, 1), tol=round(tol, 1),
+                   saturated=sat, keyed=int(keyed.sum()), enclosed_pockets=pockets, edge_px=int(m.sum()),
+                   partial=int(((alpha > 0) & (alpha < 255)).sum()), key_residue_px=residue)
+
+
+def key_check(a, info, solid_depth=2):
+    """For --key auto: how close the subject's solid pixels come to the measured background and to each key a
+    re-render could use. Green suits pink, red and magenta subjects, magenta suits green, teal and olive ones."""
+    rgb = a[..., :3].astype(np.float64)
+    kept = a[..., 3] >= 128
+    solid = kept & ~_dilate(~kept, solid_depth)
+    bg = np.array(info["background"], np.float64)
+    if not solid.any():
+        return dict(subject_px=0, nearest_bg=0.0, best_key=None, key_distance={})
+    px = rgb[solid]
+    dist = {k: float(np.abs(px - np.array(KEYS[k], np.float64)).max(1).min()) for k in ("green", "magenta")}
+    return dict(subject_px=int(solid.sum()), nearest_bg=round(float(np.abs(px - bg).max(1).min()), 1),
+                best_key=max(dist, key=dist.get), key_distance={k: round(v, 1) for k, v in dist.items()})
 
 
 def median_cut(px, n):
@@ -5723,7 +6058,7 @@ ELASTIC = {"auto": None, "on": True, "off": False, None: None, True: True, False
 def cmd_snap(a):
     need_deps()
     off = [float(v) for v in a.offset.split(",")] if a.offset else None
-    img, info = snap_grid(load_u8(a.input), a.scale, off, a.max, ELASTIC[a.elastic])
+    img, info = snap_with_fallback(load_u8(a.input), a.scale, off, a.max, ELASTIC[a.elastic], a.pitch_fallback)
     save_u8(img, a.out)
     out(dict(ok=True, out=a.out, **info))
 
@@ -5737,7 +6072,35 @@ def cmd_bg(a):
             ramp = [float(v) for v in a.ramp.split(",")] if a.ramp else None
             if ramp is not None and len(ramp) != 2:
                 raise ValueError("--ramp takes two numbers, LOW,HIGH")
-            img, info = chroma_key(load_u8(a.input), a.key, ramp)
+            src = load_u8(a.input)
+            if a.key in ("measured", "auto"):
+                if ramp is not None:
+                    raise ValueError("--ramp is for a fixed key; measured and auto set alpha by line unmix")
+                img, info = measured_key(src)
+                if a.key == "auto":
+                    chk = key_check(img, info)
+                    info["check"] = chk
+                    if not chk["subject_px"]:
+                        rgb = src[..., :3].astype(np.float64)
+                        off = np.abs(rgb - np.array(info["background"], np.float64)).max(-1) > 6
+                        if not off.any():
+                            out(dict(ok=False, error="no subject found: the image is all background", **info), 1)
+                        # the key erased the whole subject: judge the keys on the source's own off-background pixels
+                        px = rgb[off]
+                        dist = {k: float(np.abs(px - np.array(KEYS[k], np.float64)).max(1).min()) for k in ("green", "magenta")}
+                        chk.update(best_key=max(dist, key=dist.get), key_distance={k: round(v, 1) for k, v in dist.items()})
+                    if not chk["subject_px"] or chk["nearest_bg"] <= 1.5 * info["tol"]:
+                        other = chk["best_key"]
+                        bgd = {k: max(abs(c - v) for c, v in zip(info["background"], KEYS[k])) for k in KEYS
+                               if k in chk["key_distance"]}
+                        if other and (chk["key_distance"][other] <= 1.5 * info["tol"] or bgd.get(other, 999) <= info["tol"]):
+                            other = None  # that key is no better, or it is the background already
+                        fix = (f"re-render on {other}" if other else
+                               "no key colour clears the subject; re-render on a colour it does not use")
+                        out(dict(ok=False, error=f"the subject comes within {chk['nearest_bg']} of the background "
+                                 f"{info['background']} (keying erases at {info['tol']}); {fix}", **info), 1)
+            else:
+                img, info = chroma_key(src, a.key, ramp)
         except ValueError as e:
             out(dict(ok=False, error=str(e)), 2)
         save_u8(img, a.out)
@@ -7188,6 +7551,8 @@ def main(argv=None):
     c.add_argument("--max", type=int, default=64)
     c.add_argument("--elastic", default="auto", choices=["auto", "on", "off"],
                    help="walk each cell edge to the nearest strong boundary (auto: when either axis coherence < 0.7)")
+    c.add_argument("--pitch-fallback", default="runlen", choices=["runlen", "off"],
+                   help="no grid found: snap at the modal same-colour run length (elastic); off keeps the image")
     c.set_defaults(fn=cmd_snap)
     c = sub.add_parser("bg")
     c.add_argument("input")
@@ -7195,7 +7560,9 @@ def main(argv=None):
     c.add_argument("--colour", default="auto")
     c.add_argument("--tol", type=float, default=40)
     c.add_argument("--holes", type=int, default=0, help="also clear enclosed background patches of N+ pixels")
-    c.add_argument("--key", help="chroma key: green, magenta, blue or R,G,B (keys every matching pixel, spill clamped)")
+    c.add_argument("--key", help="chroma key: green, magenta, blue or R,G,B (keys every matching pixel, spill clamped); "
+                   "measured (background read from the border, edge-connected, line unmix); auto (measured, refused "
+                   "when the subject is too close to the background)")
     c.add_argument("--ramp", help="LOW,HIGH key-channel excess for a soft alpha ramp (default binary cut at 62.5)")
     c.set_defaults(fn=cmd_bg)
     c = sub.add_parser("palette")
@@ -7436,6 +7803,17 @@ def main(argv=None):
     c.add_argument("--fps", type=float, default=2)
     c.add_argument("--name", default="sleep")
     c.set_defaults(fn=cmd_breathe)
+    c = sub.add_parser("idle-breathe", help="standing idle breath from one still: chest rows widen, head and legs fixed")
+    c.add_argument("still")
+    c.add_argument("outdir")
+    c.add_argument("--frames", type=int, default=4)
+    c.add_argument("--gain", type=float, default=0.2, help="peak chest widening (at most 0.25)")
+    c.add_argument("--neck-row", type=int)
+    c.add_argument("--chest-row", type=int)
+    c.add_argument("--hip-row", type=int)
+    c.add_argument("--axis-x", type=float, help="torso axis x (default: centre of the torso rows)")
+    c.add_argument("--name", default="idle")
+    c.set_defaults(fn=cmd_idle_breathe)
     c = sub.add_parser("anim", help="animated GIF/frames from an image model -> one grid, one palette, pinned sheet")
     c.add_argument("inputs", nargs="+", help="one animated GIF/APNG/WebP, or the frames in order")
     c.add_argument("outdir")
@@ -7491,6 +7869,12 @@ def main(argv=None):
     c.add_argument("--min", type=int, default=6, help="shortest period in frames")
     c.add_argument("--max", type=int, default=24, help="longest period in frames")
     c.set_defaults(fn=cmd_loop)
+    c = sub.add_parser("loopcheck", help="loop gate: seam over the median step, jump frames (flow-off >= 3), jolt")
+    c.add_argument("input", help="a GIF, a folder of frames or a horizontal strip")
+    c.add_argument("--frame-width", type=int, help="strip input: frame width (default: square frames)")
+    c.add_argument("--find-loop", action="store_true", help="also pick the best loop window (position + velocity)")
+    c.add_argument("--loop-min", type=int, default=8, help="shortest window for --find-loop")
+    c.set_defaults(fn=cmd_loopcheck)
     c = sub.add_parser("gait", help="ground speed of a walk-in-place cycle from its contact foot")
     c.add_argument("input", help="folder of frames or a horizontal strip")
     c.add_argument("--frame-width", type=int, help="strip input: frame width (default: square frames)")
