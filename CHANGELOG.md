@@ -4,6 +4,14 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261202-6 · 2026-12-02 · 0.36.0: loop period (lag profile) for anim --find-loop and pxw.py loop
+- because: technique harvest asf-gait-period of 0x0funky/agent-sprite-forge (MIT, video2dsprite gait loop), written
+  fresh from the harvest notes: one noisy wrap pair decided the loop window, so non-cycle lengths could win
+- files: pxw.py (`_parabola`, `_loop_period`, `cmd_loop`, anim `--period-min/--period-max`), tests/test_pxw.py
+  (LoopPeriodTest, `walker` fixture), pixelwright-animate references/model-effects.md, plugin.json, pxw.py VERSION
+- whole-cycle windows on the walker (T 8, 10.5, 12.3, 14; seeds 0-3): noise 8 13/16 -> 16/16, noise 20 13/16 ->
+  16/16, noise 0 16/16 both. Held out (T 17.6, noise 20, seeds 0-3): 1/4 -> 4/4. Behaviour change: `anim --slots
+  --find-loop` now picks whole cycles first and falls back to the old search only when no period is found.
 ### C-20261202-5 · 2026-12-02 · 0.36.0: anim --hold (temporal palette hysteresis)
 - because: technique harvest asf-temporal-hysteresis of 0x0funky/agent-sprite-forge (MIT, video2dsprite finisher),
   written fresh from the harvest notes, no code copied: noisy video frames flip still pixels between shades

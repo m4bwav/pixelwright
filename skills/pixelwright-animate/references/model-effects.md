@@ -1,4 +1,5 @@
 <!-- harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 -->
+<!-- harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only) -->
 <!-- harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only) -->
 # Effects from a model's animation (ChatGPT GIF, video frames)
 
@@ -98,8 +99,14 @@ pxw.py anim <clip.mp4|frames/> <outdir> --slots 5x2 --align-feet --find-loop [--
   character on a background colour no character uses. In the test the green frog on green was refused (overlap
   0.21) and the other nine passed (0.00-0.07).
 - `--align-feet` pins every frame's lowest row and centre to the slot's median (foot jitter 0.9-2.2 px raw, under
-  0.3 px after). `--find-loop` keeps the window of at least `--loop-min` 12 frames whose wrap jump is smallest;
-  `jump_over_step` under 1 means the seam is smoother than an ordinary step (0.22-0.57 in the test).
+  0.3 px after). `--find-loop` first measures the cycle period from the lag profile (`--period-min` 6 to
+  `--period-max` 24 frames) and keeps a window of whole cycles where the wrap jump is least; with no period it
+  falls back to the window of at least `--loop-min` 12 frames whose single wrap jump is smallest. `jump_over_step`
+  under 1 means the seam is smoother than an ordinary step (0.22-0.57 in the test). The slot report's `loop`
+  carries `T_subframe`, `harmonics` and `status`; `half-period-ambiguous` means a step (legs swapped) and a stride
+  look alike, so the window spans two of them. Standalone: `pxw.py loop <frames/>`. On a synthetic walker
+  (T 8-14, noise 8-20) the window was whole cycles in 32/32 clips against 26/32 for the wrap-jump search; legs
+  that differ by 10 levels under noise 20 still fool it 5/16 times. Idea from 0x0funky/agent-sprite-forge (MIT).
 - Output per slot: `<name>_sNN/frames/`, a sheet and its JSON, plus `<name>_slots.json`; exit 1 when a slot was
   refused. A video input needs ffmpeg on PATH; a folder of frames does not.
 - Cost: 6.3x less GPU time per character than one clip each; at 200 px the result is softer (0.72x the Laplacian

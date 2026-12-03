@@ -4,6 +4,7 @@
 # harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (light layer, fxcheck tests)
 # harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
 # harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (anim --hold test; MIT, idea only)
+# harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (loop period tests; MIT, idea only)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 downloaded and no image is committed.
 
@@ -2069,6 +2070,68 @@ class HoldTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             res, _ = anim_frames(Path(t), noisy)
         self.assertNotIn("hold", res)
+
+
+def walker(T, sigma=0.0, seed=0, n=60, twin=False):
+    """A 32x48 walk cycle of period T frames (sub-frame T allowed): two legs swinging in opposite phase, a body
+    that bobs twice per stride, drawn 4x and box-downscaled. twin: legs differ by only 10 levels, so a step (half
+    a stride) looks almost like a whole stride. Gaussian RGB noise sigma."""
+    from PIL import ImageDraw
+    rng = np.random.default_rng(seed)
+    legs = ((150, 60, 60), (160, 70, 70)) if twin else ((200, 50, 50), (50, 60, 200))
+    frames = []
+    for t in range(n):
+        ph = 2 * math.pi * t / T
+        im = Image.new("RGB", (128, 192), (30, 30, 40))
+        dr = ImageDraw.Draw(im)
+        bob = 4 * abs(math.sin(ph))
+        hip = (64, 104 - bob)
+        for sign, col in ((1, legs[0]), (-1, legs[1])):
+            th = 0.5 * sign * math.sin(ph)
+            dr.line([hip, (hip[0] + 72 * math.sin(th), hip[1] + 72 * math.cos(th))], fill=col, width=12)
+        dr.rectangle([44, 40 - bob, 84, 104 - bob], fill=(90, 160, 90))
+        dr.ellipse([48, 8 - bob, 80, 40 - bob], fill=(220, 190, 150))
+        f = np.array(im.resize((32, 48), Image.BOX)).astype(float)
+        f += rng.normal(0, sigma, f.shape)
+        frames.append(np.dstack([np.clip(f, 0, 255), np.full((48, 32), 255)]).astype(np.uint8))
+    return frames
+
+
+def whole_cycles(frames_n, T):
+    """True when a loop of frames_n frames is within 0.5 frame of a whole number of cycles."""
+    k = max(1, round(frames_n / T))
+    return abs(frames_n - k * T) <= 0.5
+
+
+class LoopPeriodTest(unittest.TestCase):
+    def test_period_hits_whole_cycles(self):
+        for sigma in (0, 8, 20):
+            hits = 0
+            for T in (8.0, 10.5, 12.3, 14.0):
+                for seed in range(2):
+                    r = sw._loop_period(walker(T, sigma, seed))
+                    hits += bool(r["loop_frames"]) and whole_cycles(r["loop_frames"], T)
+            self.assertGreaterEqual(hits, 7, f"sigma {sigma}")
+
+    def test_subframe_and_static(self):
+        r = sw._loop_period(walker(12.3, 0, 0))
+        self.assertAlmostEqual(r["T_subframe"], 12.3, delta=0.3)
+        still = [walker(12.0, 0, 0, n=1)[0]] * 30
+        self.assertEqual(sw._loop_period(still)["status"], "no-period")
+
+    def test_twin_legs_not_half_cycle(self):
+        r = sw._loop_period(walker(14.0, 8, 1, twin=True))
+        self.assertTrue(r["status"] == "half-period-ambiguous" or abs(r["T_subframe"] - 14.0) <= 0.5, r)
+        self.assertTrue(whole_cycles(r["loop_frames"], 14.0), r)
+
+    def test_loop_cli(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for i, f in enumerate(walker(10.0, 0, 0, n=40)):
+                Image.fromarray(f, "RGBA").save(d / f"{i:03d}.png")
+            r = subprocess.run([sys.executable, str(SW), "loop", str(d)], capture_output=True, text=True)
+            j = json.loads(r.stdout)
+            self.assertEqual((r.returncode, j["status"], j["T"], j["loop_frames"]), (0, "ok", 10, 10))
 
 
 if __name__ == "__main__":

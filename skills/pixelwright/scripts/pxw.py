@@ -6,6 +6,7 @@
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 # harvestwright: aseprite-ai-artist https://github.com/with-pebbly/aseprite-ai-artist tier A 2026-12-02 (tells; rules/92 generated-art tells, MIT, rewritten)
 # harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (anim --hold, --alpha-band; MIT, idea only, clean room)
+# harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (loop, _loop_period, anim --find-loop period; MIT, idea only, clean room)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -48,6 +49,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              mid alpha) + additive <name>_light.png glow sheet
   anim    <frames> <outdir> --hold [1e-3] [--alpha-band 0.35,0.65] [--hold-once]
                                                              temporal hysteresis: still pixels stop flickering
+  loop    <frames/|strip.png> [--min 6] [--max 24] [--frame-width W]  cycle period from the lag profile, a
+                                                             whole-cycle loop window, half-period-ambiguous flag
   fxcheck <sheet.json> [--loop|--hold|--wisps [S]]            effect gates: one-shot ends empty, no edge clip,
                                                              empty/duplicate frames, loop seam
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
@@ -3748,6 +3751,105 @@ def _loop_search(al, least):
                 jump_over_step=round(best[0] / max(step, 1e-6), 2))
 
 
+# harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only)
+def _parabola(P, L):
+    """Sub-frame minimum of P around integer L (parabola through L-1, L, L+1) and its value."""
+    a, b, c = P[L - 1], P[L], P[L + 1]
+    den = a - 2 * b + c
+    if not np.isfinite(den) or den <= 1e-12:
+        return float(L), float(b)
+    off = float(np.clip(0.5 * (a - c) / den, -0.5, 0.5))
+    return L + off, float(b - 0.25 * (a - c) * off)
+
+
+def _loop_period(al, lo=6, hi=24):
+    """Cycle period of a clip from its lag profile: P(L) is the mean difference between frame t and t+L over all t,
+    so the period is where the clip repeats on average, not where one pair happens to match. Picks the shortest
+    local minimum in lo..hi within 15 % of the deepest (not 2T or 3T), refines it to a sub-frame value and over its
+    harmonics (T = sum k*L_k / sum k^2), then asks whether it is a step (the legs swapped, half a stride) by setting
+    the profile at odd multiples of T against even ones: clearly higher at odd ones, the stride is 2T; a little, the
+    status is
+    half-period-ambiguous and the loop spans 2T, which is whole cycles either way. Idea from
+    0x0funky/agent-sprite-forge (MIT, video2dsprite gait loop), written fresh."""
+    n = len(al)
+    v = np.stack([f.astype(np.float32).reshape(-1) for f in al])
+    Lmax = n - 2
+    res = dict(status="no-period", T=None, T_subframe=None, harmonics=[], loop_frames=None, start=None,
+               jump_over_step=None)
+    if Lmax < lo + 1:
+        return dict(res, reason=f"clip too short: {n} frames for a {lo}-frame minimum period")
+    P = np.full(Lmax + 2, np.nan)
+    for L in range(1, Lmax + 1):
+        P[L] = float(np.abs(v[L:] - v[:-L]).mean())
+    base = float(np.nanmedian(P[1:Lmax + 1]))
+    top = min(hi, Lmax - 1)
+    mins = [L for L in range(max(lo, 2), top + 1) if P[L] < P[L - 1] and P[L] <= P[L + 1]]
+    if not mins or base <= 1e-9:
+        return dict(res, reason="no dip in the lag profile")
+    depth = {L: base - _parabola(P, L)[1] for L in mins}
+    dmax = max(depth.values())
+    if dmax < 0.03 * base:  # a dip under 3 % of the profile is noise, not a repeat
+        return dict(res, reason="flat lag profile: nothing repeats", depth=round(dmax / base, 3))
+
+    def refine(L0):
+        t0 = _parabola(P, L0)[0]
+        ks, ls = [1], [t0]
+        for k in (2, 3):
+            c = int(round(k * t0))
+            if c + 2 > Lmax:
+                break
+            w = range(max(c - 1, 2), c + 2)
+            Lk = min(w, key=lambda L: P[L])
+            if P[Lk] < P[Lk - 1] and P[Lk] <= P[Lk + 1]:
+                ks.append(k); ls.append(_parabola(P, Lk)[0])
+        T = sum(k * x for k, x in zip(ks, ls)) / sum(k * k for k in ks)
+        return T, [round(x, 2) for x in ls]
+
+    L = min(L for L in mins if depth[L] >= 0.85 * dmax)
+    T, harm = refine(L)
+    status = "ok"
+    pi = lambda x: float(np.interp(x, np.arange(1, Lmax + 1), P[1:Lmax + 1]))  # noqa: E731
+    ks = [k for k in range(1, 9) if k * T <= Lmax]
+    if len(ks) >= 2:  # odd multiples of T (legs swapped if T is a step) against even ones (legs back in place)
+        o = float(np.mean([pi(k * T) for k in ks if k % 2]))
+        e = float(np.mean([pi(k * T) for k in ks if not k % 2]))
+        r = (o - e) / max(base - e, 1e-9)
+        res["step_ratio"] = round(r, 3)
+        L2 = int(round(2 * T))
+        if r > 0.25 and L2 + 1 <= Lmax:
+            L2 = min(range(max(L2 - 1, 2), L2 + 2), key=lambda x: P[x])
+            T, harm = refine(L2)
+            res["step"] = round(T / 2, 2)
+        elif r > 0.01:
+            status = "half-period-ambiguous"
+    span = 2 * T if status == "half-period-ambiguous" else T
+    k = next((k for k in range(1, 5) if abs(k * span - round(k * span)) <= 0.25 and round(k * span) <= n - 1), 1)
+    m = int(round(k * span))
+    if m > n - 1 or m < 2:
+        return dict(res, reason=f"period {T:.2f} needs more than {n} frames", T=round(T, 2))
+    d = np.abs(v[m:] - v[:n - m]).mean(1)
+    i = int(d.argmin())
+    step = float(np.median(np.abs(np.diff(v, axis=0)).mean(1)))
+    return dict(res, status=status, T=int(round(T)), T_subframe=round(T, 2), harmonics=harm, loop_frames=m, frames=m, start=i,
+                end=i + m, jump_over_step=round(float(d[i]) / max(step, 1e-6), 2))
+
+
+def cmd_loop(a):
+    """Cycle period and loop window of a folder of aligned frames (or a horizontal strip)."""
+    need_deps()
+    src = Path(a.input)
+    if src.is_dir():
+        frames = [load_u8(str(f)) for f in sorted(src.glob("*.png"))]
+    else:
+        img = load_u8(str(src))
+        fw = int(a.frame_width or img.shape[0])
+        frames = [img[:, x:x + fw] for x in range(0, img.shape[1] - fw + 1, fw)]
+    if len(frames) < 3:
+        fail("need at least 3 frames", frames=len(frames))
+    r = _loop_period(frames, a.min, a.max)
+    out(dict(r, ok=r["status"] != "no-period", clip_frames=len(frames)), 0 if r["status"] != "no-period" else 1)
+
+
 def _anim_slots(a, frames, durs):
     """One i2v clip of a C x R character sheet -> per-slot frames: key each slot from its own border colour,
     refuse a slot whose character shares the key's colours, align the feet and centre, find the best loop."""
@@ -3811,7 +3913,9 @@ def _anim_slots(a, frames, durs):
             row["ok"] = True
             keep = list(range(len(outs)))
             if a.find_loop:
-                lp = _loop_search(outs, a.loop_min)
+                lp = _loop_period(outs, a.period_min, a.period_max)  # whole cycles first (asf-gait-period)
+                if lp["status"] == "no-period":
+                    lp = _loop_search(outs, a.loop_min)
                 if lp:
                     row["loop"] = lp
                     keep = list(range(lp["start"], lp["end"]))
@@ -6594,7 +6698,9 @@ def main(argv=None):
     c.add_argument("--slots", help="CxR: the input is one i2v clip of a C x R character sheet; one loop per slot")
     c.add_argument("--align-feet", action="store_true", help="with --slots: pin each slot's foot row and centre")
     c.add_argument("--find-loop", action="store_true", help="with --slots: keep the window with the smallest wrap jump")
-    c.add_argument("--loop-min", type=int, default=12, help="shortest loop window in frames")
+    c.add_argument("--loop-min", type=int, default=12, help="shortest loop window in frames (when no period is found)")
+    c.add_argument("--period-min", type=int, default=6, help="with --find-loop: shortest cycle period in frames")
+    c.add_argument("--period-max", type=int, default=24, help="with --find-loop: longest cycle period in frames")
     c.add_argument("--slot-height", type=int, help="with --slots: scale each character to this height in pixels")
     c.add_argument("--light-layer", action="store_true", help="soft-alpha effects: palette colour sheet with Bayer-"
                    "dithered mid alpha plus an additive <name>_light.png glow sheet")
@@ -6610,6 +6716,12 @@ def main(argv=None):
     c.add_argument("--max-overlap", type=float, default=0.1,
                    help="with --slots: refuse a slot when more than this share of its character matches the key")
     c.set_defaults(fn=cmd_anim)
+    c = sub.add_parser("loop", help="cycle period (lag profile) and whole-cycle loop window of aligned frames")
+    c.add_argument("input", help="folder of frames or a horizontal strip")
+    c.add_argument("--frame-width", type=int, help="strip input: frame width (default: square frames)")
+    c.add_argument("--min", type=int, default=6, help="shortest period in frames")
+    c.add_argument("--max", type=int, default=24, help="longest period in frames")
+    c.set_defaults(fn=cmd_loop)
     c = sub.add_parser("fxcheck", help="effect sheet gates: one-shot ends empty, no edge clipping, dup/empty frames, loop seam")
     c.add_argument("sheet", help="the sheet's JSON (pxw anim or TexturePacker array/hash); image beside it")
     c.add_argument("--loop", action="store_true", help="a looping effect: check the seam instead of the empty end")
