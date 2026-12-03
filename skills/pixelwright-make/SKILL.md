@@ -143,7 +143,9 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
   a black 1024 canvas at the largest integer scale and writes the box to `p.json`; prompt "keep the black border
   and canvas size, change only the sprite"; then `pxw.py unpad edited.png out.png --box p.json` and `palette`.
   Measured gain over a plain stretch is small (colour match 0.90 vs 0.87); the win is the exact box. Back views
-  fail more often.
+  fail more often. Add `--before p.png --edit U0,V0,U1,V1` (shares of the canvas) to refuse an edit that touched
+  the border or anything outside the edit box (a shift, a darkened face, relighting); `pxw.py locality before after
+  --edit ... --diff d.png` runs the same gate alone (6/6 synthetic edits judged right; unpad alone accepted all).
 - Eight facings from one render: prompt a 3x3 ring, centre empty, top row back views, middle row profiles facing
   outward, bottom row front views, each figure clear of its cell edge. Klein 4B passed the gate on ~1 render in 5
   with the right rows; run 5-6 seeds. `pxw.py dirs sheet.png frames/` writes N..NW and fails on a filled centre,

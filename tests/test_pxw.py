@@ -6,6 +6,7 @@
 # harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (anim --hold test; MIT, idea only)
 # harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (loop period tests; MIT, idea only)
 # harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (gait tests; MIT, idea only)
+# harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (locality tests; MIT, idea only)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 downloaded and no image is committed.
 
@@ -2196,6 +2197,81 @@ class GaitTest(unittest.TestCase):
             self.assertAlmostEqual(j["pxPerSecond"], 10 * j["pxPerFrame"], places=1)
             still = [walk_in_place(1.0)[0]] * 16  # standing: nothing slides
             self.assertFalse(sw.gait_measure(still)["ok"])
+
+
+def locality_sprite(w=32, h=32):
+    """An opaque w x h sprite: body, face, an arm; returns it and the arm box (x0, y0, x1, y1) in sprite pixels."""
+    a = np.zeros((h, w, 4), np.uint8)
+    a[..., 3] = 255
+    a[2:h - 2, w // 4:3 * w // 4, :3] = (90, 160, 90)
+    a[4:10, w // 4 + 3:3 * w // 4 - 3, :3] = (220, 190, 150)  # face
+    arm = (3 * w // 4, h // 2 - 2, w - 1, h // 2 + 2)
+    a[arm[1]:arm[3], arm[0]:arm[2], :3] = (200, 60, 40)
+    return a, arm
+
+
+def locality_cases(d, w=32, h=32, seed=0):
+    """Pad a sprite, then simulate image-model edits of the canvas. Returns the padded canvas path, the sidecar,
+    the edit box (shares of the canvas) and {name: (edited canvas path, should_pass)}."""
+    rng = np.random.default_rng(seed)
+    a, arm = locality_sprite(w, h)
+    Image.fromarray(a, "RGBA").save(d / "s.png")
+    subprocess.run([sys.executable, str(SW), "pad", str(d / "s.png"), str(d / "p.png")], capture_output=True, check=True)
+    info = json.loads((d / "p.json").read_text())
+    k, (x0, y0) = info["scale"], info["box"][:2]
+    can = np.array(Image.open(d / "p.png").convert("RGB")).astype(np.float32)
+    C = info["canvas"]
+    ex = [x0 + arm[0] * k, y0 + arm[1] * k, x0 + arm[2] * k, y0 + arm[3] * k]
+    edit = ",".join(f"{v / C:.4f}" for v in ex)
+    face = (slice(y0 + 4 * k, y0 + 10 * k), slice(x0 + (w // 4 + 3) * k, x0 + (3 * w // 4 - 3) * k))
+    sprite = (slice(y0, y0 + h * k), slice(x0, x0 + w * k))
+    out = {}
+
+    def save(name, img, should):
+        Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(d / f"{name}.png")
+        out[name] = (d / f"{name}.png", should)
+
+    e = can.copy(); e[ex[1]:ex[3], ex[0]:ex[2]] = (60, 60, 200); save("local_only", e, True)
+    f = e.copy(); f[face] -= 40; save("face_darkened", f, False)
+    g = can.copy(); g[:, 2:] = can[:, :-2]; save("shift_2px", g, False)
+    n = e + rng.normal(0, 6, e.shape); save("model_noise", n, True)
+    b = e.copy(); b[8:40, 100:400] = (90, 90, 90); save("border_smudge", b, False)
+    r = e.copy(); r[sprite] += 20; save("drift_20", r, False)
+    return d / "p.png", d / "p.json", edit, out
+
+
+class LocalityTest(unittest.TestCase):
+    def test_locality_five_edits_and_drift(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            before, side, edit, cases = locality_cases(d)
+            for name, (path, should) in cases.items():
+                r = subprocess.run([sys.executable, str(SW), "locality", str(before), str(path), "--box", str(side),
+                                    "--edit", edit], capture_output=True, text=True)
+                j = json.loads(r.stdout)
+                self.assertEqual((j["ok"], r.returncode), (should, 0 if should else 1), (name, j))
+            j = json.loads(subprocess.run([sys.executable, str(SW), "locality", str(before), str(cases["drift_20"][0]),
+                                           "--edit", edit], capture_output=True, text=True).stdout)
+            self.assertEqual([x["failed_on"] for x in j["regions"]], [["mae"]])  # 20 levels: under the threshold
+
+    def test_unpad_before_gate_and_diff(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            before, side, edit, cases = locality_cases(d, 24, 40, seed=3)
+            run = lambda *x: subprocess.run([sys.executable, str(SW), *map(str, x)], capture_output=True, text=True)  # noqa: E731
+            r = run("unpad", cases["local_only"][0], d / "o.png", "--box", side, "--before", before, "--edit", edit)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertTrue(json.loads(r.stdout)["locality"]["ok"])
+            r = run("unpad", cases["shift_2px"][0], d / "o2.png", "--box", side, "--before", before, "--edit", edit)
+            self.assertEqual(r.returncode, 1)
+            self.assertFalse((d / "o2.png").exists())
+            r = run("unpad", cases["shift_2px"][0], d / "o3.png", "--box", side)  # no --before: old behaviour
+            self.assertEqual(r.returncode, 0)
+            r = run("locality", before, cases["border_smudge"][0], "--box", side, "--diff", d / "diff.png")
+            self.assertEqual(r.returncode, 1)
+            with Image.open(d / "diff.png") as im:
+                self.assertEqual(im.size, (1024, 1024))
+            self.assertEqual(run("locality", before, before).returncode, 1)  # nothing to check
 
 
 if __name__ == "__main__":

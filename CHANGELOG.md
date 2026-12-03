@@ -4,6 +4,15 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261202-8 · 2026-12-02 · 0.36.0: pxw.py locality and unpad --before/--edit (edit locality gate)
+- because: technique harvest asf-edit-locality of 0x0funky/agent-sprite-forge (MIT, edit_locality_check), written
+  fresh from the harvest notes: unpad accepted any model edit, including a shifted sprite or a smudged border
+- files: pxw.py (`_parse_boxes`, `_box_mask`, `locality_check`, `_locality_diff_png`, `cmd_locality`, unpad
+  `--before/--edit/--threshold/--max-changed/--max-mae`), tests/test_pxw.py (LocalityTest, `locality_cases`),
+  pixelwright-make SKILL.md (pad/unpad line), plugin.json, pxw.py VERSION
+- six synthetic edits of a padded 32x32 sprite (arm recolour, + face darkened 40, 2 px shift, noise sigma 6, border
+  smudge, 20-level drift): unpad alone right on 2/6, with the gate 6/6 (the drift fails on MAE 17.48 alone). Held
+  out (40x28 sprite, seed 11): 2/6 -> 6/6. unpad without `--before` is unchanged.
 ### C-20261202-7 · 2026-12-02 · 0.36.0: pxw.py gait and anim --ground-speed (walk speed from the contact foot)
 - because: technique harvest asf-ground-speed of 0x0funky/agent-sprite-forge (MIT, pixel_motion measure), written
   fresh from the harvest notes: no command told a game how fast to move a walk cycle, so feet slid

@@ -8,6 +8,7 @@
 # harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (anim --hold, --alpha-band; MIT, idea only, clean room)
 # harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (loop, _loop_period, anim --find-loop period; MIT, idea only, clean room)
 # harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (gait, anim --ground-speed; MIT, idea only, clean room)
+# harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (locality, unpad --before/--edit; MIT, idea only, clean room)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -54,6 +55,9 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              whole-cycle loop window, half-period-ambiguous flag
   gait    <frames/|strip.png> [--fps 12] [--feet-row N] [--facing auto]  walk-in-place ground speed (px/frame,
                                                              px/s), footfalls, stride; anim --ground-speed per slot
+  locality <before.png> <after.png> [--box pad.json] [--edit U0,V0,U1,V1]... [--protect ...] [--diff d.png]
+                                                             an image edit changed only inside its edit boxes
+                                                             (unpad --before pad.png --edit ... runs it first)
   fxcheck <sheet.json> [--loop|--hold|--wisps [S]]            effect gates: one-shot ends empty, no edge clip,
                                                              empty/duplicate frames, loop seam
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
@@ -6194,6 +6198,121 @@ def cmd_pad(a):
              prompt="keep the black border and the canvas size exactly; change only the sprite"))
 
 
+# harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only)
+def _parse_boxes(items):
+    """U0,V0,U1,V1 boxes as shares of the image (0..1)."""
+    boxes = []
+    for t in items or []:
+        try:
+            b = [float(v) for v in t.split(",")]
+            assert len(b) == 4 and 0 <= b[0] < b[2] <= 1 and 0 <= b[1] < b[3] <= 1
+        except (ValueError, AssertionError):
+            fail(f"a box is U0,V0,U1,V1 in shares of the image (0..1, U0<U1, V0<V1), not {t!r}")
+        boxes.append(b)
+    return boxes
+
+
+def _box_mask(shape, b, grow=0.0):
+    h, w = shape
+    m = np.zeros((h, w), bool)
+    x0, y0 = int(math.floor((b[0] - grow) * w)), int(math.floor((b[1] - grow) * h))
+    x1, y1 = int(math.ceil((b[2] + grow) * w)), int(math.ceil((b[3] + grow) * h))
+    m[max(y0, 0):max(y1, 0), max(x0, 0):max(x1, 0)] = True
+    return m
+
+
+def locality_check(before, after, edits=(), protects=(), pad_box=None, margin=0.02, threshold=24, max_changed=0.002,
+                   max_mae=3.0, max_component=None):
+    """Did an image-model edit change only where it was allowed? Both images 3x3 box-blurred (absorbs resample and
+    codec noise), a pixel counts as changed when a channel moved more than `threshold` levels; each region reports
+    its changed share, mean absolute difference and largest 4-connected change. Regions: the pad border (outside
+    pad_box, pixel box), every protect box, and everything outside the edit boxes grown by `margin`. A region fails
+    on changed share or MAE (and on component size when max_component is set). Idea from
+    0x0funky/agent-sprite-forge (MIT, edit locality check), written fresh; it judges locality, not whether the
+    edit looks right, and a sub-pixel shift shows as change along every edge."""
+    b = before[..., :3].astype(np.float32)
+    if after.shape[:2] != before.shape[:2]:
+        ra, rb = after.shape[1] / after.shape[0], before.shape[1] / before.shape[0]
+        if abs(ra / rb - 1) > 0.01:
+            fail(f"after is {after.shape[1]}x{after.shape[0]}, not the same shape as before "
+                 f"{before.shape[1]}x{before.shape[0]}")
+        im = Image.fromarray(after[..., :3].astype(np.uint8))
+        rs = Image.BOX if after.shape[0] > before.shape[0] else Image.LANCZOS
+        after = np.array(im.resize((before.shape[1], before.shape[0]), rs))
+    c = after[..., :3].astype(np.float32)
+
+    def blur(x):
+        p = np.pad(x, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        return sum(p[dy:dy + x.shape[0], dx:dx + x.shape[1]] for dy in range(3) for dx in range(3)) / 9
+
+    diff = np.abs(blur(c) - blur(b))
+    changed = diff.max(-1) > threshold
+    shape = changed.shape
+    regions = []
+    if pad_box is not None:
+        x0, y0, x1, y1 = pad_box
+        m = np.ones(shape, bool)
+        m[y0:y1, x0:x1] = False
+        regions.append(("border", m))
+    for i, pb in enumerate(protects):
+        regions.append((f"protect{i + 1}", _box_mask(shape, pb)))
+    if edits:
+        allowed = np.zeros(shape, bool)
+        for e in edits:
+            allowed |= _box_mask(shape, e, margin)
+        regions.append(("outside_edit", ~allowed))
+    rep, ok = [], True
+    for name, m in regions:
+        n = int(m.sum())
+        if not n:
+            continue
+        ch = changed & m
+        share = float(ch.sum()) / n
+        mae = float(diff[m].mean())
+        comp = int(_components(ch).sum()) if ch.any() else 0
+        bad = [k for k, v in (("changed", share > max_changed), ("mae", mae > max_mae),
+                              ("component", max_component is not None and comp > max_component)) if v]
+        ok &= not bad
+        rep.append(dict(region=name, pixels=n, changed=round(share, 5), mae=round(mae, 2), largest_component=comp,
+                        ok=not bad, **({"failed_on": bad} if bad else {})))
+    return dict(ok=ok, regions=rep, threshold=threshold, max_changed=max_changed, max_mae=max_mae,
+                changed_total=round(float(changed.mean()), 5)), changed
+
+
+def _locality_diff_png(after, changed, edits, protects, path):
+    """Dimmed after image, changes in red, edit boxes outlined green, protect boxes orange."""
+    img = (after[..., :3].astype(np.float32) * 0.35).astype(np.uint8)
+    img[changed] = (255, 40, 40)
+    for boxes, col in ((edits, (40, 220, 80)), (protects, (255, 160, 0))):
+        for bx in boxes:
+            m = _box_mask(changed.shape, bx)
+            edge = m & ~(np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1))
+            img[edge] = col
+    Image.fromarray(img).save(path)
+
+
+def cmd_locality(a):
+    """Before/after locality gate for an image-model edit (exit 1 when a protected region changed)."""
+    need_deps()
+    before, after = load_u8(a.before), load_u8(a.after)
+    edits, protects = _parse_boxes(a.edit), _parse_boxes(a.protect)
+    pad_box = None
+    if a.box:
+        info = json.loads(Path(a.box).read_text())
+        f = before.shape[1] / info["canvas"]
+        pad_box = [int(round(v * f)) for v in info["box"]]
+    if not (edits or protects or pad_box):
+        fail("nothing to check: give --edit boxes, --protect boxes or the pad sidecar --box")
+    r, changed = locality_check(before, after, edits, protects, pad_box, a.margin, a.threshold, a.max_changed,
+                                a.max_mae, a.max_component)
+    if a.diff:
+        big = after if after.shape[:2] == before.shape[:2] else np.array(
+            Image.fromarray(after[..., :3]).resize((before.shape[1], before.shape[0]), Image.BOX))
+        _locality_diff_png(big, changed, edits, protects, a.diff)
+        r["diff"] = a.diff
+    out(r, 0 if r["ok"] else 1)
+
+
 def cmd_unpad(a):
     """Crop the known box from the edited canvas and box-downscale to the sprite's own size."""
     need_deps()
@@ -6201,6 +6320,14 @@ def cmd_unpad(a):
         info = json.loads(Path(a.box).read_text())
     except (OSError, ValueError) as e:
         fail(f"cannot read the pad sidecar: {e}")
+    loc = None
+    if a.before:  # locality first: a model that moved the sprite or smudged the border is refused here
+        before, edited = load_u8(a.before), load_u8(a.input)
+        f = before.shape[1] / info["canvas"]
+        loc, _ = locality_check(before, edited, _parse_boxes(a.edit), [], [int(round(v * f)) for v in info["box"]],
+                                threshold=a.threshold, max_changed=a.max_changed, max_mae=a.max_mae)
+        if not loc["ok"]:
+            fail("the edit changed more than it was allowed to: re-run the edit or widen --edit", locality=loc)
     im = Image.open(a.input).convert("RGB")
     f = im.width / info["canvas"]
     if abs(im.height / info["canvas"] - f) > 1e-6:
@@ -6216,7 +6343,7 @@ def cmd_unpad(a):
         cleared = int(near.sum())
     save_u8(o, a.out)
     out(dict(ok=True, out=a.out, size=[w, h], box=box, scale_used=info["scale"] * f, cleared=cleared,
-             next="pxw.py palette / clean to lock colours"))
+             next="pxw.py palette / clean to lock colours", **({"locality": loc} if loc else {})))
 
 
 VIDEO_SIZES = {  # image-to-video canvas presets (MiniMax H3 sizes; any model takes WxH)
@@ -6652,7 +6779,26 @@ def main(argv=None):
     c.add_argument("out")
     c.add_argument("--box", required=True)
     c.add_argument("--tol", type=int, default=40)
+    c.add_argument("--before", help="the padded canvas sent to the model: run the locality gate first")
+    c.add_argument("--edit", action="append", help="with --before: U0,V0,U1,V1 box (shares of the canvas) the edit "
+                   "may change; repeatable. Without it only the border is checked")
+    c.add_argument("--threshold", type=float, default=24)
+    c.add_argument("--max-changed", type=float, default=0.002)
+    c.add_argument("--max-mae", type=float, default=3.0)
     c.set_defaults(fn=cmd_unpad)
+    c = sub.add_parser("locality", help="before/after gate: an image edit changed only inside its edit boxes")
+    c.add_argument("before")
+    c.add_argument("after")
+    c.add_argument("--box", help="pad sidecar: the pad border must not change")
+    c.add_argument("--edit", action="append", help="U0,V0,U1,V1 box (shares of the image) that may change; repeatable")
+    c.add_argument("--protect", action="append", help="U0,V0,U1,V1 box that must not change; repeatable")
+    c.add_argument("--margin", type=float, default=0.02, help="edit boxes grow by this share before the check")
+    c.add_argument("--threshold", type=float, default=24, help="channel change (0-255, after a 3x3 blur) that counts")
+    c.add_argument("--max-changed", type=float, default=0.002, help="largest changed share of a region")
+    c.add_argument("--max-mae", type=float, default=3.0, help="largest mean absolute difference of a region")
+    c.add_argument("--max-component", type=int, help="largest connected change in pixels (off by default)")
+    c.add_argument("--diff", help="write a diff PNG: changes red, edit boxes green, protect boxes orange")
+    c.set_defaults(fn=cmd_locality)
     c = sub.add_parser("action-inputs", help="first/last-frame stills on a floor strip for an i2v character action")
     c.add_argument("input", help="the stance sprite (first frame, and last unless --last)")
     c.add_argument("outdir")
