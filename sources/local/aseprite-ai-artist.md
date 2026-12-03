@@ -18,9 +18,9 @@
 read: rules/92-generated-art-tells.md
 read: docs/evals/benchmarks.md
 read: rules/ (file list), skills/ (list), agents/ (list), src/lib/ (list), LICENSE
-read: D:/m4bwa/Claude/Projects/Ai/pixelwright/skills/pixelwright/scripts/pxw.py (subcommand list, clean/orphans, detect_scale, review)
-read: D:/m4bwa/Claude/Projects/Ai/artwright/skills/artwright-pixel/SKILL.md
-read: D:/m4bwa/Claude/Projects/Ai/artwright/skills/artwright-pixel/references/pixel-art.md
+read: pixelwright/skills/pixelwright/scripts/pxw.py (subcommand list, clean/orphans, detect_scale, review)
+read: artwright/skills/artwright-pixel/SKILL.md
+read: artwright/skills/artwright-pixel/references/pixel-art.md
 
 ## Techniques observed
 
@@ -39,13 +39,13 @@ read: D:/m4bwa/Claude/Projects/Ai/artwright/skills/artwright-pixel/references/pi
 
 ## Verdict
 
-adopt-partly: `pxw.py tells` built (pixelwright 0.34.1) as a report, not a gate. Tuning set 4 hand-placed sprites (aseprite-ai-artist docs/media PNGs at native scale) vs 19 AI renders (D:/ComfyUI/output/krea2_test pixel_/sprite_, snap then palette --colours 16): thresholds speckle_share>0.55, detail_cv<0.40, mirror_lr>=0.98; mean tells AI 1.05 vs hand 0.00, AUC 0.947. Per metric AUC: speckle_share 0.868, detail_cv 0.382 (inverted: AI tiles vary more), mirror_lr 0.434. Before: pxw.py had no image-level tell score. The held-out pair came out reversed (hand 1 tell, AI 0), so by the method the threshold verdict does not hold: keep the raw numbers as reported fields, never gate. Small hand set (5 in all); widen it before trusting any threshold. Raw output: aseprite-ai-artist-measure.txt.
+adopt-partly: `pxw.py tells` built (pixelwright 0.34.1) as a report, not a gate. Tuning set 4 hand-placed sprites (aseprite-ai-artist docs/media PNGs at native scale) vs 19 AI renders (<comfyui-output>/krea2_test pixel_/sprite_, snap then palette --colours 16): thresholds speckle_share>0.55, detail_cv<0.40, mirror_lr>=0.98; mean tells AI 1.05 vs hand 0.00, AUC 0.947. Per metric AUC: speckle_share 0.868, detail_cv 0.382 (inverted: AI tiles vary more), mirror_lr 0.434. Before: pxw.py had no image-level tell score. The held-out pair came out reversed (hand 1 tell, AI 0), so by the method the threshold verdict does not hold: keep the raw numbers as reported fields, never gate. Small hand set (5 in all); widen it before trusting any threshold. Raw output: aseprite-ai-artist-measure.txt.
 
-built: D:/m4bwa/Claude/Projects/Ai/pixelwright/skills/pixelwright/scripts/pxw.py (tells_metrics, cmd_tells)
-built: D:/m4bwa/Claude/Projects/Ai/pixelwright/tests/test_pxw.py (TellsTest)
-built: D:/m4bwa/Claude/Projects/Ai/pixelwright/skills/pixelwright-make/SKILL.md (Step 3 line)
+built: pixelwright/skills/pixelwright/scripts/pxw.py (tells_metrics, cmd_tells)
+built: pixelwright/tests/test_pxw.py (TellsTest)
+built: pixelwright/skills/pixelwright-make/SKILL.md (Step 3 line)
 held-out: <scratchpad>/tune/hand/mascot.png (aseprite-ai-artist docs/media/mascot.png nearest /8 to 32x32): before n/a (no command), after tells 1 (speckle 0.5333, detail_cv 0.3865, mirror 0.791)
-held-out: <scratchpad>/tune/aiq/pixel_2002_k8.png (D:/ComfyUI/output/krea2_test/pixel_2002_k8.png, pxw snap then palette --colours 16, 32x32): before n/a, after tells 0 (speckle 0.4884, detail_cv 0.4845, mirror 0.5781)
+held-out: <scratchpad>/tune/aiq/pixel_2002_k8.png (<comfyui-output>/krea2_test/pixel_2002_k8.png, pxw snap then palette --colours 16, 32x32): before n/a, after tells 0 (speckle 0.4884, detail_cv 0.4845, mirror 0.5781)
 
 ## Generalize
 
