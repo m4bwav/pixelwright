@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas)
 # harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (anim --light-layer, fxcheck; MIT, after Hugo Duprez's two-buffer method)
+# harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
+# harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
