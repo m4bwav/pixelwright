@@ -220,3 +220,8 @@ Chibi 32 px characters do not survive a 90 deg rotation to "lie down" (head is h
 `pxw.py frames` natural site rafters join matching points on `eave` and `ridge`. When the eave slopes the other way from the ridge (Blacksmith PR 129: eave [[12,48],[74,52]], ridge [[20,28],[70,12]]) the rafters cross into a zig-zag the owner called "all jacked". Put the ridge on the still's top roof edge and the eave on the same slope, moved down by the roof's depth (Arvum batch34/measure.py does this automatically). Also: a roof region that misses part of the roof lets it show during the wall stage and pop in at the end; make the roof mask deep enough (batch35 DEPTH).
 - Scope: skill (pixelwright-animate, site plans)
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-11-18
+
+## `tells-on-probation` (2026-12-02)
+`pxw.py tells` (PR 91) failed its held-out test: hand-made mascot.png scored 1 tell, the AI pixel_2002_k8.png 0, and an independent rerun agreed. The owner kept it as report-only on probation: if it ever causes trouble (false alarms, confusion, a step relying on it) without helping, remove the command, its tests and its SKILL.md line. Never gate on it.
+- Scope: skill (pixelwright-make, pxw.py tells)
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-02
