@@ -2433,6 +2433,18 @@ class LoopCheckTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout)
             self.assertIn("dvel_over_step", json.loads(r.stdout)["loop"])
 
+    def test_cli_folder_skips_strip_and_orders_naturally(self):
+        # idle-breathe writes f_0..f_N and a strip into one folder; f_10 must come after f_9, the strip is skipped
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            fr = slide_frames(n=12)
+            for i, f in enumerate(fr):
+                Image.fromarray(f).save(d / ("f_%d.png" % i))
+            Image.fromarray(np.concatenate(fr, axis=1)).save(d / "f-12f.png")
+            r = pxw_run("loopcheck", d)
+            res = json.loads(r.stdout)
+            self.assertEqual((r.returncode, res["frames"], res["ok"]), (0, 12, True), r.stdout + r.stderr)
+
     def test_find_loop_matches_velocity(self):
         # a dot swinging on a sine: positions repeat twice a period (going and coming), velocity only once
         frames = []

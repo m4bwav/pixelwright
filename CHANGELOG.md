@@ -4,6 +4,15 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261203-4 · 2026-12-03 · 1.0.0: first stable release; README gallery; wiki brought up from 0.8.4
+- because: user request ("do a 1.0 release on pixelwright and update its readme and wiki"). The version marks the
+  CLI, recipe and brief formats as stable, so a breaking change now needs 2.0. One fix, found by running the new
+  wiki recipes: `loopcheck` on idle-breathe's output folder crashed (the strip saved beside the frames has another
+  size); a folder now keeps frames of the common size, in natural order (f_10 after f_9).
+- files: plugin.json, pxw.py (`VERSION`, `cmd_loopcheck`), tests/test_pxw.py (LoopCheckTest), README.md (gallery, commands by job, recipes link),
+  .github/make_gallery.py (draws every picture in code, runs pxw.py on it and writes them into the wiki's images/recipes); wiki: new Recipes
+  page, Home, Commands, Versions and upgrading, sidebar and footer at 1.0.0
+
 ### C-20261203-3 · 2026-12-03 · 0.41.0: sprite-gen harvest: measured key, run-length pitch, loop gate, idle breath
 - because: technique harvest of aldegad/sprite-gen (Apache-2.0; credited, written fresh from the notes; R-20261203-1).
   `bg --key measured|auto`: border-ring background, edge-connected flood, line unmix; synthetic disk scenes:
