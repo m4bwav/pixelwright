@@ -1,5 +1,6 @@
 """Offline tests for pxw.py's animation commands (the old sw.py). Fixtures are drawn in code; nothing is
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas test)
+# harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (light layer, fxcheck tests)
 downloaded and no image is committed.
 
 Run from the repository root: python tests/test_pxw.py
@@ -1791,6 +1792,70 @@ class SlotsTest(unittest.TestCase):
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 1)
             self.assertIn("CxR", r.stdout)
+
+
+class TestFxLight(unittest.TestCase):
+    """anim --light-layer (two-buffer split of a soft-alpha effect) and fxcheck (effect sheet gates)."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def glow(self, n=6, size=24):
+        """A hot core with a radial soft-alpha halo that grows and fades to nothing on the last frame."""
+        yy, xx = np.mgrid[:size, :size]
+        r = np.hypot(yy - size / 2, xx - size / 2)
+        paths = []
+        for i in range(n):
+            a = np.zeros((size, size, 4), np.uint8)
+            if i < n - 1:
+                al = np.clip(1 - r / (4 + i), 0, 1)
+                a[..., 0] = 255
+                a[..., 1] = (120 + 120 * al).astype(np.uint8)
+                a[..., 2] = 40
+                a[..., 3] = (np.where(r < 2.5, 1, al) * 255).astype(np.uint8)
+            p = self.dir / f"g{i:02d}.png"
+            Image.fromarray(a).save(p)
+            paths.append(p)
+        return paths
+
+    def test_light_layer_keeps_glow_and_palette(self):
+        paths = self.glow()
+        base = ["anim", *paths, "o", "--key", "none", "--scale", "1", "--colours", "8", "--anchor", "none", "--name", "fx"]
+        code, plain = self.cli(*base)
+        code2, res = self.cli(*base, "--light-layer")
+        self.assertEqual((code, code2), (0, 0))
+        light = np.array(Image.open(self.dir / "o" / "fx_light.png"))
+        col = np.array(Image.open(self.dir / "o" / "fx_sheet.png"))
+        self.assertEqual(set(np.unique(col[..., 3])), {0, 255})
+        self.assertLessEqual(len(np.unique(light[..., 3])), 5)
+        self.assertAlmostEqual(res["light"]["coverage"], res["light"]["coverage_in"], delta=0.05 * res["light"]["coverage_in"])
+        self.assertLessEqual(res["colours_final"], 8)
+        self.assertGreater(res["light"]["coverage"], 2 * res["light"]["colour_coverage"])
+        meta = json.loads((self.dir / "o" / "fx_sheet.json").read_text())
+        self.assertEqual(meta["light"]["blend"], "add")
+        self.assertNotIn("light", plain)
+
+    def test_fxcheck_one_shot_edge_and_loop(self):
+        self.cli("anim", *self.glow(), "o", "--key", "none", "--scale", "1", "--anchor", "none", "--name", "fx")
+        code, res = self.cli("fxcheck", "o/fx_sheet.json")
+        self.assertEqual((code, res["ends_empty"], res["empty_frames"], res["edge_clip_px"]), (0, True, 1, 0))
+        code, res = self.cli("fxcheck", "o/fx_sheet.json", "--loop")
+        self.assertIn("seam_px", res)
+        sheet = np.array(Image.open(self.dir / "o" / "fx_sheet.png"))
+        sheet[0, 3] = (255, 0, 0, 255)  # an opaque pixel on frame 0's top edge: clipped
+        sheet[:, -24:] = 0
+        sheet[5, -20] = (255, 0, 0, 255)  # last frame no longer empty
+        Image.fromarray(sheet).save(self.dir / "o" / "fx_sheet.png")
+        code, res = self.cli("fxcheck", "o/fx_sheet.json")
+        self.assertEqual((code, res["edge_clip_px"], res["ends_empty"]), (1, 1, False))
+        (self.dir / "e.json").write_text(json.dumps({"image": "nope.png", "frames": []}))
+        self.assertEqual(self.cli("fxcheck", "e.json")[0], 1)
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+<!-- harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 -->
 # Effects from a model's animation (ChatGPT GIF, video frames)
 
 Explosions, lightning, fire and spells are hard in code and easy for a model. Image models draw soft "HD pixel
@@ -35,6 +36,17 @@ pure magenta #FF00FF background, arrange it 4x4, frames in order: <idle, guard, 
 row, since model rows often sit offset), falling back to an equal split for an axis with no gutter; `--sheet-cut
 equal` forces it. The JSON's `sheet` says how each axis was cut. Snap and palette are still needed: a test sheet
 from a model still had 5,600+ colours after the snap and no grid shared across cells, so pass `--scale`.
+
+## Glow and smoke: two layers (`anim --light-layer`)
+
+A plain `anim` keeps alpha only at 0 or 255, so a soft glow halo is dropped and translucent smoke turns opaque
+(a 60-frame simulated torch: coverage 0.84 to 0.07). `--light-layer` splits each frame in two, after the
+two-buffer method of patch-gg/pixelfx (MIT) and Hugo Duprez: a colour sheet in the palette whose soft alpha is an
+ordered Bayer 4x4 dither (none under `--light-floor`, default 96), and `<name>_light.png`, the same grid and
+palette with alpha cut to `--light-steps` levels (default 4), drawn with additive blending in the engine (the JSON's
+`light.blend` says `add`). The light layer carries the accents, so no extra accent colours are added. Torch: colour
+layer 20 colours, light layer coverage 0.8398 of the input's 0.8398; held-out explosion the same (20 colours,
+0.1406 of 0.1406). Gate the sheet with `pxw.py fxcheck` (timing-and-gates.md).
 
 ## Character actions from a video model
 
