@@ -1,0 +1,35 @@
+BEFORE: pxw.py had no image-level tell score (clean --orphans counts single pixels only); no separation measured.
+per-sprite (native scale; AI = krea2_test pixel_/sprite_ renders, snap then palette --colours 16; hand = aseprite-ai-artist docs/media PNGs at native scale)
+  hand harbour.png                  speckle=0.4111 detail_cv=0.6283 mirror=0.686
+  hand hero.png                     speckle=0.4016 detail_cv=0.5382 mirror=0.3267
+  hand hero2.png                    speckle=0.5104 detail_cv=0.639 mirror=0.5565
+  hand hero3.png                    speckle=0.4321 detail_cv=0.4071 mirror=0.5649
+  hand mascot.png                   speckle=0.5333 detail_cv=0.3865 mirror=0.791  [HELD-OUT]
+  ai   pixel_1001_k4.png            speckle=0.4727 detail_cv=0.3406 mirror=0.41
+  ai   pixel_1001_k4L133.png        speckle=0.5211 detail_cv=0.3657 mirror=0.3533
+  ai   pixel_1001_k4L133s75.png     speckle=0.6633 detail_cv=0.2763 mirror=0.4267
+  ai   pixel_1001_k4L78.png         speckle=0.6364 detail_cv=0.3198 mirror=0.3854
+  ai   pixel_1001_k8.png            speckle=0.1528 detail_cv=0.3337 mirror=0.3991
+  ai   pixel_1001_k8L133.png        speckle=0.7184 detail_cv=0.3162 mirror=0.3299
+  ai   pixel_1001_zit.png           speckle=0.0465 detail_cv=0.6789 mirror=0.917
+  ai   pixel_2002_k4L133.png        speckle=0.5803 detail_cv=0.5101 mirror=0.5303
+  ai   pixel_2002_k8.png            speckle=0.4884 detail_cv=0.4845 mirror=0.5781  [HELD-OUT]
+  ai   pixel_2002_zit.png           speckle=0.4533 detail_cv=0.7892 mirror=0.8214
+  ai   sprite_1001_k4.png           speckle=0.8088 detail_cv=0.6769 mirror=0.5557
+  ai   sprite_1001_k4L133.png       speckle=0.7951 detail_cv=0.6648 mirror=0.4946
+  ai   sprite_1001_k4L133s75.png    speckle=0.7793 detail_cv=0.6316 mirror=0.4976
+  ai   sprite_1001_k4L78.png        speckle=0.8056 detail_cv=0.6322 mirror=0.5117
+  ai   sprite_1001_k8.png           speckle=0.7870 detail_cv=0.6397 mirror=0.5093
+  ai   sprite_1001_k8L133.png       speckle=0.8261 detail_cv=0.6649 mirror=0.4937
+  ai   sprite_1001_zit.png          speckle=0.7952 detail_cv=0.7724 mirror=0.6108
+  ai   sprite_2002_k4L133.png       speckle=0.8094 detail_cv=0.7594 mirror=0.5684
+  ai   sprite_2002_k8.png           speckle=0.7821 detail_cv=0.742 mirror=0.5659
+  ai   sprite_2002_zit.png          speckle=0.7460 detail_cv=0.8094 mirror=0.6074
+tuning set: 4 hand, 19 ai
+  AUC speckle_share (higher=ai): 0.868
+  AUC detail_cv (higher=hand): 0.382
+  AUC mirror_lr (higher=ai): 0.434
+chosen thresholds: speckle_share>0.55 detail_cv<0.4 mirror_lr>=0.98
+  tuning mean tells ai=1.05 hand=0.00  AUC(tells)=0.947
+held-out hand mascot.png: tells=1 speckle=0.5333 detail_cv=0.3865 mirror=0.791
+held-out ai pixel_2002_k8.png: tells=0 speckle=0.4884 detail_cv=0.4845 mirror=0.5781
