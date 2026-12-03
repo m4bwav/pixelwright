@@ -166,6 +166,10 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
 - Editable hand-off: `pxw.py aseprite out.aseprite f0.png f1.png ... --duration 100 --tag walk:0-3` (or one strip
   with `--sheet W`) gives the artist frames, timings and tags in Aseprite. Square floor texture to an isometric
   tile: `pxw.py iso tex.png tile.png --scale 2` (no new colours; `--scale 1` keeps only half the texels).
+- Hi-res art to pixels: ask the image model for clean flat lineless art (at most 3 tones per material, no
+  outlines, plain backdrop), never for "pixel art", then `pxw.py pixelize master.png s.png --height 80
+  --colours 16` (palette from the source, majority vote per cell, binary alpha, `--outline auto` takes a dark
+  of the dominant hue). On a 1024 px flat knight at 80 px: lone pixels 8.8% with blend-then-palette, 0.9% here.
 - Engine import (point filter, no compression, integer pixels per unit): the engine plugin, named, not configured.
 - Other fixers: Pixel Snapper, unfake, proper-pixel-art (artwright-pixel's references). Use one when the human
   already has it; compare with `aw.py pixel` and keep whichever scores cleaner.

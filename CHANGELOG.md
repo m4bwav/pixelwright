@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261202-9 · 2026-12-02 · 0.37.0: pxw.py pixelize (flat lineless master to pixel art by majority vote)
+- because: technique harvest lo-hibit of 0x0funky/agent-sprite-forge (MIT, hibit finish), written fresh: box or
+  Lanczos downscale then palette blends edges into in-between colours; held-out flat knight 80 px, 16 colours:
+  lone pixels 8.8% -> 0.9%, in-between colours 16% -> 0
+- files: pxw.py (`_kmeans_pp`, `_nearest_idx`, `_auto_outline`, `pixelize`, `cmd_pixelize`), tests/test_pxw.py,
+  pixelwright-make SKILL.md (hi-res art line), plugin.json, pxw.py VERSION
+
 ### C-20261202-8 · 2026-12-02 · 0.36.0: pxw.py locality and unpad --before/--edit (edit locality gate)
 - because: technique harvest asf-edit-locality of 0x0funky/agent-sprite-forge (MIT, edit_locality_check), written
   fresh from the harvest notes: unpad accepted any model edit, including a shifted sprite or a smudged border

@@ -1935,6 +1935,26 @@ class AsepriteAndIso(unittest.TestCase):
         code, _ = self.cli("aseprite", "p.aseprite", "s.png", "--sheet", "12", "--tag", "x:1-5")
         self.assertEqual(code, 1)
 
+    def test_pixelize_votes_never_blends(self):
+        # flat two-colour figure on a grey backdrop; a 3-px stripe of red inside each 8-px cell must lose the vote
+        t = np.full((80, 40, 4), [200, 200, 200, 255], np.uint8)
+        t[8:72, 8:32, :3] = [30, 120, 30]
+        t[8:72, 8:11, :3] = [200, 30, 30]
+        idx, pal, cell = sw.pixelize(t, 8, colours=2)
+        self.assertEqual(cell, 8)
+        self.assertEqual(idx.shape, (8, 3))
+        cols = {tuple(int(v) for v in pal[i]) for i in idx[idx >= 0]}
+        self.assertEqual(cols, {(30, 120, 30)})  # red minority never shows, and no red-green blend
+
+    def test_pixelize_cli_outline(self):
+        t = np.full((64, 64, 4), [220, 220, 220, 255], np.uint8)
+        t[16:48, 16:48, :3] = [40, 90, 200]
+        Image.fromarray(t, "RGBA").save(self.dir / "flat.png")
+        code, r = self.cli("pixelize", str(self.dir / "flat.png"), str(self.dir / "p.png"), "--height", "8", "--colours", "2")
+        self.assertEqual(code, 0)
+        self.assertEqual(r["size"], [10, 10])  # 8 px body + 1 px outline each side
+        self.assertEqual(r["lone_pixels"], 0)
+
     def test_iso_diamond_keeps_palette(self):
         t = np.zeros((10, 10, 4), np.uint8)
         t[..., 3] = 255
