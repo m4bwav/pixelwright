@@ -135,9 +135,11 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
   `pxw.py tileset map.png out --cell 8 --flip` (tiles.png + tilemap.json). Ramp recolour and shading,
   `--dither fs` or `atkinson` (quieter lights and darks; stills only), thick outlines: [recipe](references/recipe.md#commands).
 - Pseudo-3D turnarounds (cars, crates, trees seen from above): `pxw.py stack slices.png sheet.png --angles 16
-  [--method rotsprite] [--gif t.gif]` draws the slices (a vertical strip, bottom first, or a folder) turned and
-  shifted 1 px up per layer. The slices must come from the user or a voxel export (MagicaVoxel); one AI still
-  cannot give them.
+  [--method rotsprite] [--squash 0.75] [--outline 1a1a22] [--gif t.gif]` draws the slices (a vertical strip,
+  bottom first, or a folder) turned, 1 px up per layer; `--squash 0.75` angles the camera, `--outline` rings the
+  finished stack once. Slices: the user's, a voxel export, or `pxw.py carve views.png slices.png [--round]` from
+  four same-scale orthographic views in a row (TOP front down, SIDE front left, FRONT, BACK), a visual hull;
+  `--round` for towers and pots narrower than their base; hidden hollows fill in; draw posts 2 px wide.
 - Retro console limits (Game Boy, NES): `pxw.py fit out/<id>.png --target gb|nes [--flip]` counts unique 8x8
   tiles and colours per tile or attribute area and fails when over; lock to `--palette gameboy` first.
 - Editing an existing sprite with an image-edit model (Klein, Qwen-Edit): `pxw.py pad in.png p.png` puts it on
