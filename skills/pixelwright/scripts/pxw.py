@@ -92,7 +92,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.37.0"
+VERSION = "0.37.1"
 
 try:
     import numpy as np
