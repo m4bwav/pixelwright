@@ -53,6 +53,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   pack    <out.png> <frame.png>...                           horizontal strip in the order given
   atlas   <out.png> <img.png>... [--max 2048] [--pad 2] [--extrude 1]  mixed-size sprites shelf-packed into
                                                              pages + TexturePacker hash JSON (Phaser, PixiJS)
+  aseprite <out.aseprite> [frame.png...] [--sheet W] [--duration ms] [--tag name:A-B[:dir]]  layered file; no frames = summary
+  iso     <tex.png> <out.png> [--scale 1|2]                  square texture to a 2:1 isometric tile, no new colours
   review  <dir> [--port 8765] [--extra items.json]           click page; every click saves <dir>/picks.json
   doctor                                                     versions, dependencies, artwright's aw.py
 
@@ -67,11 +69,13 @@ import math
 import os
 import random
 import socket
+import struct
 import subprocess
+import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.33.0"
+VERSION = "0.34.0"
 
 try:
     import numpy as np
@@ -3475,7 +3479,7 @@ def cmd_anim(a):
              **({"light": light} if light else {})))
 
 
-BAYER4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32)
+BAYER4 = None if np is None else np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32)
 
 
 def _bayer_alpha(al, floor):
@@ -3994,6 +3998,162 @@ def cmd_pack(a):
         sheet.paste(im, (i * w, 0))
     sheet.save(a.out)
     out(dict(ok=True, out=a.out, frames=len(ims), frame_size=[w, h]))
+
+
+# .aseprite writer (idea credit: Pixelorama's Aseprite export, MIT; written fresh from Aseprite's public file spec,
+# docs/ase-file-specs.md). One RGBA layer, one zlib cel per frame, a palette chunk and optional tags.
+ASE_DIRS = {"forward": 0, "reverse": 1, "pingpong": 2}
+
+
+def _ase_str(s):
+    b = s.encode("utf-8")
+    return struct.pack("<H", len(b)) + b
+
+
+def _ase_chunk(kind, body):
+    return struct.pack("<IH", len(body) + 6, kind) + body
+
+
+def parse_ase_tag(spec, n):
+    """name:FROM-TO[:forward|reverse|pingpong], frames counted from 0."""
+    parts = spec.split(":")
+    if len(parts) not in (2, 3) or "-" not in parts[1]:
+        fail(f"bad --tag {spec!r}: want name:FROM-TO[:forward|reverse|pingpong]")
+    lo, hi = (int(x) for x in parts[1].split("-", 1))
+    d = parts[2] if len(parts) == 3 else "forward"
+    if not (0 <= lo <= hi < n) or d not in ASE_DIRS:
+        fail(f"bad --tag {spec!r}: frames 0-{n - 1}, direction one of {sorted(ASE_DIRS)}")
+    return parts[0], lo, hi, ASE_DIRS[d]
+
+
+def write_aseprite(path, frames, durations, tags=(), layer="Layer 1"):
+    """frames: same-size RGBA uint8 arrays. Returns the palette size written."""
+    h, w = frames[0].shape[:2]
+    cols = np.unique(np.vstack([f.reshape(-1, 4) for f in frames]), axis=0)
+    pal = cols[:256] if len(cols) <= 256 else np.zeros((0, 4), np.uint8)
+    body = b""
+    for i, (f, ms) in enumerate(zip(frames, durations)):
+        chunks = []
+        if i == 0:
+            chunks.append(_ase_chunk(0x2004, struct.pack("<HHHHHHB3x", 3, 0, 0, 0, 0, 0, 255) + _ase_str(layer)))
+            if len(pal):
+                pb = struct.pack("<III8x", len(pal), 0, len(pal) - 1)
+                pb += b"".join(struct.pack("<H4B", 0, *map(int, c)) for c in pal)
+                chunks.append(_ase_chunk(0x2019, pb))
+            if tags:
+                tb = struct.pack("<H8x", len(tags))
+                for name, lo, hi, d in tags:
+                    tb += struct.pack("<HHBH6x3Bx", lo, hi, d, 0, 0, 0, 0) + _ase_str(name)
+                chunks.append(_ase_chunk(0x2018, tb))
+        cel = struct.pack("<HhhBHh5xHH", 0, 0, 0, 255, 2, 0, w, h) + zlib.compress(
+            np.ascontiguousarray(f, np.uint8).tobytes(), 9)
+        chunks.append(_ase_chunk(0x2005, cel))
+        data = b"".join(chunks)
+        n = len(chunks)
+        body += struct.pack("<IHHH2xI", len(data) + 16, 0xF1FA, min(n, 0xFFFF), int(ms), n) + data
+    head = struct.pack("<IHHHHHIHII B3x H BBhhHH 84x".replace(" ", ""), 128 + len(body), 0xA5E0, len(frames), w, h,
+                       32, 1, int(durations[0]), 0, 0, 0, len(pal) if 0 < len(pal) < 256 else 0, 1, 1, 0, 0, 16, 16)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_bytes(head + body)
+    return len(pal)
+
+
+def read_aseprite(path):
+    """Minimal reader for what write_aseprite writes (tests and round trips): frames, durations, tags."""
+    b = Path(path).read_bytes()
+    size, magic, nf, w, h, depth = struct.unpack_from("<IHHHHH", b, 0)
+    if magic != 0xA5E0 or depth != 32 or size != len(b):
+        fail(f"{path}: not a 32-bit .aseprite file this reader handles")
+    pos, frames, durs, tags = 128, [], [], []
+    for _ in range(nf):
+        flen, fmag, _old, ms, nch = struct.unpack_from("<IHHH2xI", b, pos)
+        if fmag != 0xF1FA:
+            fail(f"{path}: bad frame magic")
+        c, img = pos + 16, None
+        for _ in range(nch):
+            clen, kind = struct.unpack_from("<IH", b, c)
+            if kind == 0x2005:
+                cw, ch = struct.unpack_from("<HH", b, c + 6 + 16)
+                img = np.frombuffer(zlib.decompress(b[c + 6 + 20:c + clen]), np.uint8).reshape(ch, cw, 4)
+            elif kind == 0x2018:
+                (nt,) = struct.unpack_from("<H", b, c + 6)
+                t = c + 6 + 10
+                for _ in range(nt):
+                    lo, hi, d = struct.unpack_from("<HHB", b, t)
+                    (ln,) = struct.unpack_from("<H", b, t + 17)
+                    tags.append([b[t + 19:t + 19 + ln].decode(), lo, hi, d])
+                    t += 19 + ln
+            c += clen
+        frames.append(img)
+        durs.append(ms)
+        pos += flen
+    return dict(size=[w, h], frames=frames, durations=durs, tags=tags)
+
+
+def cmd_aseprite(a):
+    need_deps()
+    if not a.frames:  # no frames: summarise an existing file
+        r = read_aseprite(a.out)
+        out(dict(ok=True, file=a.out, size=r["size"], frames=len(r["frames"]), durations=r["durations"],
+                 tags=r["tags"]))
+    ims = [load_u8(p) for p in a.frames]
+    if a.sheet:
+        if len(ims) != 1:
+            fail("--sheet takes one strip image")
+        fw = a.sheet
+        if ims[0].shape[1] % fw:
+            fail(f"strip width {ims[0].shape[1]} is not a multiple of --sheet {fw}")
+        ims = [ims[0][:, x:x + fw] for x in range(0, ims[0].shape[1], fw)]
+    if len({im.shape for im in ims}) != 1:
+        fail(f"frames differ in size: {sorted({im.shape[:2] for im in ims})}")
+    durs = [int(x) for x in a.duration.split(",")]
+    if len(durs) == 1:
+        durs = durs * len(ims)
+    if len(durs) != len(ims) or min(durs) < 1:
+        fail(f"--duration gives {len(durs)} values for {len(ims)} frames")
+    tags = [parse_ase_tag(t, len(ims)) for t in a.tag or []]
+    npal = write_aseprite(a.out, ims, durs, tags)
+    out(dict(ok=True, out=a.out, frames=len(ims), frame_size=[ims[0].shape[1], ims[0].shape[0]],
+             palette=npal, tags=[t[0] for t in tags], bytes=Path(a.out).stat().st_size))
+
+
+# Flat to isometric (idea credit: Pixelorama's flat-to-isometric effect, MIT; written fresh). A square top-down
+# texture becomes a 2:1 diamond tile (width 2N, height N) by nearest-pixel inverse mapping, so no new colours appear.
+def flat_to_iso(a, scale=1):
+    """scale 1: 2N x N tile, only half the texels land (a checkerboard; the rotated grid skips the rest); scale 2:
+    4N x 2N, every texel shows."""
+    n = a.shape[0]
+    if a.shape[1] != n:
+        fail(f"iso needs a square texture, got {a.shape[1]}x{n}")
+    W, H = 2 * n * scale, n * scale
+    ys, xs = np.mgrid[0:H, 0:W].astype(np.float64)
+    sx, sy = (xs + 0.5) / scale - n, (ys + 0.5) * 2 / scale  # diamond centre at x = n; one screen row spans two texel diagonals
+    u, v = (sy + sx) / 2, (sy - sx) / 2
+    ui, vi = np.floor(u).astype(int), np.floor(v).astype(int)
+    ok = (ui >= 0) & (ui < n) & (vi >= 0) & (vi < n)
+    o = np.zeros((H, W, 4), np.uint8)
+    o[ok] = a[vi[ok], ui[ok]]
+    return o
+
+
+def cmd_iso(a):
+    need_deps()
+    img = load_u8(a.inp)
+    o = flat_to_iso(img, a.scale)
+    save_u8(o, a.out)
+    src = {tuple(c) for c in img.reshape(-1, 4) if c[3]}
+    new = {tuple(c) for c in o.reshape(-1, 4) if c[3]}
+    shown = len({tuple(p) for p in np.argwhere(img[..., 3] > 0)} & _iso_hits(img.shape[0], a.scale))
+    out(dict(ok=True, out=a.out, size=[o.shape[1], o.shape[0]], colours=len(new), new_colours=len(new - src),
+             texels_shown=shown, texels=int((img[..., 3] > 0).sum())))
+
+
+def _iso_hits(n, scale):
+    t = np.zeros((n, n, 4), np.uint8)
+    t[..., 0], t[..., 1], t[..., 3] = np.arange(n)[:, None], np.arange(n)[None, :], 255
+    o = flat_to_iso(t, scale)
+    m = o[..., 3] > 0
+    return {(int(y), int(x)) for y, x in zip(o[m][:, 0], o[m][:, 1])}
 
 
 def cmd_doctor(a):
@@ -6329,6 +6489,18 @@ def main(argv=None):
     c.add_argument("out")
     c.add_argument("frames", nargs="+")
     c.set_defaults(fn=cmd_pack)
+    c = sub.add_parser("aseprite", help="frames (or one strip with --sheet W) to a tagged .aseprite file; no frames = summarise OUT")
+    c.add_argument("out")
+    c.add_argument("frames", nargs="*")
+    c.add_argument("--sheet", type=int, help="cut one horizontal strip into frames W pixels wide")
+    c.add_argument("--duration", default="100", help="ms per frame, one value or a comma list")
+    c.add_argument("--tag", action="append", help="name:FROM-TO[:forward|reverse|pingpong], frames from 0; repeatable")
+    c.set_defaults(fn=cmd_aseprite)
+    c = sub.add_parser("iso", help="square top-down texture to a 2:1 isometric diamond tile, no new colours")
+    c.add_argument("inp")
+    c.add_argument("out")
+    c.add_argument("--scale", type=int, default=1, choices=[1, 2, 3, 4], help="1: 2N x N (half the texels); 2+: all")
+    c.set_defaults(fn=cmd_iso)
     c = sub.add_parser("atlas", help="mixed-size sprites shelf-packed into pages + TexturePacker hash JSON, edges extruded")
     c.add_argument("out")
     c.add_argument("images", nargs="+")

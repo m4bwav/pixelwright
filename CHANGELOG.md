@@ -2,7 +2,22 @@
 
 Every change to [README.md](README.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
-Entry shape: `### C-20261202-1 · 2026-12-02 · 0.33.0: anim --light-layer and fxcheck (effect sheets)
+Entry shape: see the line under the newest entries.
+
+### C-20261202-2 · 2026-12-02 · 0.34.0: aseprite export, iso tiles, doctor without numpy
+- because: technique harvest of Orama-Interactive/Pixelorama (MIT): its Aseprite exporter and flat-to-isometric
+  effect, written fresh from Aseprite's public file spec and the harvest notes (no code copied); doctor crash found
+  during the harvest
+- files: pxw.py (`write_aseprite`, `read_aseprite`, `cmd_aseprite`, `flat_to_iso`, `cmd_iso`, BAYER4 guard),
+  tests/test_pxw.py (AsepriteAndIso, 4 tests), pixelwright-make SKILL.md (two lines), plugin.json, pxw.py VERSION
+- `aseprite OUT frames... [--sheet W] [--duration ms,..] [--tag name:A-B[:dir]]` writes one RGBA layer, a palette
+  chunk and tags; with no frames it summarises OUT. A third-party reader (PyPI `aseprite` 0.1.1) read a 4-frame
+  file back with matching durations, tags and pixels on all 4 frames. `iso IN OUT [--scale N]` maps a square
+  texture to a 2:1 diamond with 0 new colours (Pillow rotate+squash: 114 and 319 new colours on the same two
+  inputs); scale 1 shows half the texels in a checkerboard, scale 2 all of them. `doctor` no longer crashes when
+  numpy is missing (BAYER4 was built at import). Existing commands unchanged.
+
+### C-20261202-1 · 2026-12-02 · 0.33.0: anim --light-layer and fxcheck (effect sheets)
 - because: technique harvest patchgg-pixelfx (patch-gg/pixelfx, MIT, two-buffer method after Hugo Duprez; written
   fresh from the harvest notes)
 - files: pxw.py (`_bayer_alpha`, `_light_frame`, `_sheet_frames`, `cmd_fxcheck`, anim flags, usage text),
