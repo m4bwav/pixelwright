@@ -2497,5 +2497,68 @@ class IdleBreatheTest(unittest.TestCase):
             self.assertIn("lower --gain", json.loads(r.stdout)["error"])
 
 
+class BlockTest(Base):
+    """cubenet folds a cross into a block; ladder checks one item drawn at several sizes."""
+
+    def net(self, n=8, flip_back=False):
+        sys.path.insert(0, str(SW.parent))
+        net = np.zeros((3 * n, 4 * n, 4), np.uint8)
+        # paint every face from one 3D field so all folded edges match
+        for name, ((c, r), fn) in sw.CUBE_FACES.items():
+            ax, mx = sw.CUBE_SIDES[name]
+            for x in range(n):
+                for y in range(n):
+                    for z in range(n):
+                        p = [x, y, z]
+                        if p[ax] != (n - 1 if mx else 0):
+                            continue
+                        col, row = fn(x, y, z, n)
+                        net[r * n + row, c * n + col] = [40 + 20 * x, 40 + 20 * y, 40 + 20 * z, 255]
+        if flip_back:
+            net[n:2 * n, 3 * n:4 * n] = net[n:2 * n, 3 * n:4 * n][:, ::-1]
+        Image.fromarray(net, "RGBA").save(self.dir / "net.png")
+
+    def test_matching_net_folds_clean(self):
+        self.net()
+        code, res = self.run_sw("cubenet", "net.png", "blk")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(len(res["seams"]), 12)
+        self.assertEqual(res["hard_seams"], [])
+        self.assertTrue((self.dir / "blk" / "preview.png").exists())
+        self.assertTrue((self.dir / "blk" / "top.png").exists())
+
+    def test_mirrored_back_face_is_caught(self):
+        self.net(flip_back=True)
+        code, res = self.run_sw("cubenet", "net.png", "blk")
+        self.assertEqual(code, 1)
+        self.assertTrue(res["hard_seams"])
+        self.assertTrue(all("back" in e for e in res["hard_seams"]), res["hard_seams"])
+
+    def test_wrong_shape_refused(self):
+        Image.new("RGBA", (16, 16), (1, 2, 3, 255)).save(self.dir / "sq.png")
+        code, res = self.run_sw("cubenet", "sq.png", "blk")
+        self.assertEqual(code, 1)
+
+    def item(self, size, colour=(200, 40, 40), name=None):
+        im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        from PIL import ImageDraw
+        ImageDraw.Draw(im).ellipse([size // 4, size // 4, size * 3 // 4 - 1, size - 2], fill=colour + (255,))
+        im.save(self.dir / (name or f"p{size}.png"))
+
+    def test_ladder_drafts_and_passes(self):
+        self.item(32)
+        code, res = self.run_sw("ladder", "p32.png", "--draft", "16", "24", "--outdir", "d", "--sheet", "s.png")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(len(res["drafts"]), 2)
+        self.assertTrue((self.dir / "s.png").exists())
+
+    def test_ladder_catches_foreign_colour(self):
+        self.item(32)
+        self.item(16, colour=(40, 200, 40))
+        code, res = self.run_sw("ladder", "p16.png", "p32.png")
+        self.assertEqual(code, 1)
+        self.assertEqual(res["sizes"][0]["foreign_colours"], 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
