@@ -2186,6 +2186,32 @@ class GaitTest(unittest.TestCase):
         self.assertLessEqual(abs(r["pxPerFrame"] - 2.0), 0.3, r)
         self.assertEqual(r["drawings"], 24)
 
+    def test_slow_short_and_both_facings(self):
+        for v in (0.5, 0.75, 1.0, 2.0):
+            for cycle in (6, 8, 12, 16):
+                for left in (False, True):
+                    r = sw.gait_measure(walk_in_place(v, cycle=cycle, left=left, noise=0.02, seed=cycle))
+                    if r["status"] == "ok":  # a number is only given when it is right within its precision
+                        self.assertEqual(r["facing"], "left" if left else "right", (v, cycle, r))
+                        self.assertLessEqual(abs(r["pxPerFrame"] - v), max(0.15, r["precision"]), (v, cycle, r))
+                    else:
+                        self.assertEqual((r["status"], r["ok"]), ("too-slow-to-measure", False), (v, cycle, r))
+        for v in (0.5, 0.75):  # slow but long stances still measure
+            r = sw.gait_measure(walk_in_place(v, cycle=16, n=64, left=True))
+            self.assertEqual((r["status"], r["facing"]), ("ok", "left"), r)
+            self.assertLessEqual(abs(r["pxPerFrame"] - v), 0.15, r)
+        r = sw.gait_measure(walk_in_place(0.5, cycle=6))
+        self.assertEqual(r["status"], "too-slow-to-measure", r)
+
+    def test_gait_and_loop_bad_input(self):
+        fr = walk_in_place(1.0, n=12)
+        bad = fr + [np.zeros((10, 10, 4), np.uint8)]
+        self.assertEqual(sw.gait_measure(bad)["status"], "mismatched-frame-sizes")
+        self.assertEqual(sw._loop_period(bad)["status"], "mismatched-frame-sizes")
+        self.assertEqual(sw.gait_measure([])["status"], "empty")
+        self.assertEqual(sw._loop_period([])["status"], "no-period")
+        self.assertFalse(sw.gait_measure([np.zeros((32, 32, 4), np.uint8)] * 8)["ok"])
+
     def test_gait_cli_and_still(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)

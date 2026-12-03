@@ -3779,10 +3779,15 @@ def _loop_period(al, lo=6, hi=24):
     half-period-ambiguous and the loop spans 2T, which is whole cycles either way. Idea from
     0x0funky/agent-sprite-forge (MIT, video2dsprite gait loop), written fresh."""
     n = len(al)
-    v = np.stack([f.astype(np.float32).reshape(-1) for f in al])
-    Lmax = n - 2
     res = dict(status="no-period", T=None, T_subframe=None, harmonics=[], loop_frames=None, start=None,
                jump_over_step=None)
+    if not n:
+        return dict(res, reason="no frames")
+    if len({np.shape(f) for f in al}) > 1:
+        return dict(res, status="mismatched-frame-sizes", reason="frames differ in size: "
+                    + ", ".join(sorted({"x".join(map(str, np.shape(f))) for f in al})))
+    v = np.stack([f.astype(np.float32).reshape(-1) for f in al])
+    Lmax = n - 2
     if Lmax < lo + 1:
         return dict(res, reason=f"clip too short: {n} frames for a {lo}-frame minimum period")
     P = np.full(Lmax + 2, np.nan)
@@ -3858,14 +3863,19 @@ def cmd_loop(a):
 
 
 # harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (MIT, idea only)
-def _band_edges(m, feet, pole_width):
+def _band_runs(m, feet, pole_width):
+    """Runs (x0, x1) of what touches the ground band and the number of poles left out (see _band_edges)."""
+    return _band_edges(m, feet, pole_width, runs_only=True)
+
+
+def _band_edges(m, feet, pole_width, runs_only=False):
     """Left and right x of what touches the ground band (two rows above the feet row to one below) in mask m,
     leaving out poles: runs at most pole_width wide that stay that thin (in 3 of 4 rows) up 12 % of the figure's
     height."""
     h = m.shape[0]
     band = m[max(feet - 2, 0):min(feet + 2, h)].any(0)
     if not band.any():
-        return None, 0
+        return ([] if runs_only else None), 0
     rows = np.nonzero(m.any(1))[0]
     reach = max(3, int(math.ceil(0.12 * (feet - rows.min() + 1))))
     xs = np.nonzero(band)[0]
@@ -3879,73 +3889,149 @@ def _band_edges(m, feet, pole_width):
                 poles += 1
                 continue
         keep.append((x0, x1))
+    if runs_only:
+        return keep, poles
     if not keep:
         return None, poles
     return (min(k[0] for k in keep), max(k[1] for k in keep)), poles
 
 
-def gait_measure(frames, fps=12.0, feet_row=None, facing="auto", pole_width=2):
+def _foot_tracks(runs, max_jump):
+    """Link ground-band runs frame to frame into foot tracks [(t, centre), ...]. A run continues the nearest run of
+    the drawing before (one to one, within max_jump px, width within 2 px); two feet that merge or split end their
+    tracks, so a fit never spans a foot swap."""
+    done, live = [], {}
+    for t, rs in enumerate(runs):
+        nxt, used = {}, set()
+        pairs = sorted(((abs((a[0] + a[1]) - (b[0] + b[1])) / 2, k, bi) for k, (a, tr) in live.items()
+                        for bi, b in enumerate(rs)), key=lambda x: x[0])
+        taken = set()
+        for d, k, bi in pairs:
+            a, b = live[k][0], rs[bi]
+            if k in taken or bi in used or d > max_jump or abs((a[1] - a[0]) - (b[1] - b[0])) > 2:
+                continue
+            taken.add(k); used.add(bi)
+            nxt[bi] = (b, live[k][1] + [(t, (b[0] + b[1]) / 2)])
+        for k, (a, tr) in live.items():
+            if k not in taken:
+                done.append(tr)
+        for bi, b in enumerate(rs):
+            if bi not in used:
+                nxt[bi] = (b, [(t, (b[0] + b[1]) / 2)])
+        live = nxt
+    return done + [tr for _, tr in live.values()]
+
+
+def gait_measure(frames, fps=12.0, feet_row=None, facing="auto", pole_width=2, min_travel=2.5):
     """Ground speed of a walk-in-place cycle from its contact foot, so a game moves the sprite as fast as the feet
     push and they do not slide. Reads the ground band per frame, drops duplicate drawings (animation on twos),
-    takes the front edge of what touches the ground (facing from the sign of its small steps: the planted foot
-    drifts back, a footfall jumps forward), splits it at footfalls and fits a least-squares slope to each stance
-    run; the speed is the median of those slopes. Idea from 0x0funky/agent-sprite-forge (MIT, pixel_motion
-    measure), written fresh; the per-run fit replaces its two-drawing median."""
+    tracks each foot run in the band from drawing to drawing and fits a least-squares slope to every track of 3+
+    drawings. The planted foot slides back, so the direction most of the track time moves in is the stance
+    direction (facing is the other way); when both directions carry about equal time (a swing foot that never
+    leaves the band) facing is 'unknown' unless given, and the speed is the median of |slope|. Tracks that travel
+    under min_travel px in all give status 'too-slow-to-measure' instead of a number. Idea from
+    0x0funky/agent-sprite-forge (MIT, pixel_motion measure), written fresh."""
+    if not len(frames):
+        return dict(ok=False, status="empty", reason="no frames")
+    shapes = {np.shape(f) for f in frames}
+    if len(shapes) > 1:
+        return dict(ok=False, status="mismatched-frame-sizes", reason="frames differ in size: "
+                    + ", ".join(sorted("x".join(map(str, sh)) for sh in shapes)))
+    if np.ndim(frames[0]) != 3 or np.shape(frames[0])[2] < 4:
+        return dict(ok=False, status="bad-frames", reason="frames must be RGBA")
     ms = [f[..., 3] >= 128 for f in frames]
     hold = next((h for h in (2, 3, 4) if len(frames) >= 2 * h and all(
         np.array_equal(frames[i], frames[i - i % h]) for i in range(len(frames)))), 1)  # on twos, threes, fours
     ms = ms[::hold]
     bottoms = [int(np.nonzero(m.any(1))[0].max()) for m in ms if m.any()]
     if len(bottoms) < 3:
-        return dict(ok=False, reason="fewer than 3 drawn frames")
+        return dict(ok=False, status="too-few-frames", reason="fewer than 3 drawn frames")
     feet = int(feet_row) if feet_row is not None else int(np.median(bottoms))
     warns = []
     hop = sum(b < feet - 2 for b in bottoms)
     if hop:
         warns.append(f"hop: nothing touches the ground in {hop} frames")
-    edges, poles = [], 0
+    runs, poles = [], 0
     for m in ms:
-        e, p = _band_edges(m, feet, pole_width)
-        edges.append(e); poles += p
-    idx = [i for i, e in enumerate(edges) if e]
-    if len(idx) < 3:
-        return dict(ok=False, reason="the ground band is empty in most frames", feet_row=feet)
-    L = np.array([edges[i][0] for i in idx], float)
-    R = np.array([edges[i][1] for i in idx], float)
-    t = np.array(idx, float)
-
-    def drift(x):  # median small step, sign kept
-        d = np.diff(x)
-        d = d[(d != 0) & (np.abs(d) <= max(8, len(x) / 2))]
-        return float(np.median(d)) if len(d) else 0.0
-
+        r, p = _band_runs(m, feet, pole_width)
+        sole = m[max(feet - 1, 0):feet + 1].any(0)  # the sole rows, so a slanted shin in the band does not pull
+        r = [(int(xs[0]), int(xs[-1])) if len(xs := np.nonzero(sole[x0:x1 + 1])[0] + x0) else (x0, x1)
+             for x0, x1 in r]
+        runs.append(r); poles += p
+    W = ms[0].shape[1]
+    ws = [x1 - x0 + 1 for r in runs for x0, x1 in r]
+    if ws:  # a run much wider than the usual foot is two feet merged: neither can be followed through it
+        w0 = float(np.median(ws))
+        runs = [[(x0, x1) for x0, x1 in r if x1 - x0 + 1 <= max(w0 * 1.5, w0 + 1)] for r in runs]
+    tracks = []
+    for tr in _foot_tracks(runs, max(4, W // 8)):  # a foot moves one way per stance: cut where it turns back
+        st = [abs(q[1] - p[1]) for p, q in zip(tr, tr[1:])]
+        nz = [x for x in st if x]
+        big = 2 * float(np.median(nz)) if nz else 0
+        seg, sgn = [tr[0]], 0
+        for p, q, a in zip(tr, tr[1:], st):
+            d = np.sign(q[1] - p[1])
+            if a > max(big, 1.5):  # a footfall jump: the next foot, not this one
+                tracks.append(seg); seg, sgn = [q], 0
+                continue
+            if d and sgn and d != sgn:
+                tracks.append(seg); seg, sgn = [p], 0
+            if d:
+                sgn = d
+            seg.append(q)
+        tracks.append(seg)
+    tracks = [np.array(tr, float) for tr in tracks if len(tr) >= 3]
+    fits = []
+    for tr in tracks:
+        sl = float(np.polyfit(tr[:, 0], tr[:, 1], 1)[0])
+        fits.append((sl, len(tr), abs(tr[-1, 1] - tr[0, 1]), int(tr[0, 0])))
+    moving = [f for f in fits if f[2] >= 1]
+    base = dict(feet_row=feet, frames=len(frames), drawings=len(ms), held=hold, poles_excluded=poles, warnings=warns)
+    if not moving:
+        if len({tuple(r) for r in runs}) > 1:  # the band changes but no foot can be followed
+            return dict(base, ok=False, status="too-slow-to-measure", facing=None if facing == "auto" else facing,
+                        reason="the feet change but none can be followed for 3 drawings (they overlap, or move "
+                        "under a pixel per stance)", pxPerFrame=None, pxPerSecond=None, footfalls=[],
+                        stepFrames=None, strideCells=None, stance_runs=0)
+        return dict(base, ok=False, status="no-stance", facing=None if facing == "auto" else facing,
+                    reason="no foot slides in the ground band: a walk in place should slide its planted foot back",
+                    pxPerFrame=0.0, pxPerSecond=0.0, footfalls=[], stepFrames=None, strideCells=None, stance_runs=0)
+    back = sum(f[1] for f in moving if f[0] < 0)  # drawings spent sliding to -x (stance of a right-facing walk)
+    fwd = sum(f[1] for f in moving if f[0] > 0)
     if facing == "auto":
-        facing = "right" if -drift(R) >= drift(L) else "left"
-
-    def runs_speed(front):
-        d = np.diff(front)
-        cuts = np.nonzero(d > 0)[0] + 1  # forward jumps: footfalls
-        slopes = []
-        for seg in np.split(np.arange(len(front)), cuts):
-            if len(seg) >= 3:
-                slopes.append(-np.polyfit(t[seg], front[seg], 1)[0])
-        return slopes, [int(t[c]) for c in cuts]
-
-    front = R if facing == "right" else -L
-    slopes, falls = runs_speed(front)
-    if not slopes or np.median(slopes) <= 0:
-        back = L if facing == "right" else -R
-        slopes, falls = runs_speed(back)
-        warns.append("pinned front edge: speed read from the back edge")
-    v = float(np.median(slopes)) if slopes else 0.0
+        if min(back, fwd) >= 0.6 * max(back, fwd):
+            facing = "unknown"
+            warns.append("facing unknown: feet slide both ways for about equal time (does the swing foot leave "
+                         "the ground band?); speed is the median of both")
+        else:
+            facing = "right" if back > fwd else "left"
+    if facing == "unknown":
+        stance = moving
+    else:
+        stance = [f for f in moving if (f[0] < 0) == (facing == "right")]
+    if not stance:
+        stance = moving
+        warns.append(f"no foot slides as a {facing}-facing stance would; speed is the median of all")
+    sl = np.array([abs(f[0]) for f in stance])
+    w = np.array([f[1] for f in stance], float)
+    o = np.argsort(sl)
+    c = np.cumsum(w[o])
+    v = float(sl[o][np.searchsorted(c, c[-1] / 2)])  # median weighted by track length
+    travel = float(np.median([f[2] for f in stance]))
     v = v * len(ms) / len(frames)  # per drawing -> per played frame (a drawing on twos lasts two frames)
+    falls = sorted({f[3] * hold for f in stance})
     step = float(np.median(np.diff(falls))) if len(falls) >= 2 else None
-    if v <= 0:
-        warns.append("no stance drift: a walk in place should slide its planted foot back")
-    return dict(ok=v > 0, facing=facing, feet_row=feet, frames=len(frames), drawings=len(ms), held=hold, footfalls=falls,
-                stepFrames=step, strideCells=None if step is None else round(2 * step, 1),
-                pxPerFrame=round(v, 3), pxPerSecond=round(v * fps, 2), stance_runs=len(slopes),
-                poles_excluded=poles, warnings=warns)
+    out_ = dict(base, ok=True, status="ok", facing=facing, footfalls=falls, stepFrames=step,
+                strideCells=None if step is None else round(2 * step, 1), pxPerFrame=round(v, 3),
+                pxPerSecond=round(v * fps, 2), stance_runs=len(stance), stance_travel_px=round(travel, 2))
+    prec = 1.0 / max(float(np.median([f[1] for f in stance])) - 1, 1) * len(ms) / len(frames)
+    out_["precision"] = round(prec, 3)  # one pixel of rounding over a typical stance, in px per frame
+    if travel >= min_travel and prec > 0.25 * v:
+        warns.append(f"low precision: +-{prec:.2f} px/frame on {v:.2f} (short stances or slow feet)")
+    if travel < min_travel:
+        out_.update(ok=False, status="too-slow-to-measure", reason=f"planted feet move only {travel:.1f} px per "
+                    f"stance (under {min_travel}); pxPerFrame is a rough guess")
+    return out_
 
 
 def cmd_gait(a):
