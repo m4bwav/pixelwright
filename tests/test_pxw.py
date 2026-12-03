@@ -5,6 +5,7 @@
 # harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
 # harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (anim --hold test; MIT, idea only)
 # harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (loop period tests; MIT, idea only)
+# harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (gait tests; MIT, idea only)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 downloaded and no image is committed.
 
@@ -2132,6 +2133,69 @@ class LoopPeriodTest(unittest.TestCase):
             r = subprocess.run([sys.executable, str(SW), "loop", str(d)], capture_output=True, text=True)
             j = json.loads(r.stdout)
             self.assertEqual((r.returncode, j["status"], j["T"], j["loop_frames"]), (0, "ok", 10, 10))
+
+
+def walk_in_place(v, cycle=12, n=48, noise=0.0, staff=False, left=False, seed=0, twos=False):
+    """A 64x40 walk in place: two 3-px legs, each foot planted for half the cycle and sliding back v px a frame,
+    then lifted 4 rows and swung forward. noise: share of the pixels above the feet band set opaque at random;
+    staff: a 2-px pole planted ahead of the body; left: mirrored; twos: every drawing held two frames."""
+    rng = np.random.default_rng(seed)
+    half = cycle // 2
+    frames = []
+    for t in range(n):
+        tt = t - t % 2 if twos else t
+        f = np.zeros((40, 64, 4), np.uint8)
+        f[8:26, 26:38] = (90, 160, 90, 255)  # body
+        for foot in (0, 1):
+            k = (tt + foot * half) % cycle
+            if k < half:  # planted: slides back
+                x, y = 32 + v * (half / 2 - k), 38
+            else:  # swing: lifted, forward
+                x, y = 32 - v * half / 2 + v * (k - half), 34
+            xi = int(round(x))
+            f[y - 1:y + 1, xi - 1:xi + 2] = (60, 60, 200, 255)
+            for r in range(26, y - 1):  # leg from the hip to the foot
+                xr = int(round(32 + (xi - 32) * (r - 26) / max(y - 27, 1)))
+                f[r, xr - 1:xr + 2] = (60, 60, 200, 255)
+        if staff:
+            f[4:39, 46:48] = (150, 110, 60, 255)
+        if noise:
+            sp = rng.random((33, 64)) < noise
+            f[:33][sp] = (200, 200, 200, 255)
+        frames.append(f[:, ::-1].copy() if left else f)
+    return frames
+
+
+class GaitTest(unittest.TestCase):
+    def test_speed_within_015(self):
+        for v in (0.5, 1.0, 1.5, 2.0, 3.0):
+            for noise in (0.0, 0.02):
+                r = sw.gait_measure(walk_in_place(v, noise=noise, seed=int(v * 10)))
+                self.assertLessEqual(abs(r["pxPerFrame"] - v), 0.15, (v, noise, r))
+                self.assertLessEqual(abs(r["strideCells"] - 12), 1, r)
+                self.assertEqual(r["facing"], "right")
+
+    def test_staff_left_and_twos(self):
+        base = sw.gait_measure(walk_in_place(1.5))["pxPerFrame"]
+        r = sw.gait_measure(walk_in_place(1.5, staff=True))
+        self.assertEqual((r["pxPerFrame"], r["poles_excluded"] > 0), (base, True))
+        r = sw.gait_measure(walk_in_place(1.5, left=True))
+        self.assertEqual((r["facing"], r["pxPerFrame"]), ("left", base))
+        r = sw.gait_measure(walk_in_place(2.0, twos=True), fps=12)
+        self.assertLessEqual(abs(r["pxPerFrame"] - 2.0), 0.3, r)
+        self.assertEqual(r["drawings"], 24)
+
+    def test_gait_cli_and_still(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            Image.fromarray(np.concatenate(walk_in_place(1.0), axis=1), "RGBA").save(d / "w.png")
+            r = subprocess.run([sys.executable, str(SW), "gait", str(d / "w.png"), "--frame-width", "64", "--fps", "10"],
+                               capture_output=True, text=True)
+            j = json.loads(r.stdout)
+            self.assertEqual((r.returncode, j["ok"]), (0, True))
+            self.assertAlmostEqual(j["pxPerSecond"], 10 * j["pxPerFrame"], places=1)
+            still = [walk_in_place(1.0)[0]] * 16  # standing: nothing slides
+            self.assertFalse(sw.gait_measure(still)["ok"])
 
 
 if __name__ == "__main__":

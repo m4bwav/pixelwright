@@ -7,6 +7,7 @@
 # harvestwright: aseprite-ai-artist https://github.com/with-pebbly/aseprite-ai-artist tier A 2026-12-02 (tells; rules/92 generated-art tells, MIT, rewritten)
 # harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (anim --hold, --alpha-band; MIT, idea only, clean room)
 # harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (loop, _loop_period, anim --find-loop period; MIT, idea only, clean room)
+# harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (gait, anim --ground-speed; MIT, idea only, clean room)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -51,6 +52,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              temporal hysteresis: still pixels stop flickering
   loop    <frames/|strip.png> [--min 6] [--max 24] [--frame-width W]  cycle period from the lag profile, a
                                                              whole-cycle loop window, half-period-ambiguous flag
+  gait    <frames/|strip.png> [--fps 12] [--feet-row N] [--facing auto]  walk-in-place ground speed (px/frame,
+                                                             px/s), footfalls, stride; anim --ground-speed per slot
   fxcheck <sheet.json> [--loop|--hold|--wisps [S]]            effect gates: one-shot ends empty, no edge clip,
                                                              empty/duplicate frames, loop seam
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
@@ -3850,6 +3853,111 @@ def cmd_loop(a):
     out(dict(r, ok=r["status"] != "no-period", clip_frames=len(frames)), 0 if r["status"] != "no-period" else 1)
 
 
+# harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only)
+def _band_edges(m, feet, pole_width):
+    """Left and right x of what touches the ground band (two rows above the feet row to one below) in mask m,
+    leaving out poles: runs at most pole_width wide that stay that thin (in 3 of 4 rows) up 12 % of the figure's
+    height."""
+    h = m.shape[0]
+    band = m[max(feet - 2, 0):min(feet + 2, h)].any(0)
+    if not band.any():
+        return None, 0
+    rows = np.nonzero(m.any(1))[0]
+    reach = max(3, int(math.ceil(0.12 * (feet - rows.min() + 1))))
+    xs = np.nonzero(band)[0]
+    runs = np.split(xs, np.nonzero(np.diff(xs) > 1)[0] + 1)
+    keep, poles = [], 0
+    for r in runs:
+        x0, x1 = int(r[0]), int(r[-1])
+        if x1 - x0 + 1 <= pole_width:
+            win = m[max(feet - 3 - reach, 0):max(feet - 2, 0), max(x0 - 1, 0):x1 + 2]
+            if len(win) and np.mean([0 < row.sum() <= pole_width for row in win]) >= 0.75:  # specks allowed
+                poles += 1
+                continue
+        keep.append((x0, x1))
+    if not keep:
+        return None, poles
+    return (min(k[0] for k in keep), max(k[1] for k in keep)), poles
+
+
+def gait_measure(frames, fps=12.0, feet_row=None, facing="auto", pole_width=2):
+    """Ground speed of a walk-in-place cycle from its contact foot, so a game moves the sprite as fast as the feet
+    push and they do not slide. Reads the ground band per frame, drops duplicate drawings (animation on twos),
+    takes the front edge of what touches the ground (facing from the sign of its small steps: the planted foot
+    drifts back, a footfall jumps forward), splits it at footfalls and fits a least-squares slope to each stance
+    run; the speed is the median of those slopes. Idea from 0x0funky/agent-sprite-forge (MIT, pixel_motion
+    measure), written fresh; the per-run fit replaces its two-drawing median."""
+    ms = [f[..., 3] >= 128 for f in frames]
+    hold = next((h for h in (2, 3, 4) if len(frames) >= 2 * h and all(
+        np.array_equal(frames[i], frames[i - i % h]) for i in range(len(frames)))), 1)  # on twos, threes, fours
+    ms = ms[::hold]
+    bottoms = [int(np.nonzero(m.any(1))[0].max()) for m in ms if m.any()]
+    if len(bottoms) < 3:
+        return dict(ok=False, reason="fewer than 3 drawn frames")
+    feet = int(feet_row) if feet_row is not None else int(np.median(bottoms))
+    warns = []
+    hop = sum(b < feet - 2 for b in bottoms)
+    if hop:
+        warns.append(f"hop: nothing touches the ground in {hop} frames")
+    edges, poles = [], 0
+    for m in ms:
+        e, p = _band_edges(m, feet, pole_width)
+        edges.append(e); poles += p
+    idx = [i for i, e in enumerate(edges) if e]
+    if len(idx) < 3:
+        return dict(ok=False, reason="the ground band is empty in most frames", feet_row=feet)
+    L = np.array([edges[i][0] for i in idx], float)
+    R = np.array([edges[i][1] for i in idx], float)
+    t = np.array(idx, float)
+
+    def drift(x):  # median small step, sign kept
+        d = np.diff(x)
+        d = d[(d != 0) & (np.abs(d) <= max(8, len(x) / 2))]
+        return float(np.median(d)) if len(d) else 0.0
+
+    if facing == "auto":
+        facing = "right" if -drift(R) >= drift(L) else "left"
+
+    def runs_speed(front):
+        d = np.diff(front)
+        cuts = np.nonzero(d > 0)[0] + 1  # forward jumps: footfalls
+        slopes = []
+        for seg in np.split(np.arange(len(front)), cuts):
+            if len(seg) >= 3:
+                slopes.append(-np.polyfit(t[seg], front[seg], 1)[0])
+        return slopes, [int(t[c]) for c in cuts]
+
+    front = R if facing == "right" else -L
+    slopes, falls = runs_speed(front)
+    if not slopes or np.median(slopes) <= 0:
+        back = L if facing == "right" else -R
+        slopes, falls = runs_speed(back)
+        warns.append("pinned front edge: speed read from the back edge")
+    v = float(np.median(slopes)) if slopes else 0.0
+    v = v * len(ms) / len(frames)  # per drawing -> per played frame (a drawing on twos lasts two frames)
+    step = float(np.median(np.diff(falls))) if len(falls) >= 2 else None
+    if v <= 0:
+        warns.append("no stance drift: a walk in place should slide its planted foot back")
+    return dict(ok=v > 0, facing=facing, feet_row=feet, frames=len(frames), drawings=len(ms), held=hold, footfalls=falls,
+                stepFrames=step, strideCells=None if step is None else round(2 * step, 1),
+                pxPerFrame=round(v, 3), pxPerSecond=round(v * fps, 2), stance_runs=len(slopes),
+                poles_excluded=poles, warnings=warns)
+
+
+def cmd_gait(a):
+    """Ground speed of a walk-in-place strip or folder of frames (JSON for the game's move speed)."""
+    need_deps()
+    src = Path(a.input)
+    if src.is_dir():
+        frames = [load_u8(str(f)) for f in sorted(src.glob("*.png"))]
+    else:
+        img = load_u8(str(src))
+        fw = int(a.frame_width or img.shape[0])
+        frames = [img[:, x:x + fw] for x in range(0, img.shape[1] - fw + 1, fw)]
+    r = gait_measure(frames, a.fps, a.feet_row, a.facing, a.pole_width)
+    out(dict(r, input=src.as_posix()), 0 if r.get("ok") else 1)
+
+
 def _anim_slots(a, frames, durs):
     """One i2v clip of a C x R character sheet -> per-slot frames: key each slot from its own border colour,
     refuse a slot whose character shares the key's colours, align the feet and centre, find the best loop."""
@@ -3920,6 +4028,8 @@ def _anim_slots(a, frames, durs):
                     row["loop"] = lp
                     keep = list(range(lp["start"], lp["end"]))
             sel = [outs[i] for i in keep]
+            if a.ground_speed:
+                row["gait"] = gait_measure(sel, a.fps)
             tag = f"{name}_s{idx:02d}"
             sd = od / tag
             (sd / "frames").mkdir(parents=True, exist_ok=True)
@@ -6699,6 +6809,8 @@ def main(argv=None):
     c.add_argument("--align-feet", action="store_true", help="with --slots: pin each slot's foot row and centre")
     c.add_argument("--find-loop", action="store_true", help="with --slots: keep the window with the smallest wrap jump")
     c.add_argument("--loop-min", type=int, default=12, help="shortest loop window in frames (when no period is found)")
+    c.add_argument("--ground-speed", action="store_true", help="with --slots: measure each slot's walk speed (gait)")
+    c.add_argument("--fps", type=float, default=12, help="with --ground-speed: playback rate for pxPerSecond")
     c.add_argument("--period-min", type=int, default=6, help="with --find-loop: shortest cycle period in frames")
     c.add_argument("--period-max", type=int, default=24, help="with --find-loop: longest cycle period in frames")
     c.add_argument("--slot-height", type=int, help="with --slots: scale each character to this height in pixels")
@@ -6722,6 +6834,14 @@ def main(argv=None):
     c.add_argument("--min", type=int, default=6, help="shortest period in frames")
     c.add_argument("--max", type=int, default=24, help="longest period in frames")
     c.set_defaults(fn=cmd_loop)
+    c = sub.add_parser("gait", help="ground speed of a walk-in-place cycle from its contact foot")
+    c.add_argument("input", help="folder of frames or a horizontal strip")
+    c.add_argument("--frame-width", type=int, help="strip input: frame width (default: square frames)")
+    c.add_argument("--fps", type=float, default=12)
+    c.add_argument("--feet-row", type=int, help="ground row (default: median lowest opaque row)")
+    c.add_argument("--facing", default="auto", choices=["auto", "left", "right"])
+    c.add_argument("--pole-width", type=int, default=2, help="ground runs this thin that rise straight up are a staff")
+    c.set_defaults(fn=cmd_gait)
     c = sub.add_parser("fxcheck", help="effect sheet gates: one-shot ends empty, no edge clipping, dup/empty frames, loop seam")
     c.add_argument("sheet", help="the sheet's JSON (pxw anim or TexturePacker array/hash); image beside it")
     c.add_argument("--loop", action="store_true", help="a looping effect: check the seam instead of the empty end")

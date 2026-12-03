@@ -4,6 +4,15 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261202-7 · 2026-12-02 · 0.36.0: pxw.py gait and anim --ground-speed (walk speed from the contact foot)
+- because: technique harvest asf-ground-speed of 0x0funky/agent-sprite-forge (MIT, pixel_motion measure), written
+  fresh from the harvest notes: no command told a game how fast to move a walk cycle, so feet slid
+- files: pxw.py (`_band_edges`, `gait_measure`, `cmd_gait`, anim `--ground-speed`, `--fps`), tests/test_pxw.py
+  (GaitTest, `walk_in_place` fixture), pixelwright-animate references/model-effects.md, plugin.json, pxw.py VERSION
+- synthetic walk 0.5-3 px/frame, 0 and 2 % specks: before (body-centroid drift) 0.00-0.01, after within 0.143
+  px/frame of the truth, stride 12 of 12. Least-squares slope per stance run instead of the source's two-drawing
+  median. Held out (2.5 px/frame, 16-frame cycle, facing left, staff, specks): 3.40 first (specks broke the staff
+  test), 2.464 after the 3-of-4-rows pole rule; a second fresh held-out (1.25, cycle 10, staff, 3 %) read 1.30.
 ### C-20261202-6 · 2026-12-02 · 0.36.0: loop period (lag profile) for anim --find-loop and pxw.py loop
 - because: technique harvest asf-gait-period of 0x0funky/agent-sprite-forge (MIT, video2dsprite gait loop), written
   fresh from the harvest notes: one noisy wrap pair decided the loop window, so non-cycle lengths could win

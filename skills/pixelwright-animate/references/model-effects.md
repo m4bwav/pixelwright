@@ -1,4 +1,5 @@
 <!-- harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 -->
+<!-- harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only) -->
 <!-- harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only) -->
 <!-- harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only) -->
 # Effects from a model's animation (ChatGPT GIF, video frames)
@@ -107,6 +108,13 @@ pxw.py anim <clip.mp4|frames/> <outdir> --slots 5x2 --align-feet --find-loop [--
   look alike, so the window spans two of them. Standalone: `pxw.py loop <frames/>`. On a synthetic walker
   (T 8-14, noise 8-20) the window was whole cycles in 32/32 clips against 26/32 for the wrap-jump search; legs
   that differ by 10 levels under noise 20 still fool it 5/16 times. Idea from 0x0funky/agent-sprite-forge (MIT).
+- `--ground-speed` (with `--fps`, default 12) adds `gait` per slot: how fast the game must move a walk-in-place
+  cycle so the planted foot does not slide. Standalone: `pxw.py gait <frames/|strip.png> [--fps 12]` prints
+  `pxPerFrame`, `pxPerSecond`, `facing`, `footfalls`, `stepFrames`, `strideCells` and warnings (hop, pinned front
+  edge). It reads the front edge of what touches the ground band, splits it at footfalls and fits a slope to each
+  stance run; drawings held on twos are counted once, and a staff (a ground run at most `--pole-width` 2 px that
+  rises straight) is left out. On a synthetic walk (0.5-3 px/frame, 0-2 % specks) the error was at most 0.143
+  px/frame, where the body-centroid drift read 0.00-0.01. Idea from 0x0funky/agent-sprite-forge (MIT).
 - Output per slot: `<name>_sNN/frames/`, a sheet and its JSON, plus `<name>_slots.json`; exit 1 when a slot was
   refused. A video input needs ffmpeg on PATH; a folder of frames does not.
 - Cost: 6.3x less GPU time per character than one clip each; at 200 px the result is softer (0.72x the Laplacian
