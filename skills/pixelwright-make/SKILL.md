@@ -147,6 +147,11 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
   fail more often. Add `--before p.png --edit U0,V0,U1,V1` (shares of the canvas) to refuse an edit that touched
   the border or anything outside the edit box (a shift, a darkened face, relighting); `pxw.py locality before after
   --edit ... --diff d.png` runs the same gate alone (6/6 synthetic edits judged right; unpad alone accepted all).
+- A new cast member in the master's pixel size: `pxw.py pad master.png p.png --beside --border c8c8c8` puts the
+  master on the left half (feet on a ground line) and the box on the empty right half, on the master's grid; prompt
+  the edit model with the `prompt` it prints plus the new character, then `pxw.py unpad edited.png new.png --box
+  p.json`. Drawn alone with the master only as a reference, Klein's mage came out at block 4-6 for a master at 8
+  (3 seeds); beside it, 7-8. Skip `--before` here: the model redraws the master a little (21% changed).
 - Eight facings from one render: prompt a 3x3 ring, centre empty, top row back views, middle row profiles facing
   outward, bottom row front views, each figure clear of its cell edge. Klein 4B passed the gate on ~1 render in 5
   with the right rows; run 5-6 seeds. `pxw.py dirs sheet.png frames/` writes N..NW and fails on a filled centre,

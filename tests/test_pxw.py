@@ -2319,6 +2319,32 @@ class LocalityTest(unittest.TestCase):
                 self.assertEqual(im.size, (1024, 1024))
             self.assertEqual(run("locality", before, before).returncode, 1)  # nothing to check
 
+    def test_pad_beside_reads_new_character_at_master_scale(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            m = np.zeros((20, 10, 4), np.uint8)
+            m[..., :3], m[..., 3] = [200, 40, 40], 255
+            Image.fromarray(m, "RGBA").save(d / "m.png")
+            run = lambda *x: subprocess.run([sys.executable, str(SW), *map(str, x)], capture_output=True, text=True)  # noqa: E731
+            r = run("pad", d / "m.png", d / "c.png", "--beside", "--canvas", "256", "--margin", "8", "--border", "c8c8c8")
+            j = json.loads(r.stdout)
+            k, box = j["scale"], j["box"]
+            self.assertEqual(k, 11)  # min((128 - 16) // 10, (256 - 16) // 20)
+            self.assertEqual((box[0] - j["master_box"][0]) % k, 0)  # same grid phase as the master
+            self.assertGreaterEqual(box[0], 128)
+            self.assertEqual(box[3], j["master_box"][3])  # one ground line
+            # a "model" draws a 4x6-pixel blue character at the master's scale on the right half, feet on the ground
+            c = np.array(Image.open(d / "c.png"))
+            x0 = box[0] + 2 * k
+            c[box[3] - 6 * k:box[3], x0:x0 + 4 * k, :3] = [40, 40, 200]
+            Image.fromarray(c).save(d / "e.png")
+            r = run("unpad", d / "e.png", d / "n.png", "--box", d / "c.json")
+            self.assertEqual(r.returncode, 0, r.stdout)
+            n = np.array(Image.open(d / "n.png"))
+            ys, xs = np.nonzero(n[..., 3])
+            self.assertEqual((ys.max() - ys.min() + 1, xs.max() - xs.min() + 1), (6, 4))  # native size back
+            self.assertEqual(ys.max(), n.shape[0] - 1)  # feet on the bottom row
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
