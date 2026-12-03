@@ -93,6 +93,7 @@ import json
 import math
 import os
 import random
+import re
 import socket
 import struct
 import subprocess
@@ -100,7 +101,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.41.0"
+VERSION = "1.0.0"
 
 try:
     import numpy as np
@@ -3901,7 +3902,13 @@ def cmd_loopcheck(a):
     need_deps()
     src = Path(a.input)
     if src.is_dir():
-        frames = [load_u8(str(f)) for f in sorted(src.glob("*.png"))]
+        # natural order (f_2 before f_10); a strip saved beside the frames has another size and is skipped
+        files = sorted(src.glob("*.png"),
+                       key=lambda f: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", f.name)])
+        loaded = [load_u8(str(f)) for f in files]
+        sizes = [fr.shape for fr in loaded]
+        common = max(set(sizes), key=sizes.count) if sizes else None
+        frames = [fr for fr in loaded if fr.shape == common]
     elif src.suffix.lower() == ".gif":
         im = Image.open(src)
         frames = []

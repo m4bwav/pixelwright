@@ -16,6 +16,48 @@ human picks on a click page. Formerly **spritewright**, which did the animation 
 - **Gated.** Make: palette, budget, binary alpha, size, tile seam. Animate: rest frame, outside-mask changes,
   alpha, new colours, a "noticeable" floor, the loop seam. Both run artwright's `aw.py pixel` when it is installed.
 - **Small.** One Python script, numpy and Pillow, no model weights, no network calls.
+- **Ships.** Engine atlases, `.aseprite` files, tilesets with a tilemap, normal maps, drop shadows with feet
+  anchors, 9-slice checks and TTF fonts from a glyph sheet.
+
+Version 1.0: the commands, the make recipe and the animation brief are stable, and a breaking change now waits
+for 2.0.
+
+## What it does, in pictures
+
+Every picture here is drawn in code and run through `pxw.py`; nothing is hand-touched. They are kept in the wiki so the plugin stays small.
+[make_gallery.py](.github/make_gallery.py) rebuilds them all.
+
+| An image model's "pixel art" | `make`: 32x32, 7 colours, clear ground | `palette --palette pico-8` | `rotate --deg 30` (RotSprite) |
+|:---:|:---:|:---:|:---:|
+| ![blurred render](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/make-render.png) | ![made sprite](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/make-sprite-8x.png) | ![PICO-8](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/palette-pico8-8x.png) | ![rotated](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/rotate-30-8x.png) |
+
+| `normals --relit`: source, normal map, lit | `idle-breathe`: chest moves, head and feet fixed |
+|:---:|:---:|
+| ![normals](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/normals-relit-6x.png) | ![idle breath](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/idle-breathe-8x.gif) |
+
+| A grass texture, tiled 3x3 | after `tile`: no seams | then `iso`: a 2:1 diamond | `ramp --base 3a7bd5` |
+|:---:|:---:|:---:|:---:|
+| ![seams](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/tile-before-3x3.png) | ![wrapped](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/tile-after-3x3.png) | ![iso](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/iso-4x.png) | ![ramp](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/ramp-blue.png) |
+
+## Commands by job
+
+`pxw.py` has 47 commands; each prints one JSON object and exits 1 when a gate fails.
+
+| Job | Commands |
+|---|---|
+| Turn a render into pixel art | `make` (all steps from a recipe), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells` |
+| Colour | `palette`, `palettes`, `swap`, `ramp`, `fit` (Game Boy and NES budgets) |
+| Tiles and UI | `tile`, `tileset`, `iso`, `nineslice`, `font` |
+| Animate a still in code | `frames`, `grid`, `mask`, `buildup`, `assemble`, `collapse`, `breathe`, `idle-breathe` |
+| Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `overlap`, `contact` |
+| Edit models and poses | `pad`, `unpad`, `locality`, `action-inputs` |
+| 3D-ish | `rotate`, `stack`, `carve`, `normals`, `shadow` |
+| Ship it | `pack`, `atlas`, `aseprite`, `review`, `doctor` |
+
+Worked recipes for common jobs (a game-ready sprite from a render, a seamless tile, an idle loop, an engine atlas)
+are on the wiki: [Recipes](https://github.com/m4bwav/pixelwright/wiki/Recipes).
+
+## Skills
 
 | Skill | Job |
 |---|---|
