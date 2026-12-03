@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261203-2 · 2026-12-03 · 0.40.0: pxw.py nineslice (9-slice margins gate and stretched preview)
+- because: technique harvest gh-pixelbolt of skulitom/Pixelbolt (MIT; its craft notes on 9-slice UI pieces), written
+  fresh: pixelwright had no check that a panel 9-slices; held-out rounded button with a mid-edge rivet: before 0
+  broken columns flagged, after 2; clean button grown to 96x20 differs from one drawn at that size by 0 px
+- files: pxw.py (`cmd_nineslice`, `_ns_span`, `_ns_bad`, `_ns_stretch`), tests/test_pxw.py, pixelwright-make SKILL.md,
+  plugin.json, VERSION
+
 ### C-20261203-1 · 2026-12-03 · 0.39.0: pxw.py carve (four views to slices), stack --squash and --outline
 - because: technique harvest gh-sprite-stacking of danielwh2/sprite-stacking (MIT), written fresh: voxel IoU
   against ground truth, carve vs extruding TOP (the only route before): car 1.000 vs 0.547; held-out tower
