@@ -1,4 +1,5 @@
 # Research: pixelwright (formerly spritewright)
+<!-- harvestwright: sg-breathe-recolor https://github.com/aldegad/sprite-gen/blob/main/docs/breathing.md tier - 2026-12-03 (recolor note R-20261203-1) -->
 
 Findings that back [README.md](README.md). Changes they caused are logged in [CHANGELOG.md](CHANGELOG.md); procedural lessons live in [LEARNINGS.md](LEARNINGS.md); test runs and their evidence in [TESTS.md](TESTS.md); schedule and state in `evergreen.json`. Protocol: MAINTENANCE.md.
 
@@ -94,6 +95,18 @@ SEO "best AI pixel art" lists, Kling and Pixa marketing pages, OnWorks mirrors, 
 ## Findings log
 
 Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P (practice), R-T (testing).
+
+### R-20261203-1 · 2026-12-03 · aldegad/sprite-gen (Apache-2.0): keying, grid pitch, loop repair, idle breath, recolor (technique harvest)
+- Source: github.com/aldegad/sprite-gen docs (chroma-alpha, pixel-unfake, loop-repair, breathing, recolor);
+  ideas re-described in the harvest notes (technique-harvest ai-docs/sources/game/sg-*.md), code written fresh.
+- Adopted in 0.39.0 (C-20261203-1): `bg --key measured|auto`, `snap --pitch-fallback runlen`, `loopcheck` and the
+  fxcheck seam-over-median gate, the find-loop velocity term, `idle-breathe`.
+- Recolor, note only: sprite-gen bakes palette-swap variants (exact RGB match, alpha kept, opt-in Chebyshev
+  tolerance) from one spec holding several named variants, and drafts a map from a sheet's colours ordered by
+  pixel count then hex. `pxw.py swap` already bakes exact matches and is stricter (it refuses unmapped colours).
+  Worth adding later if asked: several named variants in one call, and a frequency-ordered map draft.
+- Not adopted: RIFE in-between repair (needs a model; drop or regenerate the frame), 32-colour palette decontam,
+  smooth (non-pixel) breathing, the windowed edge-alignment pitch score (disagreed between axes on a real panel).
 
 ### R-20261119-1 · 2026-11-19 · Pixel-art editor techniques from Aseprite and Pixelorama (technique harvest pa20)
 - Sources: Pixelorama (github.com/Orama-Interactive/Pixelorama, MIT: rotation shaders, GradientMap shader,

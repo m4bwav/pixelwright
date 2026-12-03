@@ -4,6 +4,19 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261203-3 · 2026-12-03 · 0.41.0: sprite-gen harvest: measured key, run-length pitch, loop gate, idle breath
+- because: technique harvest of aldegad/sprite-gen (Apache-2.0; credited, written fresh from the notes; R-20261203-1).
+  `bg --key measured|auto`: border-ring background, edge-connected flood, line unmix; synthetic disk scenes:
+  pink on magenta lost 4900 -> 0 interior px, dark shaded green left 34864 -> 0 background px, red on green edge
+  colour error 82.1 -> 0.0. `snap --pitch-fallback runlen` (default): modal same-colour run when no grid is found
+  (real AI panel 410x714 unchanged -> 70x119). `loopcheck` and `fxcheck --loop`: loop_seam_ok now needs seam over
+  the median step <= 2.0 and no jump frame (flow-off >= 3.0); the old max rule stays as loop_seam_ok_max (a clip
+  with one big inner jump passed it). `anim --find-loop` window search adds a velocity term (beta 5, radius 3), so
+  its picked window can change. `idle-breathe`: chest rows widen, head/legs 0 px changed. Recolor: note only.
+- files: pxw.py (`measured_key`, `key_check`, `runlen_pitch`, `snap_with_fallback`, `loop_metrics`, `_loop_search`,
+  `cmd_loopcheck`, `idle_breathe_frames`), tests/test_make.py, tests/test_pxw.py, pixelwright-make and
+  pixelwright-animate SKILL.md, RESEARCH.md, plugin.json, VERSION
+
 ### C-20261203-2 · 2026-12-03 · 0.40.0: pxw.py nineslice (9-slice margins gate and stretched preview)
 - because: technique harvest gh-pixelbolt of skulitom/Pixelbolt (MIT; its craft notes on 9-slice UI pieces), written
   fresh: pixelwright had no check that a panel 9-slices; held-out rounded button with a mid-edge rivet: before 0

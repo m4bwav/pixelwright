@@ -31,9 +31,9 @@ Script: `../pixelwright/scripts/pxw.py` (Python 3.9+, numpy, Pillow). Every comm
 thousands of colours. Then `pxw.py snap <render.png> snapped.png` alone and read `scale`, `native` and
 `coherence` (absent when no grid is found):
 
-- `native` should be close to the size you expected. A scale of 1 on a render means no grid was found (coherence
-  under 0.5): the image is painted, not pixel art. Do not snap it; downscale the render to the native size in the
-  pipeline that made it (comfyui-gen's `make_sprite.py`), then run palette and clean only.
+- `native` should be close to the size you expected. Scale 1 on a render means no grid (coherence under 0.5 and no
+  `pitch_source: "runlen"` fallback): it is painted. Do not snap; downscale it in the pipeline that made it
+  (comfyui-gen's `make_sprite.py`), then palette and clean only.
 - A wrong `native` (half or double): pass `--scale` (render width / native width) and check again.
 - A soft grid from an image-edit model (lattice under ~50% aligned) can read as scale 1 although the layout is a
   known 4x: pass `--scale 4 --offset 0,0` rather than trusting auto (boogu walk sheets, 4/4 missed).
@@ -74,7 +74,8 @@ Choosing:
   `{"background": {"holes": 4}}` clears those too (a window meant to show sky: leave it off).
 - **Render on a key colour** (green or magenta screen): `{"background": {"key": "green"}}` or `pxw.py bg in out
   --key magenta` keys every pixel by the key channel's excess and clamps spill, so no green or pink fringe stays.
-  Binary by default (hard pixel-art edges); `"ramp": [35, 90]` / `--ramp 35,90` gives soft alpha for painted art.
+  Binary by default; `--ramp 35,90` gives soft alpha for painted art. `--key measured` keys an off-key painted
+  background with no tinted rim; `--key auto` also exits 1 naming the key to re-render on if the subject is too close.
 - **Far layers**: `"fog": {"colour": <the sky>, "amount": 0.4}` (middle) or 0.8 (far), with the palette step on.
 - **Orphans**: on for renders (they are noise). Off for hand-made art, where a lone pixel may be an eye or a glint.
 - **Tiles**: `"tile": true` (or `{"band": N}`) for a wrapping ground tile; the gate checks the seam.

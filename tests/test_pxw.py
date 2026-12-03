@@ -7,6 +7,8 @@
 # harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/gait_loop.py tier - 2026-12-02 (loop period tests; MIT, idea only)
 # harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (gait tests; MIT, idea only)
 # harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (locality tests; MIT, idea only)
+# harvestwright: sg-loop-repair https://github.com/aldegad/sprite-gen/blob/main/docs/loop-repair.md tier - 2026-12-03 (LoopCheckTest; Apache-2.0)
+# harvestwright: sg-breathe-recolor https://github.com/aldegad/sprite-gen/blob/main/docs/breathing.md tier - 2026-12-03 (IdleBreatheTest; Apache-2.0)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 # harvestwright: gh-pixelbolt https://github.com/skulitom/Pixelbolt tier - 2026-12-03 (nineslice tests)
 downloaded and no image is committed.
@@ -2384,6 +2386,103 @@ class TestNineSlice(Base):
         Image.fromarray(a).save(self.dir / "n.png")
         code, res = self.run_sw("nineslice", "n.png")
         self.assertEqual((code, res["stretch_x"], res["stretch_y"]), (1, False, False))
+def pxw_run(*x):
+    return subprocess.run([sys.executable, str(SW), *map(str, x)], capture_output=True, text=True)
+
+
+def slide_frames(n=12, jump_at=None, size=24):
+    """A 4x4 block sliding one pixel a frame round a closed track, so the wrap is an ordinary step; jump_at puts
+    one frame's block 8 px off its path (a pop)."""
+    frames = []
+    for i in range(n):
+        f = np.zeros((size, size, 4), np.uint8)
+        x = 4 + (i if i < n // 2 else n - i)
+        y = 10 + (8 if i == jump_at else 0) - (5 if i == jump_at and 10 + 8 + 4 > size else 0)
+        f[y:y + 4, x:x + 4] = (200, 80, 40, 255)
+        frames.append(f)
+    return frames
+
+
+class LoopCheckTest(unittest.TestCase):
+    """sg-loop-repair: flow-off jump frames, seam over the median step, find-loop velocity term."""
+
+    def test_clean_loop_passes_and_jump_frame_fails(self):
+        m = sw.loop_metrics(slide_frames())
+        self.assertEqual((m["jump_frames"], m["loop_seam_ok"]), ([], True))
+        m = sw.loop_metrics(slide_frames(jump_at=7))
+        self.assertIn(7, m["jump_frames"])
+        self.assertEqual(m["max_flow_off_at"], 7)
+        self.assertTrue(m["loop_seam_ok_max"])  # the old max rule lets the pop through
+        self.assertFalse(m["loop_seam_ok"])
+
+    def test_seam_jump_fails(self):
+        fr = slide_frames(n=12)[:9]  # cut mid-way: the wrap jumps back 3 px
+        m = sw.loop_metrics(fr)
+        self.assertGreater(m["seam_over_median"], 2.0)
+        self.assertFalse(m["loop_seam_ok"])
+
+    def test_cli_strip(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            Image.fromarray(np.concatenate(slide_frames(jump_at=7), axis=1)).save(d / "s.png")
+            r = pxw_run("loopcheck", d / "s.png")
+            res = json.loads(r.stdout)
+            self.assertEqual((r.returncode, res["ok"]), (1, False))
+            Image.fromarray(np.concatenate(slide_frames(), axis=1)).save(d / "c.png")
+            r = pxw_run("loopcheck", d / "c.png", "--find-loop", "--loop-min", "4")
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("dvel_over_step", json.loads(r.stdout)["loop"])
+
+    def test_find_loop_matches_velocity(self):
+        # a dot swinging on a sine: positions repeat twice a period (going and coming), velocity only once
+        frames = []
+        for i in range(40):
+            f = np.zeros((8, 40, 4), np.uint8)
+            x = int(round(19 + 15 * math.sin(2 * math.pi * i / 20)))
+            f[3:5, x:x + 2] = 255
+            frames.append(f)
+        lp = sw._loop_search(frames, 6)
+        self.assertEqual(lp["frames"] % 20, 0)
+        self.assertLessEqual(lp["dvel_over_step"], 0.01)
+
+
+def standing_figure():
+    """20x32 standing figure: head rows 0-7, a 10 px torso with a shade column rows 8-19, two legs rows 20-31."""
+    a = np.zeros((32, 20, 4), np.uint8)
+    a[0:8, 6:14] = (230, 190, 160, 255)
+    a[8:20, 5:15] = (60, 90, 200, 255)
+    a[8:20, 5:7] = (40, 60, 150, 255)
+    a[20:32, 6:9] = (80, 60, 40, 255)
+    a[20:32, 11:14] = (80, 60, 40, 255)
+    return a
+
+
+class IdleBreatheTest(unittest.TestCase):
+    """sg-breathe-recolor: standing idle breath moves only the chest rows and adds no colour."""
+
+    def test_chest_only(self):
+        still = standing_figure()
+        frames, info = sw.idle_breathe_frames(still)
+        self.assertEqual((info["head_changed"], info["legs_changed"], info["off_palette"]), (0, 0, 0))
+        self.assertEqual(info["changed_px"][0], 0)
+        self.assertGreaterEqual(info["changed_px"][2], 1)
+        self.assertEqual(info["changed_px"][1], info["changed_px"][3])
+        self.assertTrue(np.array_equal(frames[2][:8], still[:8]))
+        old, _ = sw.breathe_frames(still, z=False)  # the prone route shears an upright figure
+        self.assertGreater(int((old[1][:8] != still[:8]).any(-1).sum()), 0)
+        f2, _ = sw.idle_breathe_frames(still)
+        self.assertTrue(all(np.array_equal(a, b) for a, b in zip(frames, f2)))
+
+    def test_cli_and_refusal(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            Image.fromarray(standing_figure()).save(d / "s.png")
+            r = pxw_run("idle-breathe", d / "s.png", d / "o")
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertTrue((d / "o" / "idle-4f.png").exists())
+            r = pxw_run("idle-breathe", d / "s.png", d / "o", "--gain", "0.3")
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("lower --gain", json.loads(r.stdout)["error"])
 
 
 if __name__ == "__main__":

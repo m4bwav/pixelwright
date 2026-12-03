@@ -1,3 +1,5 @@
+# harvestwright: sg-chroma-alpha https://github.com/aldegad/sprite-gen/blob/main/docs/chroma-alpha.md tier - 2026-12-03 (TestMeasuredKey)
+# harvestwright: sg-pixel-unfake https://github.com/aldegad/sprite-gen/blob/main/docs/pixel-unfake.md tier - 2026-12-03 (TestRunLength)
 """Offline tests for pxw.py's make commands (snap, bg, palette, clean, crop, tile, make). Fixtures are drawn in code;
 nothing is downloaded and no image is committed.
 
@@ -1276,6 +1278,90 @@ class TestChromaKey(Base):
         self.assertEqual(code, 0, res)
         self.assertGreater(res["steps"]["background"]["despilled"], 0)
         self.check(self.load("out/k.png"), m, "green")
+
+
+# harvestwright: sg-chroma-alpha https://github.com/aldegad/sprite-gen/blob/main/docs/chroma-alpha.md tier - 2026-12-03 (bg --key measured|auto tests)
+# harvestwright: sg-pixel-unfake https://github.com/aldegad/sprite-gen/blob/main/docs/pixel-unfake.md tier - 2026-12-03 (snap runlen fallback tests)
+def key_disk(subj, bg, shade=None, n=120, r=30, ss=4):
+    """An antialiased disk of one colour on a key background (shade: the background darkens to this share at the
+    bottom), with its true coverage."""
+    yy, xx = np.mgrid[:n * ss, :n * ss] / ss
+    cov = (np.hypot(yy - n / 2, xx - n / 2) < r).reshape(n, ss, n, ss).mean((1, 3))
+    B = np.array(bg, float)[None, None] * np.ones((n, n, 1))
+    if shade:
+        B = B * np.linspace(1.0, shade, n)[:, None, None]
+    img = cov[..., None] * np.array(subj, float) + (1 - cov[..., None]) * B
+    return np.dstack([np.round(img), np.full((n, n), 255)]).astype(np.uint8), cov
+
+
+class TestMeasuredKey(Base):
+    def score(self, o, cov, subj):
+        al = o[..., 3] / 255.0
+        e = (cov > 0.02) & (cov < 0.98) & (al > 0)
+        return (int(((cov >= 0.999) & (al < 0.5)).sum()), int(((cov <= 0.001) & (al >= 0.5)).sum()),
+                float(np.linalg.norm(o[..., :3][e] - np.array(subj), axis=1).mean()) if e.any() else 0.0)
+
+    def test_pink_on_magenta_keeps_the_subject(self):
+        img, cov = key_disk((255, 105, 180), (255, 0, 255))
+        lost, _, _ = self.score(pxw.chroma_key(img, "magenta")[0], cov, (255, 105, 180))
+        self.assertGreater(lost, 1000)  # the fixed key erases the subject
+        lost, left, _ = self.score(pxw.measured_key(img)[0], cov, (255, 105, 180))
+        self.assertEqual((lost, left), (0, 0))
+
+    def test_shaded_background_and_clean_edge(self):
+        img, cov = key_disk((220, 30, 40), (10, 70, 15), shade=0.6)
+        self.assertGreater(self.score(pxw.chroma_key(img, "green")[0], cov, (220, 30, 40))[1], 1000)
+        o, info = pxw.measured_key(img)
+        self.assertEqual(self.score(o, cov, (220, 30, 40))[:2], (0, 0))
+        img, cov = key_disk((220, 30, 40), (0, 255, 0))
+        lost, left, err = self.score(pxw.measured_key(img)[0], cov, (220, 30, 40))
+        self.assertEqual((lost, left), (0, 0))
+        self.assertLess(err, 10)
+        self.assertGreater(self.score(pxw.chroma_key(img, "green")[0], cov, (220, 30, 40))[2], 30)
+
+    def test_cli_measured_and_auto_refusal(self):
+        img, _ = key_disk((220, 30, 40), (0, 255, 0))
+        save(img, self.dir / "ok.png")
+        code, res = self.run_pxw("bg", "ok.png", "o.png", "--key", "auto")
+        self.assertEqual((code, res["background"], res["check"]["best_key"]), (0, [0, 255, 0], "green"))
+        img, _ = key_disk((20, 230, 30), (0, 255, 0))
+        save(img, self.dir / "close.png")
+        code, res = self.run_pxw("bg", "close.png", "o2.png", "--key", "auto")
+        self.assertEqual(code, 1)
+        self.assertIn("re-render on magenta", res["error"])
+        code, res = self.run_pxw("bg", "close.png", "o3.png", "--key", "measured", "--ramp", "1,2")
+        self.assertEqual(code, 2)
+
+
+def jittered_upscale(n=40, seed=3):
+    """Fake pixel art whose cells are 5 to 9 px wide at random (mostly 7): the edge coherence finds no grid."""
+    rng = np.random.default_rng(seed)
+    g = rng.integers(0, 256, (6, 3))[rng.integers(0, 6, (n, n))]
+    cut = lambda s: np.repeat(np.arange(n), np.random.default_rng(s).choice([5, 6, 7, 7, 7, 8, 9], n))
+    img = g[cut(1)][:, cut(2)].astype(np.uint8)
+    return np.dstack([img, np.full(img.shape[:2], 255, np.uint8)])
+
+
+class TestRunLength(Base):
+    def test_fallback_finds_the_pitch(self):
+        a = jittered_upscale()
+        self.assertEqual(pxw.snap_grid(a)[1]["scale"], [1, 1])
+        o, info = pxw.snap_with_fallback(a)
+        self.assertEqual((info["pitch_source"], info["runlen"]), ("runlen", [7, 7]))
+        self.assertLessEqual(abs(info["native"][0] - 40), 2)
+        save(a, self.dir / "j.png")
+        code, res = self.run_pxw("snap", "j.png", "s.png", "--pitch-fallback", "off")
+        self.assertEqual(res["native"], [a.shape[1], a.shape[0]])
+        code, res = self.run_pxw("snap", "j.png", "s.png")
+        self.assertEqual((code, res["pitch_source"]), (0, "runlen"))
+
+    def test_detected_grid_is_kept(self):
+        g = np.random.default_rng(5).integers(0, 256, (6, 3))[np.random.default_rng(6).integers(0, 6, (30, 30))]
+        a = np.dstack([np.repeat(np.repeat(g, 6, 0), 6, 1).astype(np.uint8), np.full((180, 180), 255, np.uint8)])
+        o0, i0 = pxw.snap_grid(a)
+        o1, i1 = pxw.snap_with_fallback(a)
+        self.assertTrue(np.array_equal(o0, o1))
+        self.assertEqual((i1["pitch_source"], i1["scale"]), ("coherence", [6.0, 6.0]))
 
 
 if __name__ == "__main__":
