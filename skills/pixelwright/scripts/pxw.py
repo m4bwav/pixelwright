@@ -92,7 +92,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.36.0"
+VERSION = "0.37.0"
 
 try:
     import numpy as np
@@ -4549,6 +4549,105 @@ def cmd_iso(a):
              texels_shown=shown, texels=int((img[..., 3] > 0).sum())))
 
 
+# harvestwright: lo-hibit https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (pixelize; idea only, MIT)
+def _kmeans_pp(px, k, seed=0, iters=20):
+    """k-means++ on luminance-weighted RGB; deterministic for a seed. Returns centres in plain RGB."""
+    wt = np.sqrt(np.array([0.30, 0.59, 0.11], np.float32))
+    p = px.astype(np.float32) * wt
+    rng = np.random.default_rng(seed)
+    c = [p[rng.integers(len(p))]]
+    for _ in range(k - 1):
+        d = np.min(((p[:, None] - np.array(c)[None]) ** 2).sum(-1), 1)
+        if d.sum() <= 0:
+            break
+        c.append(p[rng.choice(len(p), p=d / d.sum())])
+    c = np.array(c)
+    for _ in range(iters):
+        lab = np.argmin(((p[:, None] - c[None]) ** 2).sum(-1), 1)
+        c = np.array([p[lab == i].mean(0) if (lab == i).any() else c[i] for i in range(len(c))])
+    return np.clip(np.round(c / wt), 0, 255)
+
+
+def _nearest_idx(rgb, pal):
+    wt = np.sqrt(np.array([0.30, 0.59, 0.11], np.float32))
+    flat = rgb.reshape(-1, 3).astype(np.float32) * wt
+    pw = pal.astype(np.float32) * wt
+    out_ = np.empty(len(flat), np.int32)
+    for i in range(0, len(flat), 65536):  # chunks keep the distance table small on 2K masters
+        out_[i:i + 65536] = np.argmin(((flat[i:i + 65536, None] - pw[None]) ** 2).sum(-1), 1)
+    return out_.reshape(rgb.shape[:2])
+
+
+def _auto_outline(pal, counts):
+    """Very dark version of the sprite's dominant saturated colour, so the line belongs to the sprite."""
+    hsv = np.array([colorsys.rgb_to_hsv(*(c / 255)) for c in pal])
+    sat = hsv[:, 1] * hsv[:, 2] > 0.2
+    i = int(np.argmax(np.where(sat, counts, -1))) if sat.any() else int(np.argmax(counts))
+    r, g, b = colorsys.hsv_to_rgb(hsv[i, 0], min(1.0, hsv[i, 1] * 1.2 + 0.2), 0.2)
+    return np.round(np.array([r, g, b]) * 255)
+
+
+def pixelize(img, height, colours=16, coverage=0.45, bg_tol=30, seed=0):
+    """Flat (lineless) hi-res art to pixel art: palette from the source pixels, every source pixel takes its nearest
+    palette index, every output pixel the index covering most of its cell (a vote, never a blend); a cell under
+    `coverage` opaque is clear. Opaque input: the corner colour is keyed out within `bg_tol`."""
+    rgb, al = img[..., :3].astype(np.float32), img[..., 3]
+    fg = al >= 128
+    if fg.all():
+        fg = np.abs(rgb - rgb[1, 1]).max(-1) > bg_tol
+    if not fg.any():
+        raise ValueError("no foreground: everything matched the corner colour")
+    ys, xs = np.nonzero(fg)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    cell = max(1, math.ceil((y1 - y0) / height))
+    h, w = math.ceil((y1 - y0) / cell), math.ceil((x1 - x0) / cell)
+    crop = np.zeros((h * cell, w * cell, 3), np.float32)
+    m = np.zeros((h * cell, w * cell), bool)
+    crop[:y1 - y0, :x1 - x0], m[:y1 - y0, :x1 - x0] = rgb[y0:y1, x0:x1], fg[y0:y1, x0:x1]
+    src = crop[m]
+    pal = _kmeans_pp(src[::max(1, len(src) // 20000)], colours, seed)
+    idx = _nearest_idx(crop, pal)
+    idx[~m] = len(pal)  # one extra bin for clear
+    blocks = idx.reshape(h, cell, w, cell).transpose(0, 2, 1, 3).reshape(h * w, -1)
+    counts = np.stack([np.bincount(b, minlength=len(pal) + 1) for b in blocks])
+    cover = 1 - counts[:, -1] / blocks.shape[1]
+    win = np.argmax(counts[:, :-1], 1)
+    win[cover < coverage] = -1
+    return win.reshape(h, w), pal, cell
+
+
+def _add_outline(idx, colour):
+    """1 px outline on the clear pixels that touch the sprite (4-neighbours). Grows the canvas by 1 px each side."""
+    p = np.pad(idx, 1, constant_values=-1)
+    o = p >= 0
+    ring = ~o & (np.roll(o, 1, 0) | np.roll(o, -1, 0) | np.roll(o, 1, 1) | np.roll(o, -1, 1))
+    return p, ring, colour
+
+
+def cmd_pixelize(a):
+    need_deps()
+    img = load_u8(a.inp)
+    idx, pal, cell = pixelize(img, a.height, a.colours, a.coverage, a.bg_tol, a.seed)
+    counts = np.bincount(idx[idx >= 0], minlength=len(pal))
+    if a.outline != "none":
+        col = _auto_outline(pal, counts) if a.outline == "auto" else np.array(parse_rgb(a.outline)[:3], float)
+        idx, ring, _ = _add_outline(idx, col)
+    o = np.zeros(idx.shape + (4,), np.uint8)
+    on = idx >= 0
+    o[on, :3], o[on, 3] = pal[idx[on]].astype(np.uint8), 255
+    if a.outline != "none":
+        o[ring, :3], o[ring, 3] = col.astype(np.uint8), 255
+    save_u8(o, a.out)
+    p = np.pad(np.where(on, idx, -1), 1, constant_values=-2)
+    c = p[1:-1, 1:-1]
+    same = sum((np.roll(p, s, ax)[1:-1, 1:-1] == c) for s, ax in ((1, 0), (-1, 0), (1, 1), (-1, 1)))
+    lone = int(((same == 0) & on).sum())
+    out(dict(ok=True, out=a.out, size=[o.shape[1], o.shape[0]], cell=cell, colours=int(len(np.unique(idx[on]))),
+             outline=None if a.outline == "none" else "#%02x%02x%02x" % tuple(int(v) for v in col),
+             lone_pixels=lone, lone_share=round(lone / max(1, int(on.sum())), 4),
+             palette=["#%02x%02x%02x" % tuple(int(v) for v in c_) for c_ in pal]))
+
+
 def _iso_hits(n, scale):
     t = np.zeros((n, n, 4), np.uint8)
     t[..., 0], t[..., 1], t[..., 3] = np.arange(n)[:, None], np.arange(n)[None, :], 255
@@ -7141,6 +7240,16 @@ def main(argv=None):
     c.add_argument("out")
     c.add_argument("--scale", type=int, default=1, choices=[1, 2, 3, 4], help="1: 2N x N (half the texels); 2+: all")
     c.set_defaults(fn=cmd_iso)
+    c = sub.add_parser("pixelize", help="flat lineless hi-res art to pixel art: source palette, majority vote per cell, no blends")
+    c.add_argument("inp")
+    c.add_argument("out")
+    c.add_argument("--height", type=int, required=True, help="sprite height in pixels (before the outline)")
+    c.add_argument("--colours", type=int, default=16, help="palette size learnt from the source (14-18 for a character)")
+    c.add_argument("--coverage", type=float, default=0.45, help="a cell less opaque than this is clear")
+    c.add_argument("--bg-tol", type=float, default=30, help="opaque input: corner colour keyed out within this")
+    c.add_argument("--outline", default="auto", help="auto (dark of the dominant hue), none, or a hex colour")
+    c.add_argument("--seed", type=int, default=0)
+    c.set_defaults(fn=cmd_pixelize)
     c = sub.add_parser("tells", help="generated-art tells: speckle share, even detail, exact mirror (native scale)")
     c.add_argument("inp")
     c.add_argument("--tile", type=int, default=8)
