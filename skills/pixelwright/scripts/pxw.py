@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# harvestwright: retro-craft-email https://retrodiffusion.ai/retrocraft post - 2026-12-03 (cubenet, ladder; product idea from a marketing email, no code seen)
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas)
 # harvestwright: gh-sprite-stacking https://github.com/danielwh2/sprite-stacking local - 2026-12-03 (carve, stack --squash/--outline; MIT, clean room)
 # harvestwright: beanfx https://github.com/baenv/beanfx post - 2026-12-02 (fxcheck trailing_empty, tail_ratio, centre_offset_px, --wisps, --hold; MIT, clean room)
@@ -36,6 +37,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   swap    <in> <out> (--map map.json | --from a.gpl --to b.gpl)  recolour variants; every colour must be mapped
   crop    <in.png> <out.png> [--pad 0] [--size pow2|WxH] [--anchor bottom|centre]
   tile    <in.png> <out.png> [--band N]                     make a tile wrap, with no new colours
+  cubenet <net.png> <outdir> [--zoom 4] [--max-ratio 2.5]   fold a 4Nx3N cross sheet into a block: faces, seams, preview
+  ladder  <a.png> <b.png>... [--draft 16 24] [--sheet S]    one item at 16/24/32: shared colours and silhouette
   stack   <slices.png|dir> <out.png> [--angles 16] [--shift 0,-1] [--method nearest|rotsprite] [--gif G]
                                                              sprite stack: slices to a sheet of turned angles
   palettes                                                   built-in palette names
@@ -101,7 +104,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 try:
     import numpy as np
@@ -6574,6 +6577,159 @@ def _thin_runs(views):
     return n
 
 
+# Cube nets: one cross-shaped sheet (4N x 3N: top over front; left, front, right, back across; bottom under front)
+# folds into a block. Each face maps a texel (x, y, z) of an N^3 block (y up, viewer at +z) to (col, row).
+CUBE_FACES = {
+    "top": ((1, 0), lambda x, y, z, n: (x, z)),
+    "left": ((0, 1), lambda x, y, z, n: (z, n - 1 - y)),
+    "front": ((1, 1), lambda x, y, z, n: (x, n - 1 - y)),
+    "right": ((2, 1), lambda x, y, z, n: (n - 1 - z, n - 1 - y)),
+    "back": ((3, 1), lambda x, y, z, n: (n - 1 - x, n - 1 - y)),
+    "bottom": ((1, 2), lambda x, y, z, n: (x, n - 1 - z)),
+}
+# which face sits on which side: (axis, at max?)
+CUBE_SIDES = {"top": (1, True), "bottom": (1, False), "front": (2, True), "back": (2, False),
+              "right": (0, True), "left": (0, False)}
+
+
+def cube_split(net):
+    h, w = net.shape[:2]
+    if w * 3 != h * 4:
+        fail(f"a cube net is 4N x 3N (a cross: top over front; left, front, right, back; bottom under front), got {w}x{h}")
+    n = w // 4
+    faces = {k: net[r * n:(r + 1) * n, c * n:(c + 1) * n] for k, ((c, r), _) in CUBE_FACES.items()}
+    return n, faces
+
+
+def cube_texel(faces, name, p, n):
+    c, r = CUBE_FACES[name][1](*p, n)
+    return faces[name][r, c].astype(np.float64)
+
+
+def cube_seams(faces, n):
+    """The 12 folded edges: the mean colour step across each over the mean step between neighbours inside faces."""
+    inside = []
+    for f in faces.values():
+        g = f[..., :3].astype(np.float64)
+        inside += [np.abs(np.diff(g, axis=0)).mean(), np.abs(np.diff(g, axis=1)).mean()]
+    inside = float(np.mean(inside)) or 1.0
+    names, rows = list(CUBE_SIDES), []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            (ax_a, max_a), (ax_b, max_b) = CUBE_SIDES[a], CUBE_SIDES[b]
+            if ax_a == ax_b:
+                continue
+            free = 3 - ax_a - ax_b
+            d = []
+            for t in range(n):
+                p = [0, 0, 0]
+                p[ax_a], p[ax_b], p[free] = (n - 1 if max_a else 0), (n - 1 if max_b else 0), t
+                d.append(np.abs(cube_texel(faces, a, p, n)[:3] - cube_texel(faces, b, p, n)[:3]).mean())
+            rows.append(dict(edge=f"{a}-{b}", ratio=round(float(np.mean(d)) / inside, 3)))
+    return rows
+
+
+def cube_iso(faces, n, zoom):
+    """Isometric preview of the folded block: top, front (left half) and right (right half), shaded 1/.82/.64."""
+    W, H = 2 * n, 2 * n  # 2:1 diamonds
+    img = np.zeros((H, W, 4), np.uint8)
+    cx, top = n, 0
+    for py in range(H):
+        for px in range(W):
+            u, v = (px + 0.5 - cx), (py + 0.5 - top)  # u = x - z, v = (x + z)/2 + (n - y)
+            # top face y = n: x + z = 2v
+            x, z = v + u / 2, v - u / 2
+            if 0 <= x < n and 0 <= z < n:
+                img[py, px] = np.clip(cube_texel(faces, "top", (int(x), n - 1, int(z)), n), 0, 255)
+                continue
+            if u < 0:  # front face z = n: x = u + n, y = n - (v - (x + n)/2)
+                x = u + n
+                y = n - (v - (x + n) / 2)
+                if 0 <= x < n and 0 <= y < n:
+                    c = cube_texel(faces, "front", (int(x), int(y), n - 1), n)
+                    img[py, px] = np.clip(c * [.82, .82, .82, 1], 0, 255)
+            else:  # right face x = n: z = n - u, y = n - (v - (n + z)/2)
+                z = n - u
+                y = n - (v - (n + z) / 2)
+                if 0 <= z < n and 0 <= y < n:
+                    c = cube_texel(faces, "right", (n - 1, int(y), int(z)), n)
+                    img[py, px] = np.clip(c * [.64, .64, .64, 1], 0, 255)
+    return np.array(Image.fromarray(img, "RGBA").resize((W * zoom, H * zoom), Image.NEAREST))
+
+
+def cmd_cubenet(a):
+    """Fold a cross-shaped sheet into a block: six face PNGs, a seam report for all 12 folded edges, a preview."""
+    need_deps()
+    n, faces = cube_split(load_u8(a.input))
+    holes = [k for k, f in faces.items() if (f[..., 3] < 255).any()]
+    od = Path(a.outdir)
+    for k, f in faces.items():
+        save_u8(f, od / f"{k}.png")
+    seams = cube_seams(faces, n)
+    save_u8(cube_iso(faces, n, a.zoom), od / "preview.png")
+    bad = [s for s in seams if s["ratio"] > a.max_ratio]
+    ok = not holes and not bad
+    out(dict(ok=ok, size=n, faces=[str(od / f"{k}.png") for k in faces], preview=str(od / "preview.png"),
+             seams=seams, hard_seams=[s["edge"] for s in bad], holes=holes), 0 if ok else 1)
+
+
+def ladder_mask(a, s):
+    m = Image.fromarray(((a[..., 3] > 0) * 255).astype(np.uint8), "L").resize((s, s), Image.BOX)
+    return np.array(m) >= 128
+
+
+def cmd_ladder(a):
+    """One item drawn at several sizes (16, 24, 32): do the redraws share colours and silhouette? --draft makes
+    smaller starting points from the largest, snapped to its colours, for hand redraw."""
+    need_deps()
+    imgs = sorted(((load_u8(p), p) for p in a.inputs), key=lambda t: t[0].shape[0])
+    for im, p in imgs:
+        if im.shape[0] != im.shape[1]:
+            fail(f"{p} is not square")
+    big, bigp = imgs[-1]
+    pal = opaque_colours(big)
+    if not len(pal):
+        fail(f"{bigp} has no opaque pixels")
+    lab = oklab(pal)
+    drafts = []
+    for s in a.draft or []:
+        sm = np.array(Image.fromarray(big, "RGBA").resize((s, s), Image.BOX))
+        op = sm[..., 3] >= 128
+        idx = np.argmin(((oklab(sm[..., :3].reshape(-1, 3))[:, None] - lab[None]) ** 2).sum(-1), 1).reshape(s, s)
+        d = np.zeros_like(sm)
+        d[op, :3], d[op, 3] = pal[idx[op]], 255
+        p = Path(a.outdir or ".") / f"{Path(bigp).stem}-{s}.png"
+        save_u8(d, p)
+        drafts.append(str(p))
+        imgs.insert(0, (d, str(p)))
+    imgs.sort(key=lambda t: t[0].shape[0])
+    small = imgs[0][0].shape[0]
+    ref = ladder_mask(big, small)
+    rows = []
+    for im, p in imgs[:-1]:
+        cols = opaque_colours(im)
+        dist = np.sqrt(((oklab(cols)[:, None] - lab[None]) ** 2).sum(-1)).min(1) if len(cols) else np.zeros(0)
+        m = ladder_mask(im, small)
+        iou = float((m & ref).sum() / max(1, (m | ref).sum()))
+        rows.append(dict(file=p, size=im.shape[0], colours=len(cols), foreign_colours=int((dist > a.max_delta).sum()),
+                         silhouette_iou=round(iou, 3)))
+    ok = all(r["foreign_colours"] == 0 and r["silhouette_iou"] >= a.min_iou for r in rows)
+    res = dict(ok=ok, reference=bigp, reference_colours=len(pal), sizes=rows, drafts=drafts)
+    if a.sheet:
+        z = max(1, a.height // big.shape[0])
+        H = big.shape[0] * z
+        parts = [Image.fromarray(im, "RGBA").resize((im.shape[1] * (H // im.shape[0]),) * 2, Image.NEAREST)
+                 for im, _ in imgs]
+        sheet = Image.new("RGBA", (sum(p.width for p in parts) + 8 * (len(parts) + 1), H + 16), (40, 40, 48, 255))
+        x = 8
+        for p in parts:
+            sheet.alpha_composite(p, (x, 8 + H - p.height))
+            x += p.width + 8
+        sheet.save(a.sheet)
+        res["sheet"] = a.sheet
+    out(res, 0 if ok else 1)
+
+
 def cmd_carve(a):
     need_deps()
     if "," in a.input:
@@ -7732,6 +7888,21 @@ def main(argv=None):
     c.add_argument("--squash", type=float, default=1.0, help="camera pitch: 1 straight down, 0.75 angled top-down")
     c.add_argument("--outline", help="RRGGBB: one 1 px outline around the finished stack (never per slice)")
     c.set_defaults(fn=cmd_stack)
+    c = sub.add_parser("cubenet", help="fold a 4N x 3N cross sheet into a block: six faces, 12 seam ratios, iso preview")
+    c.add_argument("input", help="cross: top over front; left, front, right, back across; bottom under front")
+    c.add_argument("outdir")
+    c.add_argument("--zoom", type=int, default=4, help="preview scale")
+    c.add_argument("--max-ratio", type=float, default=2.5, help="seam ratio above this is a hard edge")
+    c.set_defaults(fn=cmd_cubenet)
+    c = sub.add_parser("ladder", help="one item at several sizes (16/24/32): shared colours and silhouette; --draft")
+    c.add_argument("inputs", nargs="+", help="the same item at each size; the largest is the reference")
+    c.add_argument("--draft", type=int, nargs="*", help="write palette-snapped downsizes of the largest to redraw")
+    c.add_argument("--outdir", help="where drafts go (default: here)")
+    c.add_argument("--sheet", help="side-by-side PNG at one height")
+    c.add_argument("--height", type=int, default=128)
+    c.add_argument("--max-delta", type=float, default=0.04, help="OKLab distance a colour may sit from the reference's")
+    c.add_argument("--min-iou", type=float, default=0.8, help="silhouette overlap at the smallest size")
+    c.set_defaults(fn=cmd_ladder)
     c = sub.add_parser("carve", help="four orthographic views (TOP, SIDE, FRONT, BACK) to a slice strip (visual hull)")
     c.add_argument("input", help="one row sheet of the four views with gaps, or TOP.png,SIDE.png,FRONT.png,BACK.png")
     c.add_argument("out", help="vertical slice strip, ground slice first, ready for stack")

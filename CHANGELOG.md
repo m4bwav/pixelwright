@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261203-5 · 2026-12-03 · 1.1.0: `cubenet` and `ladder`
+- because: harvest of Retro Diffusion's "Retro Craft" launch email (product ideas only, no code seen; note in
+  ai-docs/notes/2026-12-03-retro-craft-email-harvest.md). Blocks folded from one cross sheet and one item redrawn at
+  16/24/32 px were missing; seam checks for tiling textures already existed (`tile` reports `seam_ratio`).
+- files: pxw.py (`cmd_cubenet`, `cmd_ladder`, `VERSION`), tests/test_pxw.py (BlockTest, 5 tests),
+  pixelwright-make SKILL.md, README.md, plugin.json.
+
 ### C-20261203-4 · 2026-12-03 · 1.0.0: first stable release; README gallery; wiki brought up from 0.8.4
 - because: user request ("do a 1.0 release on pixelwright and update its readme and wiki"). The version marks the
   CLI, recipe and brief formats as stable, so a breaking change now needs 2.0. One fix, found by running the new

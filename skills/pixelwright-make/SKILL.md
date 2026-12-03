@@ -172,7 +172,7 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
   `--extrude 1`: without it filtering sampled 966 off-colour edge pixels on a 26-sprite test set, with it 0.
 - Editable hand-off: `pxw.py aseprite out.aseprite f0.png f1.png ... --duration 100 --tag walk:0-3` (or one strip
   with `--sheet W`) gives the artist frames, timings and tags in Aseprite. Square floor texture to an isometric
-  tile: `pxw.py iso tex.png tile.png --scale 2` (no new colours; `--scale 1` keeps only half the texels).
+  tile: `pxw.py iso tex.png tile.png --scale 2`; blocks and items at 16/24/32: [blocks](references/blocks.md).
 - Hi-res art to pixels: ask the image model for clean flat lineless art (at most 3 tones per material, no
   outlines, plain backdrop), never for "pixel art", then `pxw.py pixelize master.png s.png --height 80
   --colours 16` (palette from the source, majority vote per cell, binary alpha, `--outline auto` takes a dark

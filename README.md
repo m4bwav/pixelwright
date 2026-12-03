@@ -41,13 +41,13 @@ Every picture here is drawn in code and run through `pxw.py`; nothing is hand-to
 
 ## Commands by job
 
-`pxw.py` has 47 commands; each prints one JSON object and exits 1 when a gate fails.
+`pxw.py` has 49 commands; each prints one JSON object and exits 1 when a gate fails.
 
 | Job | Commands |
 |---|---|
 | Turn a render into pixel art | `make` (all steps from a recipe), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells` |
-| Colour | `palette`, `palettes`, `swap`, `ramp`, `fit` (Game Boy and NES budgets) |
-| Tiles and UI | `tile`, `tileset`, `iso`, `nineslice`, `font` |
+| Colour | `palette`, `palettes`, `swap`, `ramp`, `fit` (Game Boy and NES budgets), `ladder` (one item at 16/24/32 px) |
+| Tiles and UI | `tile`, `tileset`, `cubenet` (fold a cross sheet into a block), `iso`, `nineslice`, `font` |
 | Animate a still in code | `frames`, `grid`, `mask`, `buildup`, `assemble`, `collapse`, `breathe`, `idle-breathe` |
 | Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `overlap`, `contact` |
 | Edit models and poses | `pad`, `unpad`, `locality`, `action-inputs` |
