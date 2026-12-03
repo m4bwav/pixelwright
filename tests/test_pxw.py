@@ -3,6 +3,7 @@
 # harvestwright: beanfx https://github.com/baenv/beanfx post - 2026-12-02 (fxcheck wisps/hold/centre tests)
 # harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (light layer, fxcheck tests)
 # harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
+# harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (anim --hold test; MIT, idea only)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 downloaded and no image is committed.
 
@@ -1988,6 +1989,86 @@ class TellsTest(unittest.TestCase):
                                capture_output=True, text=True)
             j = json.loads(r.stdout)
             self.assertEqual((r.returncode, j["ok"], j["size"]), (0, True, [24, 16]))
+
+
+HOLD_PAL = [(20, 20, 30), (70, 60, 90), (120, 100, 140), (170, 150, 190), (220, 210, 235), (200, 60, 40), (250, 200, 90)]
+
+
+def noisy_loop(seed=0, sigma=6.0, n=8, size=32, alpha_sigma=40.0):
+    """An n-frame loop: a shaded blob whose gradient sits between palette shades, an arm swinging 1 px a frame, a
+    half-transparent rim; clean frames (truth) plus copies with Gaussian colour and alpha noise."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[:size, :size].astype(float)
+    clean, noisy = [], []
+    for t in range(n):
+        f = np.zeros((size, size, 4))
+        r = np.hypot(yy - 16, xx - 14)
+        body = r < 9
+        shade = 60 + 160 * np.clip((xx - 5) / 18, 0, 1)
+        f[body, 0], f[body, 1], f[body, 2] = shade[body], shade[body] * 0.9, shade[body] * 1.05
+        f[body, 3] = 255
+        rim = (r >= 9) & (r < 10.5)
+        f[rim, :3], f[rim, 3] = (120, 100, 140), 128
+        ax = 22 + (t if t < n // 2 else n - t)  # arm tip moves 1 px per frame and back
+        f[14:17, 22:ax + 1, :3], f[14:17, 22:ax + 1, 3] = (200, 60, 40), 255
+        clean.append(np.clip(f, 0, 255).astype(np.uint8))
+        g = f.copy()
+        g[..., :3] += rng.normal(0, sigma, (size, size, 3))
+        g[..., 3] += np.where(g[..., 3] > 0, rng.normal(0, alpha_sigma, (size, size)), 0)
+        noisy.append(np.clip(g, 0, 255).astype(np.uint8))
+    return clean, noisy
+
+
+def hold_metrics(truth, outs):
+    """Still-pixel flips per frame pair (truth unchanged, output changed, wrapping at the loop seam) and the share
+    of real changes the output reproduced."""
+    flips = real = got = 0
+    for i in range(len(truth)):
+        j = (i + 1) % len(truth)
+        same = (truth[i] == truth[j]).all(-1)
+        moved = (outs[i] != outs[j]).any(-1)
+        flips += int((same & moved).sum())
+        real += int((~same).sum()); got += int((~same & moved).sum())
+    return flips / len(truth), got / max(real, 1)
+
+
+def anim_frames(d, frames, *extra):
+    """Run pxw.py anim on frames with HOLD_PAL, scale 1, no key; the JSON and the output frames."""
+    paths = []
+    for i, f in enumerate(frames):
+        Image.fromarray(f, "RGBA").save(d / f"f{i}.png"); paths.append(d / f"f{i}.png")
+    (d / "p.hex").write_text("\n".join("%02x%02x%02x" % c for c in HOLD_PAL))
+    out = d / ("o" + "_".join(str(x).strip("-") for x in extra) + str(len(list(d.iterdir()))))
+    r = subprocess.run([sys.executable, str(SW), "anim", *map(str, paths), str(out), "--key", "none", "--scale", "1",
+                        "--palette", str(d / "p.hex"), "--anchor", "none", "--name", "h", *map(str, extra)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr + r.stdout
+    return json.loads(r.stdout), [np.array(Image.open(out / "frames" / f"{i:02d}.png").convert("RGBA"))
+                                  for i in range(len(frames))]
+
+
+class HoldTest(unittest.TestCase):
+    def test_hold_cuts_still_flips_keeps_motion(self):
+        clean, noisy = noisy_loop(seed=1)
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            _, plain = anim_frames(d, noisy)
+            res, held = anim_frames(d, noisy, "--hold", "1e-3")
+            _, truth = anim_frames(d, clean)
+        fp, mp = hold_metrics(truth, plain)
+        fh, mh = hold_metrics(truth, held)
+        self.assertLessEqual(fh, 0.9 * fp)  # at least 10 % fewer still-pixel flips
+        self.assertGreaterEqual(mh, mp - 0.01)  # the arm still moves every frame
+        err = lambda o: np.mean([(a != b).any(-1).mean() for a, b in zip(o, truth)])  # noqa: E731
+        self.assertLessEqual(err(held), err(plain) * 1.02)  # accuracy kept (within 2 %)
+        self.assertLess(res["hold"]["changes_held"], res["hold"]["changes_plain"])
+        self.assertEqual(len(res["hold"]["kept_pixels"]), 8)
+
+    def test_hold_off_is_unchanged(self):
+        clean, noisy = noisy_loop(seed=2)
+        with tempfile.TemporaryDirectory() as t:
+            res, _ = anim_frames(Path(t), noisy)
+        self.assertNotIn("hold", res)
 
 
 if __name__ == "__main__":

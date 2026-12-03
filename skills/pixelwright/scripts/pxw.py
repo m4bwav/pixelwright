@@ -5,6 +5,7 @@
 # harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 # harvestwright: aseprite-ai-artist https://github.com/with-pebbly/aseprite-ai-artist tier A 2026-12-02 (tells; rules/92 generated-art tells, MIT, rewritten)
+# harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (anim --hold, --alpha-band; MIT, idea only, clean room)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -45,6 +46,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   anim    <frames> <outdir> --light-layer [--light-steps 4] [--light-floor 96]
                                                              soft-alpha effect -> palette sheet (Bayer-dithered
                                                              mid alpha) + additive <name>_light.png glow sheet
+  anim    <frames> <outdir> --hold [1e-3] [--alpha-band 0.35,0.65] [--hold-once]
+                                                             temporal hysteresis: still pixels stop flickering
   fxcheck <sheet.json> [--loop|--hold|--wisps [S]]            effect gates: one-shot ends empty, no edge clip,
                                                              empty/duplicate frames, loop seam
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
@@ -79,7 +82,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.35.0"
+VERSION = "0.36.0"
 
 try:
     import numpy as np
@@ -3423,7 +3426,12 @@ def cmd_anim(a):
             pal[i] = (v, v, v)
         pal = np.unique(pal, axis=0)
     outs, lights = [], []
-    for f in snapped:
+    hold = None
+    if a.hold is not None:
+        if a.light_layer:
+            fail("--hold works on the plain palette sheet, not with --light-layer")
+        outs, hold = _hold_quantise(snapped, pal, a.hold, a.alpha_band, warm=not a.hold_once)
+    for f in ([] if hold else snapped):
         g = f.copy()
         if a.light_layer:
             g[..., 3] = _bayer_alpha(f[..., 3], a.light_floor)
@@ -3480,7 +3488,64 @@ def cmd_anim(a):
     out(dict(ok=True, out=str(od), frames=len(outs), scale=round(s, 3), offset=[round(ox, 2), round(oy, 2)],
              detected=detected, native=[w, h], colours_after_snap=int(before), colours_final=int(len(pal)),
              accent_colours=extra, fringe_pixels=fringe_total, wobble_before=before_w, wobble_after=after_w, sheet=sheetInfo,
-             **({"light": light} if light else {})))
+             **({"light": light} if light else {}), **({"hold": hold} if hold else {})))
+
+
+# harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only)
+def _index_changes(idx, op):
+    """Pixels whose palette index or opacity differs from the previous frame, summed over the clip."""
+    return int(sum(((a != b) & (oa | ob)).sum() + (oa != ob).sum() for a, b, oa, ob in zip(idx, idx[1:], op, op[1:])))
+
+
+def _hold_quantise(frames, pal, margin, band, warm=True):
+    """Palette a frame sequence with temporal hysteresis: an opaque pixel keeps last frame's palette index while
+    that index is within `margin` (squared OKLab distance) of its best match, and a pixel whose alpha sits inside
+    `band` (shares of 255) keeps last frame's opacity. Real changes still switch at once. warm: a first pass over
+    the clip seeds frame 0 with the last frame's state, so a loop holds across its seam too. Idea from
+    0x0funky/agent-sprite-forge (MIT, video2dsprite finisher), written fresh."""
+    lo, hi = (float(v) for v in str(band).split(","))
+    plab = oklab(pal)
+    h, w = frames[0].shape[:2]
+    dist, alpha = [], []
+    for f in frames:
+        lab = oklab(f[..., :3].reshape(-1, 3).astype(np.float64))
+        dist.append(((lab[:, None, :] - plab[None]) ** 2).sum(-1))
+        alpha.append(f[..., 3].reshape(-1).astype(np.float64) / 255)
+
+    def run(seed):
+        prev_i, prev_o = seed
+        idx, op, kept = [], [], []
+        for d, al in zip(dist, alpha):
+            best = d.argmin(1)
+            o = al >= 0.5
+            k = 0
+            if prev_i is not None:
+                mid = (al >= lo) & (al <= hi)
+                o = np.where(mid, prev_o, o)
+                near = d[np.arange(len(d)), prev_i] <= d[np.arange(len(d)), best] + margin
+                keep = o & prev_o & near & (prev_i != best)
+                best = np.where(keep, prev_i, best)
+                k = int(keep.sum())
+            idx.append(best); op.append(o); kept.append(k)
+            prev_i, prev_o = best, o
+        return idx, op, kept
+
+    seed = (None, None)
+    if warm and len(frames) > 1:
+        i0, o0, _ = run(seed)
+        seed = (i0[-1], o0[-1])
+    idx, op, kept = run(seed)
+    plain_i = [d.argmin(1) for d in dist]
+    plain_o = [al >= 0.5 for al in alpha]
+    outs = []
+    for i, o in zip(idx, op):
+        g = np.zeros((h * w, 4), np.uint8)
+        g[:, :3] = pal[i]
+        g[:, 3] = np.where(o, 255, 0)
+        g[~o] = 0
+        outs.append(g.reshape(h, w, 4))
+    return outs, dict(margin=margin, alpha_band=[lo, hi], warm_seed=bool(warm), kept_pixels=kept,
+                      changes_plain=_index_changes(plain_i, plain_o), changes_held=_index_changes(idx, op))
 
 
 BAYER4 = None if np is None else np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32)
@@ -6533,6 +6598,10 @@ def main(argv=None):
     c.add_argument("--slot-height", type=int, help="with --slots: scale each character to this height in pixels")
     c.add_argument("--light-layer", action="store_true", help="soft-alpha effects: palette colour sheet with Bayer-"
                    "dithered mid alpha plus an additive <name>_light.png glow sheet")
+    c.add_argument("--hold", type=float, nargs="?", const=1e-3, help="temporal hysteresis: a pixel keeps last "
+                   "frame's colour while it is within this squared OKLab distance of its best match (1e-3 when bare)")
+    c.add_argument("--alpha-band", default="0.35,0.65", help="with --hold: alpha shares that keep last frame's opacity")
+    c.add_argument("--hold-once", action="store_true", help="with --hold: no warm-up seed (one-shots, not loops)")
     c.add_argument("--light-steps", type=int, default=4, help="alpha levels of the light sheet")
     c.add_argument("--light-floor", type=int, default=96, help="alpha under this stays out of the colour sheet")
     c.add_argument("--hue-tol", type=float, default=0.08, help="with --slots: key hue width (share of the wheel)")

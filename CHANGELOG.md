@@ -4,6 +4,14 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261202-5 · 2026-12-02 · 0.36.0: anim --hold (temporal palette hysteresis)
+- because: technique harvest asf-temporal-hysteresis of 0x0funky/agent-sprite-forge (MIT, video2dsprite finisher),
+  written fresh from the harvest notes, no code copied: noisy video frames flip still pixels between shades
+- files: pxw.py (`_hold_quantise`, `_index_changes`, anim `--hold`, `--alpha-band`, `--hold-once`), tests/test_pxw.py
+  (HoldTest), pixelwright-animate references/model-effects.md (Flicker section), plugin.json, pxw.py VERSION
+- still-pixel flips per frame pair on the 8-frame test loop: 58.5 -> 21.2 (sigma 3), 71.7 -> 33.8 (6), 88.8 -> 50.2
+  (10), error and motion recall unchanged. Held out (48 px, 12 frames, sigma 8, seeds 10-13): 80.4 -> 42.8.
+  Off by default; plain anim output is byte-identical.
 ### C-20261202-4 · 2026-12-02 · 0.35.0: fxcheck wisps and hold endings, tail and centre reports
 - because: technique harvest of baenv/beanfx (MIT), its craft gates for one-shots (fade to wisps at most 5 % of the
   peak, no wasted blank cell, a held ending, a centred cell), written fresh from the harvest notes, no code copied

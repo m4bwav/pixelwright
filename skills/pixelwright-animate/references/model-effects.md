@@ -1,4 +1,5 @@
 <!-- harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 -->
+<!-- harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only) -->
 # Effects from a model's animation (ChatGPT GIF, video frames)
 
 Explosions, lightning, fire and spells are hard in code and easy for a model. Image models draw soft "HD pixel
@@ -103,6 +104,17 @@ pxw.py anim <clip.mp4|frames/> <outdir> --slots 5x2 --align-feet --find-loop [--
   refused. A video input needs ffmpeg on PATH; a folder of frames does not.
 - Cost: 6.3x less GPU time per character than one clip each; at 200 px the result is softer (0.72x the Laplacian
   sharpness of a solo clip), so render a character alone when it is shown larger than about 250 px.
+
+## Flicker from noisy frames (`anim --hold`)
+
+Video and i2v frames carry noise, so a pixel sitting between two palette shades flips shade from frame to frame
+even where nothing moves. `--hold [margin]` (1e-3 when bare) keeps a pixel's previous palette colour while that
+colour is within `margin` (squared OKLab distance) of its best match; a pixel whose alpha is inside `--alpha-band`
+(0.35,0.65) keeps its previous opacity. Real changes still switch at once. A warm-up pass seeds frame 0 with the
+last frame so a loop holds across its seam; `--hold-once` skips it for one-shots. The JSON gains `hold` with
+`kept_pixels` per frame and `changes_plain` vs `changes_held`. On a noisy 8-frame test loop (sigma 3-10) still-pixel
+flips fell 43-64 % with the same error and motion; not with `--light-layer`. Idea from 0x0funky/agent-sprite-forge
+(MIT), written fresh.
 
 ## Pose from a mannequin render
 
