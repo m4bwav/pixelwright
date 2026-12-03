@@ -1,4 +1,7 @@
 <!-- harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 -->
+<!-- harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (MIT, idea only) -->
+<!-- harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/gait_loop.py tier - 2026-12-02 (MIT, idea only) -->
+<!-- harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/finish_frames.py tier - 2026-12-02 (MIT, idea only) -->
 # Effects from a model's animation (ChatGPT GIF, video frames)
 
 Explosions, lightning, fire and spells are hard in code and easy for a model. Image models draw soft "HD pixel
@@ -97,12 +100,36 @@ pxw.py anim <clip.mp4|frames/> <outdir> --slots 5x2 --align-feet --find-loop [--
   character on a background colour no character uses. In the test the green frog on green was refused (overlap
   0.21) and the other nine passed (0.00-0.07).
 - `--align-feet` pins every frame's lowest row and centre to the slot's median (foot jitter 0.9-2.2 px raw, under
-  0.3 px after). `--find-loop` keeps the window of at least `--loop-min` 12 frames whose wrap jump is smallest;
-  `jump_over_step` under 1 means the seam is smoother than an ordinary step (0.22-0.57 in the test).
+  0.3 px after). `--find-loop` first measures the cycle period from the lag profile (`--period-min` 6 to
+  `--period-max` 24 frames) and keeps a window of whole cycles where the wrap jump is least; with no period it
+  falls back to the window of at least `--loop-min` 12 frames whose single wrap jump is smallest. `jump_over_step`
+  under 1 means the seam is smoother than an ordinary step (0.22-0.57 in the test). The slot report's `loop`
+  carries `T_subframe`, `harmonics` and `status`; `half-period-ambiguous` means a step (legs swapped) and a stride
+  look alike, so the window spans two of them. Standalone: `pxw.py loop <frames/>`. On a synthetic walker
+  (T 8-14, noise 8-20) the window was whole cycles in 32/32 clips against 26/32 for the wrap-jump search; legs
+  that differ by 10 levels under noise 20 still fool it 5/16 times. Idea from 0x0funky/agent-sprite-forge (MIT).
+- `--ground-speed` (with `--fps`, default 12) adds `gait` per slot: how fast the game must move a walk-in-place
+  cycle so the planted foot does not slide. Standalone: `pxw.py gait <frames/|strip.png> [--fps 12]` prints
+  `pxPerFrame`, `pxPerSecond`, `facing`, `footfalls`, `stepFrames`, `strideCells` and warnings (hop, pinned front
+  edge). It reads the front edge of what touches the ground band, splits it at footfalls and fits a slope to each
+  stance run; drawings held on twos are counted once, and a staff (a ground run at most `--pole-width` 2 px that
+  rises straight) is left out. On a synthetic walk (0.5-3 px/frame, 0-2 % specks) the error was at most 0.143
+  px/frame, where the body-centroid drift read 0.00-0.01. Idea from 0x0funky/agent-sprite-forge (MIT).
 - Output per slot: `<name>_sNN/frames/`, a sheet and its JSON, plus `<name>_slots.json`; exit 1 when a slot was
   refused. A video input needs ffmpeg on PATH; a folder of frames does not.
 - Cost: 6.3x less GPU time per character than one clip each; at 200 px the result is softer (0.72x the Laplacian
   sharpness of a solo clip), so render a character alone when it is shown larger than about 250 px.
+
+## Flicker from noisy frames (`anim --hold`)
+
+Video and i2v frames carry noise, so a pixel sitting between two palette shades flips shade from frame to frame
+even where nothing moves. `--hold [margin]` (1e-3 when bare) keeps a pixel's previous palette colour while that
+colour is within `margin` (squared OKLab distance) of its best match; a pixel whose alpha is inside `--alpha-band`
+(0.35,0.65) keeps its previous opacity. Real changes still switch at once. A warm-up pass seeds frame 0 with the
+last frame so a loop holds across its seam; `--hold-once` skips it for one-shots. The JSON gains `hold` with
+`kept_pixels` per frame and `changes_plain` vs `changes_held`. On a noisy 8-frame test loop (sigma 3-10) still-pixel
+flips fell 43-64 % with the same error and motion; not with `--light-layer`. Idea from 0x0funky/agent-sprite-forge
+(MIT), written fresh.
 
 ## Pose from a mannequin render
 

@@ -3,6 +3,10 @@
 # harvestwright: beanfx https://github.com/baenv/beanfx post - 2026-12-02 (fxcheck wisps/hold/centre tests)
 # harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (light layer, fxcheck tests)
 # harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
+# harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/finish_frames.py tier - 2026-12-02 (anim --hold test; MIT, idea only)
+# harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/gait_loop.py tier - 2026-12-02 (loop period tests; MIT, idea only)
+# harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (gait tests; MIT, idea only)
+# harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (locality tests; MIT, idea only)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 downloaded and no image is committed.
 
@@ -1988,6 +1992,312 @@ class TellsTest(unittest.TestCase):
                                capture_output=True, text=True)
             j = json.loads(r.stdout)
             self.assertEqual((r.returncode, j["ok"], j["size"]), (0, True, [24, 16]))
+
+
+HOLD_PAL = [(20, 20, 30), (70, 60, 90), (120, 100, 140), (170, 150, 190), (220, 210, 235), (200, 60, 40), (250, 200, 90)]
+
+
+def noisy_loop(seed=0, sigma=6.0, n=8, size=32, alpha_sigma=40.0):
+    """An n-frame loop: a shaded blob whose gradient sits between palette shades, an arm swinging 1 px a frame, a
+    half-transparent rim; clean frames (truth) plus copies with Gaussian colour and alpha noise."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[:size, :size].astype(float)
+    clean, noisy = [], []
+    for t in range(n):
+        f = np.zeros((size, size, 4))
+        r = np.hypot(yy - 16, xx - 14)
+        body = r < 9
+        shade = 60 + 160 * np.clip((xx - 5) / 18, 0, 1)
+        f[body, 0], f[body, 1], f[body, 2] = shade[body], shade[body] * 0.9, shade[body] * 1.05
+        f[body, 3] = 255
+        rim = (r >= 9) & (r < 10.5)
+        f[rim, :3], f[rim, 3] = (120, 100, 140), 128
+        ax = 22 + (t if t < n // 2 else n - t)  # arm tip moves 1 px per frame and back
+        f[14:17, 22:ax + 1, :3], f[14:17, 22:ax + 1, 3] = (200, 60, 40), 255
+        clean.append(np.clip(f, 0, 255).astype(np.uint8))
+        g = f.copy()
+        g[..., :3] += rng.normal(0, sigma, (size, size, 3))
+        g[..., 3] += np.where(g[..., 3] > 0, rng.normal(0, alpha_sigma, (size, size)), 0)
+        noisy.append(np.clip(g, 0, 255).astype(np.uint8))
+    return clean, noisy
+
+
+def hold_metrics(truth, outs):
+    """Still-pixel flips per frame pair (truth unchanged, output changed, wrapping at the loop seam) and the share
+    of real changes the output reproduced."""
+    flips = real = got = 0
+    for i in range(len(truth)):
+        j = (i + 1) % len(truth)
+        same = (truth[i] == truth[j]).all(-1)
+        moved = (outs[i] != outs[j]).any(-1)
+        flips += int((same & moved).sum())
+        real += int((~same).sum()); got += int((~same & moved).sum())
+    return flips / len(truth), got / max(real, 1)
+
+
+def anim_frames(d, frames, *extra):
+    """Run pxw.py anim on frames with HOLD_PAL, scale 1, no key; the JSON and the output frames."""
+    paths = []
+    for i, f in enumerate(frames):
+        Image.fromarray(f, "RGBA").save(d / f"f{i}.png"); paths.append(d / f"f{i}.png")
+    (d / "p.hex").write_text("\n".join("%02x%02x%02x" % c for c in HOLD_PAL))
+    out = d / ("o" + "_".join(str(x).strip("-") for x in extra) + str(len(list(d.iterdir()))))
+    r = subprocess.run([sys.executable, str(SW), "anim", *map(str, paths), str(out), "--key", "none", "--scale", "1",
+                        "--palette", str(d / "p.hex"), "--anchor", "none", "--name", "h", *map(str, extra)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr + r.stdout
+    return json.loads(r.stdout), [np.array(Image.open(out / "frames" / f"{i:02d}.png").convert("RGBA"))
+                                  for i in range(len(frames))]
+
+
+class HoldTest(unittest.TestCase):
+    def test_hold_cuts_still_flips_keeps_motion(self):
+        clean, noisy = noisy_loop(seed=1)
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            _, plain = anim_frames(d, noisy)
+            res, held = anim_frames(d, noisy, "--hold", "1e-3")
+            _, truth = anim_frames(d, clean)
+        fp, mp = hold_metrics(truth, plain)
+        fh, mh = hold_metrics(truth, held)
+        self.assertLessEqual(fh, 0.9 * fp)  # at least 10 % fewer still-pixel flips
+        self.assertGreaterEqual(mh, mp - 0.01)  # the arm still moves every frame
+        err = lambda o: np.mean([(a != b).any(-1).mean() for a, b in zip(o, truth)])  # noqa: E731
+        self.assertLessEqual(err(held), err(plain) * 1.02)  # accuracy kept (within 2 %)
+        self.assertLess(res["hold"]["changes_held"], res["hold"]["changes_plain"])
+        self.assertEqual(len(res["hold"]["kept_pixels"]), 8)
+
+    def test_hold_off_is_unchanged(self):
+        clean, noisy = noisy_loop(seed=2)
+        with tempfile.TemporaryDirectory() as t:
+            res, _ = anim_frames(Path(t), noisy)
+        self.assertNotIn("hold", res)
+
+
+def walker(T, sigma=0.0, seed=0, n=60, twin=False):
+    """A 32x48 walk cycle of period T frames (sub-frame T allowed): two legs swinging in opposite phase, a body
+    that bobs twice per stride, drawn 4x and box-downscaled. twin: legs differ by only 10 levels, so a step (half
+    a stride) looks almost like a whole stride. Gaussian RGB noise sigma."""
+    from PIL import ImageDraw
+    rng = np.random.default_rng(seed)
+    legs = ((150, 60, 60), (160, 70, 70)) if twin else ((200, 50, 50), (50, 60, 200))
+    frames = []
+    for t in range(n):
+        ph = 2 * math.pi * t / T
+        im = Image.new("RGB", (128, 192), (30, 30, 40))
+        dr = ImageDraw.Draw(im)
+        bob = 4 * abs(math.sin(ph))
+        hip = (64, 104 - bob)
+        for sign, col in ((1, legs[0]), (-1, legs[1])):
+            th = 0.5 * sign * math.sin(ph)
+            dr.line([hip, (hip[0] + 72 * math.sin(th), hip[1] + 72 * math.cos(th))], fill=col, width=12)
+        dr.rectangle([44, 40 - bob, 84, 104 - bob], fill=(90, 160, 90))
+        dr.ellipse([48, 8 - bob, 80, 40 - bob], fill=(220, 190, 150))
+        f = np.array(im.resize((32, 48), Image.BOX)).astype(float)
+        f += rng.normal(0, sigma, f.shape)
+        frames.append(np.dstack([np.clip(f, 0, 255), np.full((48, 32), 255)]).astype(np.uint8))
+    return frames
+
+
+def whole_cycles(frames_n, T):
+    """True when a loop of frames_n frames is within 0.5 frame of a whole number of cycles."""
+    k = max(1, round(frames_n / T))
+    return abs(frames_n - k * T) <= 0.5
+
+
+class LoopPeriodTest(unittest.TestCase):
+    def test_period_hits_whole_cycles(self):
+        for sigma in (0, 8, 20):
+            hits = 0
+            for T in (8.0, 10.5, 12.3, 14.0):
+                for seed in range(2):
+                    r = sw._loop_period(walker(T, sigma, seed))
+                    hits += bool(r["loop_frames"]) and whole_cycles(r["loop_frames"], T)
+            self.assertGreaterEqual(hits, 7, f"sigma {sigma}")
+
+    def test_subframe_and_static(self):
+        r = sw._loop_period(walker(12.3, 0, 0))
+        self.assertAlmostEqual(r["T_subframe"], 12.3, delta=0.3)
+        still = [walker(12.0, 0, 0, n=1)[0]] * 30
+        self.assertEqual(sw._loop_period(still)["status"], "no-period")
+
+    def test_twin_legs_not_half_cycle(self):
+        r = sw._loop_period(walker(14.0, 8, 1, twin=True))
+        self.assertTrue(r["status"] == "half-period-ambiguous" or abs(r["T_subframe"] - 14.0) <= 0.5, r)
+        self.assertTrue(whole_cycles(r["loop_frames"], 14.0), r)
+
+    def test_loop_cli(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for i, f in enumerate(walker(10.0, 0, 0, n=40)):
+                Image.fromarray(f, "RGBA").save(d / f"{i:03d}.png")
+            r = subprocess.run([sys.executable, str(SW), "loop", str(d)], capture_output=True, text=True)
+            j = json.loads(r.stdout)
+            self.assertEqual((r.returncode, j["status"], j["T"], j["loop_frames"]), (0, "ok", 10, 10))
+
+
+def walk_in_place(v, cycle=12, n=48, noise=0.0, staff=False, left=False, seed=0, twos=False):
+    """A 64x40 walk in place: two 3-px legs, each foot planted for half the cycle and sliding back v px a frame,
+    then lifted 4 rows and swung forward. noise: share of the pixels above the feet band set opaque at random;
+    staff: a 2-px pole planted ahead of the body; left: mirrored; twos: every drawing held two frames."""
+    rng = np.random.default_rng(seed)
+    half = cycle // 2
+    frames = []
+    for t in range(n):
+        tt = t - t % 2 if twos else t
+        f = np.zeros((40, 64, 4), np.uint8)
+        f[8:26, 26:38] = (90, 160, 90, 255)  # body
+        for foot in (0, 1):
+            k = (tt + foot * half) % cycle
+            if k < half:  # planted: slides back
+                x, y = 32 + v * (half / 2 - k), 38
+            else:  # swing: lifted, forward
+                x, y = 32 - v * half / 2 + v * (k - half), 34
+            xi = int(round(x))
+            f[y - 1:y + 1, xi - 1:xi + 2] = (60, 60, 200, 255)
+            for r in range(26, y - 1):  # leg from the hip to the foot
+                xr = int(round(32 + (xi - 32) * (r - 26) / max(y - 27, 1)))
+                f[r, xr - 1:xr + 2] = (60, 60, 200, 255)
+        if staff:
+            f[4:39, 46:48] = (150, 110, 60, 255)
+        if noise:
+            sp = rng.random((33, 64)) < noise
+            f[:33][sp] = (200, 200, 200, 255)
+        frames.append(f[:, ::-1].copy() if left else f)
+    return frames
+
+
+class GaitTest(unittest.TestCase):
+    def test_speed_within_015(self):
+        for v in (0.5, 1.0, 1.5, 2.0, 3.0):
+            for noise in (0.0, 0.02):
+                r = sw.gait_measure(walk_in_place(v, noise=noise, seed=int(v * 10)))
+                self.assertLessEqual(abs(r["pxPerFrame"] - v), 0.15, (v, noise, r))
+                self.assertLessEqual(abs(r["strideCells"] - 12), 1, r)
+                self.assertEqual(r["facing"], "right")
+
+    def test_staff_left_and_twos(self):
+        base = sw.gait_measure(walk_in_place(1.5))["pxPerFrame"]
+        r = sw.gait_measure(walk_in_place(1.5, staff=True))
+        self.assertEqual((r["pxPerFrame"], r["poles_excluded"] > 0), (base, True))
+        r = sw.gait_measure(walk_in_place(1.5, left=True))
+        self.assertEqual((r["facing"], r["pxPerFrame"]), ("left", base))
+        r = sw.gait_measure(walk_in_place(2.0, twos=True), fps=12)
+        self.assertLessEqual(abs(r["pxPerFrame"] - 2.0), 0.3, r)
+        self.assertEqual(r["drawings"], 24)
+
+    def test_slow_short_and_both_facings(self):
+        for v in (0.5, 0.75, 1.0, 2.0):
+            for cycle in (6, 8, 12, 16):
+                for left in (False, True):
+                    r = sw.gait_measure(walk_in_place(v, cycle=cycle, left=left, noise=0.02, seed=cycle))
+                    if r["status"] == "ok":  # a number is only given when it is right within its precision
+                        self.assertEqual(r["facing"], "left" if left else "right", (v, cycle, r))
+                        self.assertLessEqual(abs(r["pxPerFrame"] - v), max(0.15, r["precision"]), (v, cycle, r))
+                    else:
+                        self.assertEqual((r["status"], r["ok"]), ("too-slow-to-measure", False), (v, cycle, r))
+        for v in (0.5, 0.75):  # slow but long stances still measure
+            r = sw.gait_measure(walk_in_place(v, cycle=16, n=64, left=True))
+            self.assertEqual((r["status"], r["facing"]), ("ok", "left"), r)
+            self.assertLessEqual(abs(r["pxPerFrame"] - v), 0.15, r)
+        r = sw.gait_measure(walk_in_place(0.5, cycle=6))
+        self.assertEqual(r["status"], "too-slow-to-measure", r)
+
+    def test_gait_and_loop_bad_input(self):
+        fr = walk_in_place(1.0, n=12)
+        bad = fr + [np.zeros((10, 10, 4), np.uint8)]
+        self.assertEqual(sw.gait_measure(bad)["status"], "mismatched-frame-sizes")
+        self.assertEqual(sw._loop_period(bad)["status"], "mismatched-frame-sizes")
+        self.assertEqual(sw.gait_measure([])["status"], "empty")
+        self.assertEqual(sw._loop_period([])["status"], "no-period")
+        self.assertFalse(sw.gait_measure([np.zeros((32, 32, 4), np.uint8)] * 8)["ok"])
+
+    def test_gait_cli_and_still(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            Image.fromarray(np.concatenate(walk_in_place(1.0), axis=1), "RGBA").save(d / "w.png")
+            r = subprocess.run([sys.executable, str(SW), "gait", str(d / "w.png"), "--frame-width", "64", "--fps", "10"],
+                               capture_output=True, text=True)
+            j = json.loads(r.stdout)
+            self.assertEqual((r.returncode, j["ok"]), (0, True))
+            self.assertAlmostEqual(j["pxPerSecond"], 10 * j["pxPerFrame"], places=1)
+            still = [walk_in_place(1.0)[0]] * 16  # standing: nothing slides
+            self.assertFalse(sw.gait_measure(still)["ok"])
+
+
+def locality_sprite(w=32, h=32):
+    """An opaque w x h sprite: body, face, an arm; returns it and the arm box (x0, y0, x1, y1) in sprite pixels."""
+    a = np.zeros((h, w, 4), np.uint8)
+    a[..., 3] = 255
+    a[2:h - 2, w // 4:3 * w // 4, :3] = (90, 160, 90)
+    a[4:10, w // 4 + 3:3 * w // 4 - 3, :3] = (220, 190, 150)  # face
+    arm = (3 * w // 4, h // 2 - 2, w - 1, h // 2 + 2)
+    a[arm[1]:arm[3], arm[0]:arm[2], :3] = (200, 60, 40)
+    return a, arm
+
+
+def locality_cases(d, w=32, h=32, seed=0):
+    """Pad a sprite, then simulate image-model edits of the canvas. Returns the padded canvas path, the sidecar,
+    the edit box (shares of the canvas) and {name: (edited canvas path, should_pass)}."""
+    rng = np.random.default_rng(seed)
+    a, arm = locality_sprite(w, h)
+    Image.fromarray(a, "RGBA").save(d / "s.png")
+    subprocess.run([sys.executable, str(SW), "pad", str(d / "s.png"), str(d / "p.png")], capture_output=True, check=True)
+    info = json.loads((d / "p.json").read_text())
+    k, (x0, y0) = info["scale"], info["box"][:2]
+    can = np.array(Image.open(d / "p.png").convert("RGB")).astype(np.float32)
+    C = info["canvas"]
+    ex = [x0 + arm[0] * k, y0 + arm[1] * k, x0 + arm[2] * k, y0 + arm[3] * k]
+    edit = ",".join(f"{v / C:.4f}" for v in ex)
+    face = (slice(y0 + 4 * k, y0 + 10 * k), slice(x0 + (w // 4 + 3) * k, x0 + (3 * w // 4 - 3) * k))
+    sprite = (slice(y0, y0 + h * k), slice(x0, x0 + w * k))
+    out = {}
+
+    def save(name, img, should):
+        Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(d / f"{name}.png")
+        out[name] = (d / f"{name}.png", should)
+
+    e = can.copy(); e[ex[1]:ex[3], ex[0]:ex[2]] = (60, 60, 200); save("local_only", e, True)
+    f = e.copy(); f[face] -= 40; save("face_darkened", f, False)
+    g = can.copy(); g[:, 2:] = can[:, :-2]; save("shift_2px", g, False)
+    n = e + rng.normal(0, 6, e.shape); save("model_noise", n, True)
+    b = e.copy(); b[8:40, 100:400] = (90, 90, 90); save("border_smudge", b, False)
+    r = e.copy(); r[sprite] += 20; save("drift_20", r, False)
+    return d / "p.png", d / "p.json", edit, out
+
+
+class LocalityTest(unittest.TestCase):
+    def test_locality_five_edits_and_drift(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            before, side, edit, cases = locality_cases(d)
+            for name, (path, should) in cases.items():
+                r = subprocess.run([sys.executable, str(SW), "locality", str(before), str(path), "--box", str(side),
+                                    "--edit", edit], capture_output=True, text=True)
+                j = json.loads(r.stdout)
+                self.assertEqual((j["ok"], r.returncode), (should, 0 if should else 1), (name, j))
+            j = json.loads(subprocess.run([sys.executable, str(SW), "locality", str(before), str(cases["drift_20"][0]),
+                                           "--edit", edit], capture_output=True, text=True).stdout)
+            self.assertEqual([x["failed_on"] for x in j["regions"]], [["mae"]])  # 20 levels: under the threshold
+
+    def test_unpad_before_gate_and_diff(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            before, side, edit, cases = locality_cases(d, 24, 40, seed=3)
+            run = lambda *x: subprocess.run([sys.executable, str(SW), *map(str, x)], capture_output=True, text=True)  # noqa: E731
+            r = run("unpad", cases["local_only"][0], d / "o.png", "--box", side, "--before", before, "--edit", edit)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertTrue(json.loads(r.stdout)["locality"]["ok"])
+            r = run("unpad", cases["shift_2px"][0], d / "o2.png", "--box", side, "--before", before, "--edit", edit)
+            self.assertEqual(r.returncode, 1)
+            self.assertFalse((d / "o2.png").exists())
+            r = run("unpad", cases["shift_2px"][0], d / "o3.png", "--box", side)  # no --before: old behaviour
+            self.assertEqual(r.returncode, 0)
+            r = run("locality", before, cases["border_smudge"][0], "--box", side, "--diff", d / "diff.png")
+            self.assertEqual(r.returncode, 1)
+            with Image.open(d / "diff.png") as im:
+                self.assertEqual(im.size, (1024, 1024))
+            self.assertEqual(run("locality", before, before).returncode, 1)  # nothing to check
 
 
 if __name__ == "__main__":

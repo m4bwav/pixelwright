@@ -5,6 +5,10 @@
 # harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 # harvestwright: aseprite-ai-artist https://github.com/with-pebbly/aseprite-ai-artist tier A 2026-12-02 (tells; rules/92 generated-art tells, MIT, rewritten)
+# harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/finish_frames.py tier - 2026-12-02 (anim --hold, --alpha-band; MIT, idea only, clean room)
+# harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/gait_loop.py tier - 2026-12-02 (loop, _loop_period, anim --find-loop period; MIT, idea only, clean room)
+# harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (gait, anim --ground-speed; MIT, idea only, clean room)
+# harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (locality, unpad --before/--edit; MIT, idea only, clean room)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -45,6 +49,15 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   anim    <frames> <outdir> --light-layer [--light-steps 4] [--light-floor 96]
                                                              soft-alpha effect -> palette sheet (Bayer-dithered
                                                              mid alpha) + additive <name>_light.png glow sheet
+  anim    <frames> <outdir> --hold [1e-3] [--alpha-band 0.35,0.65] [--hold-once]
+                                                             temporal hysteresis: still pixels stop flickering
+  loop    <frames/|strip.png> [--min 6] [--max 24] [--frame-width W]  cycle period from the lag profile, a
+                                                             whole-cycle loop window, half-period-ambiguous flag
+  gait    <frames/|strip.png> [--fps 12] [--feet-row N] [--facing auto]  walk-in-place ground speed (px/frame,
+                                                             px/s), footfalls, stride; anim --ground-speed per slot
+  locality <before.png> <after.png> [--box pad.json] [--edit U0,V0,U1,V1]... [--protect ...] [--diff d.png]
+                                                             an image edit changed only inside its edit boxes
+                                                             (unpad --before pad.png --edit ... runs it first)
   fxcheck <sheet.json> [--loop|--hold|--wisps [S]]            effect gates: one-shot ends empty, no edge clip,
                                                              empty/duplicate frames, loop seam
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
@@ -79,7 +92,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.35.0"
+VERSION = "0.36.0"
 
 try:
     import numpy as np
@@ -3423,7 +3436,12 @@ def cmd_anim(a):
             pal[i] = (v, v, v)
         pal = np.unique(pal, axis=0)
     outs, lights = [], []
-    for f in snapped:
+    hold = None
+    if a.hold is not None:
+        if a.light_layer:
+            fail("--hold works on the plain palette sheet, not with --light-layer")
+        outs, hold = _hold_quantise(snapped, pal, a.hold, a.alpha_band, warm=not a.hold_once)
+    for f in ([] if hold else snapped):
         g = f.copy()
         if a.light_layer:
             g[..., 3] = _bayer_alpha(f[..., 3], a.light_floor)
@@ -3480,7 +3498,64 @@ def cmd_anim(a):
     out(dict(ok=True, out=str(od), frames=len(outs), scale=round(s, 3), offset=[round(ox, 2), round(oy, 2)],
              detected=detected, native=[w, h], colours_after_snap=int(before), colours_final=int(len(pal)),
              accent_colours=extra, fringe_pixels=fringe_total, wobble_before=before_w, wobble_after=after_w, sheet=sheetInfo,
-             **({"light": light} if light else {})))
+             **({"light": light} if light else {}), **({"hold": hold} if hold else {})))
+
+
+# harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/finish_frames.py tier - 2026-12-02 (MIT, idea only)
+def _index_changes(idx, op):
+    """Pixels whose palette index or opacity differs from the previous frame, summed over the clip."""
+    return int(sum(((a != b) & (oa | ob)).sum() + (oa != ob).sum() for a, b, oa, ob in zip(idx, idx[1:], op, op[1:])))
+
+
+def _hold_quantise(frames, pal, margin, band, warm=True):
+    """Palette a frame sequence with temporal hysteresis: an opaque pixel keeps last frame's palette index while
+    that index is within `margin` (squared OKLab distance) of its best match, and a pixel whose alpha sits inside
+    `band` (shares of 255) keeps last frame's opacity. Real changes still switch at once. warm: a first pass over
+    the clip seeds frame 0 with the last frame's state, so a loop holds across its seam too. Idea from
+    0x0funky/agent-sprite-forge (MIT, video2dsprite finisher), written fresh."""
+    lo, hi = (float(v) for v in str(band).split(","))
+    plab = oklab(pal)
+    h, w = frames[0].shape[:2]
+    dist, alpha = [], []
+    for f in frames:
+        lab = oklab(f[..., :3].reshape(-1, 3).astype(np.float64))
+        dist.append(((lab[:, None, :] - plab[None]) ** 2).sum(-1))
+        alpha.append(f[..., 3].reshape(-1).astype(np.float64) / 255)
+
+    def run(seed):
+        prev_i, prev_o = seed
+        idx, op, kept = [], [], []
+        for d, al in zip(dist, alpha):
+            best = d.argmin(1)
+            o = al >= 0.5
+            k = 0
+            if prev_i is not None:
+                mid = (al >= lo) & (al <= hi)
+                o = np.where(mid, prev_o, o)
+                near = d[np.arange(len(d)), prev_i] <= d[np.arange(len(d)), best] + margin
+                keep = o & prev_o & near & (prev_i != best)
+                best = np.where(keep, prev_i, best)
+                k = int(keep.sum())
+            idx.append(best); op.append(o); kept.append(k)
+            prev_i, prev_o = best, o
+        return idx, op, kept
+
+    seed = (None, None)
+    if warm and len(frames) > 1:
+        i0, o0, _ = run(seed)
+        seed = (i0[-1], o0[-1])
+    idx, op, kept = run(seed)
+    plain_i = [d.argmin(1) for d in dist]
+    plain_o = [al >= 0.5 for al in alpha]
+    outs = []
+    for i, o in zip(idx, op):
+        g = np.zeros((h * w, 4), np.uint8)
+        g[:, :3] = pal[i]
+        g[:, 3] = np.where(o, 255, 0)
+        g[~o] = 0
+        outs.append(g.reshape(h, w, 4))
+    return outs, dict(margin=margin, alpha_band=[lo, hi], warm_seed=bool(warm), kept_pixels=kept,
+                      changes_plain=_index_changes(plain_i, plain_o), changes_held=_index_changes(idx, op))
 
 
 BAYER4 = None if np is None else np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32)
@@ -3683,6 +3758,302 @@ def _loop_search(al, least):
                 jump_over_step=round(best[0] / max(step, 1e-6), 2))
 
 
+# harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/gait_loop.py tier - 2026-12-02 (MIT, idea only)
+def _parabola(P, L):
+    """Sub-frame minimum of P around integer L (parabola through L-1, L, L+1) and its value."""
+    a, b, c = P[L - 1], P[L], P[L + 1]
+    den = a - 2 * b + c
+    if not np.isfinite(den) or den <= 1e-12:
+        return float(L), float(b)
+    off = float(np.clip(0.5 * (a - c) / den, -0.5, 0.5))
+    return L + off, float(b - 0.25 * (a - c) * off)
+
+
+def _loop_period(al, lo=6, hi=24):
+    """Cycle period of a clip from its lag profile: P(L) is the mean difference between frame t and t+L over all t,
+    so the period is where the clip repeats on average, not where one pair happens to match. Picks the shortest
+    local minimum in lo..hi within 15 % of the deepest (not 2T or 3T), refines it to a sub-frame value and over its
+    harmonics (T = sum k*L_k / sum k^2), then asks whether it is a step (the legs swapped, half a stride) by setting
+    the profile at odd multiples of T against even ones: clearly higher at odd ones, the stride is 2T; a little, the
+    status is
+    half-period-ambiguous and the loop spans 2T, which is whole cycles either way. Idea from
+    0x0funky/agent-sprite-forge (MIT, video2dsprite gait loop), written fresh."""
+    n = len(al)
+    res = dict(status="no-period", T=None, T_subframe=None, harmonics=[], loop_frames=None, start=None,
+               jump_over_step=None)
+    if not n:
+        return dict(res, reason="no frames")
+    if len({np.shape(f) for f in al}) > 1:
+        return dict(res, status="mismatched-frame-sizes", reason="frames differ in size: "
+                    + ", ".join(sorted({"x".join(map(str, np.shape(f))) for f in al})))
+    v = np.stack([f.astype(np.float32).reshape(-1) for f in al])
+    Lmax = n - 2
+    if Lmax < lo + 1:
+        return dict(res, reason=f"clip too short: {n} frames for a {lo}-frame minimum period")
+    P = np.full(Lmax + 2, np.nan)
+    for L in range(1, Lmax + 1):
+        P[L] = float(np.abs(v[L:] - v[:-L]).mean())
+    base = float(np.nanmedian(P[1:Lmax + 1]))
+    top = min(hi, Lmax - 1)
+    mins = [L for L in range(max(lo, 2), top + 1) if P[L] < P[L - 1] and P[L] <= P[L + 1]]
+    if not mins or base <= 1e-9:
+        return dict(res, reason="no dip in the lag profile")
+    depth = {L: base - _parabola(P, L)[1] for L in mins}
+    dmax = max(depth.values())
+    if dmax < 0.03 * base:  # a dip under 3 % of the profile is noise, not a repeat
+        return dict(res, reason="flat lag profile: nothing repeats", depth=round(dmax / base, 3))
+
+    def refine(L0):
+        t0 = _parabola(P, L0)[0]
+        ks, ls = [1], [t0]
+        for k in (2, 3):
+            c = int(round(k * t0))
+            if c + 2 > Lmax:
+                break
+            w = range(max(c - 1, 2), c + 2)
+            Lk = min(w, key=lambda L: P[L])
+            if P[Lk] < P[Lk - 1] and P[Lk] <= P[Lk + 1]:
+                ks.append(k); ls.append(_parabola(P, Lk)[0])
+        T = sum(k * x for k, x in zip(ks, ls)) / sum(k * k for k in ks)
+        return T, [round(x, 2) for x in ls]
+
+    L = min(L for L in mins if depth[L] >= 0.85 * dmax)
+    T, harm = refine(L)
+    status = "ok"
+    pi = lambda x: float(np.interp(x, np.arange(1, Lmax + 1), P[1:Lmax + 1]))  # noqa: E731
+    ks = [k for k in range(1, 9) if k * T <= Lmax]
+    if len(ks) >= 2:  # odd multiples of T (legs swapped if T is a step) against even ones (legs back in place)
+        o = float(np.mean([pi(k * T) for k in ks if k % 2]))
+        e = float(np.mean([pi(k * T) for k in ks if not k % 2]))
+        r = (o - e) / max(base - e, 1e-9)
+        res["step_ratio"] = round(r, 3)
+        L2 = int(round(2 * T))
+        if r > 0.25 and L2 + 1 <= Lmax:
+            L2 = min(range(max(L2 - 1, 2), L2 + 2), key=lambda x: P[x])
+            T, harm = refine(L2)
+            res["step"] = round(T / 2, 2)
+        elif r > 0.01:
+            status = "half-period-ambiguous"
+    span = 2 * T if status == "half-period-ambiguous" else T
+    k = next((k for k in range(1, 5) if abs(k * span - round(k * span)) <= 0.25 and round(k * span) <= n - 1), 1)
+    m = int(round(k * span))
+    if m > n - 1 or m < 2:
+        return dict(res, reason=f"period {T:.2f} needs more than {n} frames", T=round(T, 2))
+    d = np.abs(v[m:] - v[:n - m]).mean(1)
+    i = int(d.argmin())
+    step = float(np.median(np.abs(np.diff(v, axis=0)).mean(1)))
+    return dict(res, status=status, T=int(round(T)), T_subframe=round(T, 2), harmonics=harm, loop_frames=m, frames=m, start=i,
+                end=i + m, jump_over_step=round(float(d[i]) / max(step, 1e-6), 2))
+
+
+def cmd_loop(a):
+    """Cycle period and loop window of a folder of aligned frames (or a horizontal strip)."""
+    need_deps()
+    src = Path(a.input)
+    if src.is_dir():
+        frames = [load_u8(str(f)) for f in sorted(src.glob("*.png"))]
+    else:
+        img = load_u8(str(src))
+        fw = int(a.frame_width or img.shape[0])
+        frames = [img[:, x:x + fw] for x in range(0, img.shape[1] - fw + 1, fw)]
+    if len(frames) < 3:
+        fail("need at least 3 frames", frames=len(frames))
+    r = _loop_period(frames, a.min, a.max)
+    out(dict(r, ok=r["status"] != "no-period", clip_frames=len(frames)), 0 if r["status"] != "no-period" else 1)
+
+
+# harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (MIT, idea only)
+def _band_runs(m, feet, pole_width):
+    """Runs (x0, x1) of what touches the ground band and the number of poles left out (see _band_edges)."""
+    return _band_edges(m, feet, pole_width, runs_only=True)
+
+
+def _band_edges(m, feet, pole_width, runs_only=False):
+    """Left and right x of what touches the ground band (two rows above the feet row to one below) in mask m,
+    leaving out poles: runs at most pole_width wide that stay that thin (in 3 of 4 rows) up 12 % of the figure's
+    height."""
+    h = m.shape[0]
+    band = m[max(feet - 2, 0):min(feet + 2, h)].any(0)
+    if not band.any():
+        return ([] if runs_only else None), 0
+    rows = np.nonzero(m.any(1))[0]
+    reach = max(3, int(math.ceil(0.12 * (feet - rows.min() + 1))))
+    xs = np.nonzero(band)[0]
+    runs = np.split(xs, np.nonzero(np.diff(xs) > 1)[0] + 1)
+    keep, poles = [], 0
+    for r in runs:
+        x0, x1 = int(r[0]), int(r[-1])
+        if x1 - x0 + 1 <= pole_width:
+            win = m[max(feet - 3 - reach, 0):max(feet - 2, 0), max(x0 - 1, 0):x1 + 2]
+            if len(win) and np.mean([0 < row.sum() <= pole_width for row in win]) >= 0.75:  # specks allowed
+                poles += 1
+                continue
+        keep.append((x0, x1))
+    if runs_only:
+        return keep, poles
+    if not keep:
+        return None, poles
+    return (min(k[0] for k in keep), max(k[1] for k in keep)), poles
+
+
+def _foot_tracks(runs, max_jump):
+    """Link ground-band runs frame to frame into foot tracks [(t, centre), ...]. A run continues the nearest run of
+    the drawing before (one to one, within max_jump px, width within 2 px); two feet that merge or split end their
+    tracks, so a fit never spans a foot swap."""
+    done, live = [], {}
+    for t, rs in enumerate(runs):
+        nxt, used = {}, set()
+        pairs = sorted(((abs((a[0] + a[1]) - (b[0] + b[1])) / 2, k, bi) for k, (a, tr) in live.items()
+                        for bi, b in enumerate(rs)), key=lambda x: x[0])
+        taken = set()
+        for d, k, bi in pairs:
+            a, b = live[k][0], rs[bi]
+            if k in taken or bi in used or d > max_jump or abs((a[1] - a[0]) - (b[1] - b[0])) > 2:
+                continue
+            taken.add(k); used.add(bi)
+            nxt[bi] = (b, live[k][1] + [(t, (b[0] + b[1]) / 2)])
+        for k, (a, tr) in live.items():
+            if k not in taken:
+                done.append(tr)
+        for bi, b in enumerate(rs):
+            if bi not in used:
+                nxt[bi] = (b, [(t, (b[0] + b[1]) / 2)])
+        live = nxt
+    return done + [tr for _, tr in live.values()]
+
+
+def gait_measure(frames, fps=12.0, feet_row=None, facing="auto", pole_width=2, min_travel=2.5):
+    """Ground speed of a walk-in-place cycle from its contact foot, so a game moves the sprite as fast as the feet
+    push and they do not slide. Reads the ground band per frame, drops duplicate drawings (animation on twos),
+    tracks each foot run in the band from drawing to drawing and fits a least-squares slope to every track of 3+
+    drawings. The planted foot slides back, so the direction most of the track time moves in is the stance
+    direction (facing is the other way); when both directions carry about equal time (a swing foot that never
+    leaves the band) facing is 'unknown' unless given, and the speed is the median of |slope|. Tracks that travel
+    under min_travel px in all give status 'too-slow-to-measure' instead of a number. Idea from
+    0x0funky/agent-sprite-forge (MIT, pixel_motion measure), written fresh."""
+    if not len(frames):
+        return dict(ok=False, status="empty", reason="no frames")
+    shapes = {np.shape(f) for f in frames}
+    if len(shapes) > 1:
+        return dict(ok=False, status="mismatched-frame-sizes", reason="frames differ in size: "
+                    + ", ".join(sorted("x".join(map(str, sh)) for sh in shapes)))
+    if np.ndim(frames[0]) != 3 or np.shape(frames[0])[2] < 4:
+        return dict(ok=False, status="bad-frames", reason="frames must be RGBA")
+    ms = [f[..., 3] >= 128 for f in frames]
+    hold = next((h for h in (2, 3, 4) if len(frames) >= 2 * h and all(
+        np.array_equal(frames[i], frames[i - i % h]) for i in range(len(frames)))), 1)  # on twos, threes, fours
+    ms = ms[::hold]
+    bottoms = [int(np.nonzero(m.any(1))[0].max()) for m in ms if m.any()]
+    if len(bottoms) < 3:
+        return dict(ok=False, status="too-few-frames", reason="fewer than 3 drawn frames")
+    feet = int(feet_row) if feet_row is not None else int(np.median(bottoms))
+    warns = []
+    hop = sum(b < feet - 2 for b in bottoms)
+    if hop:
+        warns.append(f"hop: nothing touches the ground in {hop} frames")
+    runs, poles = [], 0
+    for m in ms:
+        r, p = _band_runs(m, feet, pole_width)
+        sole = m[max(feet - 1, 0):feet + 1].any(0)  # the sole rows, so a slanted shin in the band does not pull
+        r = [(int(xs[0]), int(xs[-1])) if len(xs := np.nonzero(sole[x0:x1 + 1])[0] + x0) else (x0, x1)
+             for x0, x1 in r]
+        runs.append(r); poles += p
+    W = ms[0].shape[1]
+    ws = [x1 - x0 + 1 for r in runs for x0, x1 in r]
+    if ws:  # a run much wider than the usual foot is two feet merged: neither can be followed through it
+        w0 = float(np.median(ws))
+        runs = [[(x0, x1) for x0, x1 in r if x1 - x0 + 1 <= max(w0 * 1.5, w0 + 1)] for r in runs]
+    tracks = []
+    for tr in _foot_tracks(runs, max(4, W // 8)):  # a foot moves one way per stance: cut where it turns back
+        st = [abs(q[1] - p[1]) for p, q in zip(tr, tr[1:])]
+        nz = [x for x in st if x]
+        big = 2 * float(np.median(nz)) if nz else 0
+        seg, sgn = [tr[0]], 0
+        for p, q, a in zip(tr, tr[1:], st):
+            d = np.sign(q[1] - p[1])
+            if a > max(big, 1.5):  # a footfall jump: the next foot, not this one
+                tracks.append(seg); seg, sgn = [q], 0
+                continue
+            if d and sgn and d != sgn:
+                tracks.append(seg); seg, sgn = [p], 0
+            if d:
+                sgn = d
+            seg.append(q)
+        tracks.append(seg)
+    tracks = [np.array(tr, float) for tr in tracks if len(tr) >= 3]
+    fits = []
+    for tr in tracks:
+        sl = float(np.polyfit(tr[:, 0], tr[:, 1], 1)[0])
+        fits.append((sl, len(tr), abs(tr[-1, 1] - tr[0, 1]), int(tr[0, 0])))
+    moving = [f for f in fits if f[2] >= 1]
+    base = dict(feet_row=feet, frames=len(frames), drawings=len(ms), held=hold, poles_excluded=poles, warnings=warns)
+    if not moving:
+        if len({tuple(r) for r in runs}) > 1:  # the band changes but no foot can be followed
+            return dict(base, ok=False, status="too-slow-to-measure", facing=None if facing == "auto" else facing,
+                        reason="the feet change but none can be followed for 3 drawings (they overlap, or move "
+                        "under a pixel per stance)", pxPerFrame=None, pxPerSecond=None, footfalls=[],
+                        stepFrames=None, strideCells=None, stance_runs=0)
+        return dict(base, ok=False, status="no-stance", facing=None if facing == "auto" else facing,
+                    reason="no foot slides in the ground band: a walk in place should slide its planted foot back",
+                    pxPerFrame=0.0, pxPerSecond=0.0, footfalls=[], stepFrames=None, strideCells=None, stance_runs=0)
+    back = sum(f[1] for f in moving if f[0] < 0)  # drawings spent sliding to -x (stance of a right-facing walk)
+    fwd = sum(f[1] for f in moving if f[0] > 0)
+    auto_unknown = False
+    if facing == "auto":
+        if min(back, fwd) >= 0.6 * max(back, fwd):
+            facing = "unknown"
+            auto_unknown = True
+            warns.append("facing unknown: feet slide both ways for about equal time (does the swing foot leave "
+                         "the ground band?); speed is the median of both")
+        else:
+            facing = "right" if back > fwd else "left"
+    if facing == "unknown":
+        stance = moving
+    else:
+        stance = [f for f in moving if (f[0] < 0) == (facing == "right")]
+    if not stance:
+        stance = moving
+        warns.append(f"no foot slides as a {facing}-facing stance would; speed is the median of all")
+    sl = np.array([abs(f[0]) for f in stance])
+    w = np.array([f[1] for f in stance], float)
+    o = np.argsort(sl)
+    c = np.cumsum(w[o])
+    v = float(sl[o][np.searchsorted(c, c[-1] / 2)])  # median weighted by track length
+    travel = float(np.median([f[2] for f in stance]))
+    v = v * len(ms) / len(frames)  # per drawing -> per played frame (a drawing on twos lasts two frames)
+    falls = sorted({f[3] * hold for f in stance})
+    step = float(np.median(np.diff(falls))) if len(falls) >= 2 else None
+    out_ = dict(base, ok=True, status="ok", facing=facing, footfalls=falls, stepFrames=step,
+                strideCells=None if step is None else round(2 * step, 1), pxPerFrame=round(v, 3),
+                pxPerSecond=round(v * fps, 2), stance_runs=len(stance), stance_travel_px=round(travel, 2))
+    prec = 1.0 / max(float(np.median([f[1] for f in stance])) - 1, 1) * len(ms) / len(frames)
+    out_["precision"] = round(prec, 3)  # one pixel of rounding over a typical stance, in px per frame
+    if travel >= min_travel and prec > 0.25 * v:
+        warns.append(f"low precision: +-{prec:.2f} px/frame on {v:.2f} (short stances or slow feet)")
+    if auto_unknown and travel >= min_travel:
+        # an unknown facing lets swing-foot tracks into the median (they read up to 2x); refuse rather than guess
+        out_.update(ok=False, status="facing-ambiguous", reason="feet slide both ways about equally; pass "
+                    "--facing left|right to measure; pxPerFrame is a rough guess")
+    if travel < min_travel:
+        out_.update(ok=False, status="too-slow-to-measure", reason=f"planted feet move only {travel:.1f} px per "
+                    f"stance (under {min_travel}); pxPerFrame is a rough guess")
+    return out_
+
+
+def cmd_gait(a):
+    """Ground speed of a walk-in-place strip or folder of frames (JSON for the game's move speed)."""
+    need_deps()
+    src = Path(a.input)
+    if src.is_dir():
+        frames = [load_u8(str(f)) for f in sorted(src.glob("*.png"))]
+    else:
+        img = load_u8(str(src))
+        fw = int(a.frame_width or img.shape[0])
+        frames = [img[:, x:x + fw] for x in range(0, img.shape[1] - fw + 1, fw)]
+    r = gait_measure(frames, a.fps, a.feet_row, a.facing, a.pole_width)
+    out(dict(r, input=src.as_posix()), 0 if r.get("ok") else 1)
+
+
 def _anim_slots(a, frames, durs):
     """One i2v clip of a C x R character sheet -> per-slot frames: key each slot from its own border colour,
     refuse a slot whose character shares the key's colours, align the feet and centre, find the best loop."""
@@ -3746,11 +4117,15 @@ def _anim_slots(a, frames, durs):
             row["ok"] = True
             keep = list(range(len(outs)))
             if a.find_loop:
-                lp = _loop_search(outs, a.loop_min)
+                lp = _loop_period(outs, a.period_min, a.period_max)  # whole cycles first (asf-gait-period)
+                if lp["status"] == "no-period":
+                    lp = _loop_search(outs, a.loop_min)
                 if lp:
                     row["loop"] = lp
                     keep = list(range(lp["start"], lp["end"]))
             sel = [outs[i] for i in keep]
+            if a.ground_speed:
+                row["gait"] = gait_measure(sel, a.fps)
             tag = f"{name}_s{idx:02d}"
             sd = od / tag
             (sd / "frames").mkdir(parents=True, exist_ok=True)
@@ -5915,6 +6290,121 @@ def cmd_pad(a):
              prompt="keep the black border and the canvas size exactly; change only the sprite"))
 
 
+# harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (MIT, idea only)
+def _parse_boxes(items):
+    """U0,V0,U1,V1 boxes as shares of the image (0..1)."""
+    boxes = []
+    for t in items or []:
+        try:
+            b = [float(v) for v in t.split(",")]
+            assert len(b) == 4 and 0 <= b[0] < b[2] <= 1 and 0 <= b[1] < b[3] <= 1
+        except (ValueError, AssertionError):
+            fail(f"a box is U0,V0,U1,V1 in shares of the image (0..1, U0<U1, V0<V1), not {t!r}")
+        boxes.append(b)
+    return boxes
+
+
+def _box_mask(shape, b, grow=0.0):
+    h, w = shape
+    m = np.zeros((h, w), bool)
+    x0, y0 = int(math.floor((b[0] - grow) * w)), int(math.floor((b[1] - grow) * h))
+    x1, y1 = int(math.ceil((b[2] + grow) * w)), int(math.ceil((b[3] + grow) * h))
+    m[max(y0, 0):max(y1, 0), max(x0, 0):max(x1, 0)] = True
+    return m
+
+
+def locality_check(before, after, edits=(), protects=(), pad_box=None, margin=0.02, threshold=24, max_changed=0.002,
+                   max_mae=3.0, max_component=None):
+    """Did an image-model edit change only where it was allowed? Both images 3x3 box-blurred (absorbs resample and
+    codec noise), a pixel counts as changed when a channel moved more than `threshold` levels; each region reports
+    its changed share, mean absolute difference and largest 4-connected change. Regions: the pad border (outside
+    pad_box, pixel box), every protect box, and everything outside the edit boxes grown by `margin`. A region fails
+    on changed share or MAE (and on component size when max_component is set). Idea from
+    0x0funky/agent-sprite-forge (MIT, edit locality check), written fresh; it judges locality, not whether the
+    edit looks right, and a sub-pixel shift shows as change along every edge."""
+    b = before[..., :3].astype(np.float32)
+    if after.shape[:2] != before.shape[:2]:
+        ra, rb = after.shape[1] / after.shape[0], before.shape[1] / before.shape[0]
+        if abs(ra / rb - 1) > 0.01:
+            fail(f"after is {after.shape[1]}x{after.shape[0]}, not the same shape as before "
+                 f"{before.shape[1]}x{before.shape[0]}")
+        im = Image.fromarray(after[..., :3].astype(np.uint8))
+        rs = Image.BOX if after.shape[0] > before.shape[0] else Image.LANCZOS
+        after = np.array(im.resize((before.shape[1], before.shape[0]), rs))
+    c = after[..., :3].astype(np.float32)
+
+    def blur(x):
+        p = np.pad(x, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        return sum(p[dy:dy + x.shape[0], dx:dx + x.shape[1]] for dy in range(3) for dx in range(3)) / 9
+
+    diff = np.abs(blur(c) - blur(b))
+    changed = diff.max(-1) > threshold
+    shape = changed.shape
+    regions = []
+    if pad_box is not None:
+        x0, y0, x1, y1 = pad_box
+        m = np.ones(shape, bool)
+        m[y0:y1, x0:x1] = False
+        regions.append(("border", m))
+    for i, pb in enumerate(protects):
+        regions.append((f"protect{i + 1}", _box_mask(shape, pb)))
+    if edits:
+        allowed = np.zeros(shape, bool)
+        for e in edits:
+            allowed |= _box_mask(shape, e, margin)
+        regions.append(("outside_edit", ~allowed))
+    rep, ok = [], True
+    for name, m in regions:
+        n = int(m.sum())
+        if not n:
+            continue
+        ch = changed & m
+        share = float(ch.sum()) / n
+        mae = float(diff[m].mean())
+        comp = int(_components(ch).sum()) if ch.any() else 0
+        bad = [k for k, v in (("changed", share > max_changed), ("mae", mae > max_mae),
+                              ("component", max_component is not None and comp > max_component)) if v]
+        ok &= not bad
+        rep.append(dict(region=name, pixels=n, changed=round(share, 5), mae=round(mae, 2), largest_component=comp,
+                        ok=not bad, **({"failed_on": bad} if bad else {})))
+    return dict(ok=ok, regions=rep, threshold=threshold, max_changed=max_changed, max_mae=max_mae,
+                changed_total=round(float(changed.mean()), 5)), changed
+
+
+def _locality_diff_png(after, changed, edits, protects, path):
+    """Dimmed after image, changes in red, edit boxes outlined green, protect boxes orange."""
+    img = (after[..., :3].astype(np.float32) * 0.35).astype(np.uint8)
+    img[changed] = (255, 40, 40)
+    for boxes, col in ((edits, (40, 220, 80)), (protects, (255, 160, 0))):
+        for bx in boxes:
+            m = _box_mask(changed.shape, bx)
+            edge = m & ~(np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1))
+            img[edge] = col
+    Image.fromarray(img).save(path)
+
+
+def cmd_locality(a):
+    """Before/after locality gate for an image-model edit (exit 1 when a protected region changed)."""
+    need_deps()
+    before, after = load_u8(a.before), load_u8(a.after)
+    edits, protects = _parse_boxes(a.edit), _parse_boxes(a.protect)
+    pad_box = None
+    if a.box:
+        info = json.loads(Path(a.box).read_text())
+        f = before.shape[1] / info["canvas"]
+        pad_box = [int(round(v * f)) for v in info["box"]]
+    if not (edits or protects or pad_box):
+        fail("nothing to check: give --edit boxes, --protect boxes or the pad sidecar --box")
+    r, changed = locality_check(before, after, edits, protects, pad_box, a.margin, a.threshold, a.max_changed,
+                                a.max_mae, a.max_component)
+    if a.diff:
+        big = after if after.shape[:2] == before.shape[:2] else np.array(
+            Image.fromarray(after[..., :3]).resize((before.shape[1], before.shape[0]), Image.BOX))
+        _locality_diff_png(big, changed, edits, protects, a.diff)
+        r["diff"] = a.diff
+    out(r, 0 if r["ok"] else 1)
+
+
 def cmd_unpad(a):
     """Crop the known box from the edited canvas and box-downscale to the sprite's own size."""
     need_deps()
@@ -5922,6 +6412,14 @@ def cmd_unpad(a):
         info = json.loads(Path(a.box).read_text())
     except (OSError, ValueError) as e:
         fail(f"cannot read the pad sidecar: {e}")
+    loc = None
+    if a.before:  # locality first: a model that moved the sprite or smudged the border is refused here
+        before, edited = load_u8(a.before), load_u8(a.input)
+        f = before.shape[1] / info["canvas"]
+        loc, _ = locality_check(before, edited, _parse_boxes(a.edit), [], [int(round(v * f)) for v in info["box"]],
+                                threshold=a.threshold, max_changed=a.max_changed, max_mae=a.max_mae)
+        if not loc["ok"]:
+            fail("the edit changed more than it was allowed to: re-run the edit or widen --edit", locality=loc)
     im = Image.open(a.input).convert("RGB")
     f = im.width / info["canvas"]
     if abs(im.height / info["canvas"] - f) > 1e-6:
@@ -5937,7 +6435,7 @@ def cmd_unpad(a):
         cleared = int(near.sum())
     save_u8(o, a.out)
     out(dict(ok=True, out=a.out, size=[w, h], box=box, scale_used=info["scale"] * f, cleared=cleared,
-             next="pxw.py palette / clean to lock colours"))
+             next="pxw.py palette / clean to lock colours", **({"locality": loc} if loc else {})))
 
 
 VIDEO_SIZES = {  # image-to-video canvas presets (MiniMax H3 sizes; any model takes WxH)
@@ -6373,7 +6871,26 @@ def main(argv=None):
     c.add_argument("out")
     c.add_argument("--box", required=True)
     c.add_argument("--tol", type=int, default=40)
+    c.add_argument("--before", help="the padded canvas sent to the model: run the locality gate first")
+    c.add_argument("--edit", action="append", help="with --before: U0,V0,U1,V1 box (shares of the canvas) the edit "
+                   "may change; repeatable. Without it only the border is checked")
+    c.add_argument("--threshold", type=float, default=24)
+    c.add_argument("--max-changed", type=float, default=0.002)
+    c.add_argument("--max-mae", type=float, default=3.0)
     c.set_defaults(fn=cmd_unpad)
+    c = sub.add_parser("locality", help="before/after gate: an image edit changed only inside its edit boxes")
+    c.add_argument("before")
+    c.add_argument("after")
+    c.add_argument("--box", help="pad sidecar: the pad border must not change")
+    c.add_argument("--edit", action="append", help="U0,V0,U1,V1 box (shares of the image) that may change; repeatable")
+    c.add_argument("--protect", action="append", help="U0,V0,U1,V1 box that must not change; repeatable")
+    c.add_argument("--margin", type=float, default=0.02, help="edit boxes grow by this share before the check")
+    c.add_argument("--threshold", type=float, default=24, help="channel change (0-255, after a 3x3 blur) that counts")
+    c.add_argument("--max-changed", type=float, default=0.002, help="largest changed share of a region")
+    c.add_argument("--max-mae", type=float, default=3.0, help="largest mean absolute difference of a region")
+    c.add_argument("--max-component", type=int, help="largest connected change in pixels (off by default)")
+    c.add_argument("--diff", help="write a diff PNG: changes red, edit boxes green, protect boxes orange")
+    c.set_defaults(fn=cmd_locality)
     c = sub.add_parser("action-inputs", help="first/last-frame stills on a floor strip for an i2v character action")
     c.add_argument("input", help="the stance sprite (first frame, and last unless --last)")
     c.add_argument("outdir")
@@ -6529,10 +7046,18 @@ def main(argv=None):
     c.add_argument("--slots", help="CxR: the input is one i2v clip of a C x R character sheet; one loop per slot")
     c.add_argument("--align-feet", action="store_true", help="with --slots: pin each slot's foot row and centre")
     c.add_argument("--find-loop", action="store_true", help="with --slots: keep the window with the smallest wrap jump")
-    c.add_argument("--loop-min", type=int, default=12, help="shortest loop window in frames")
+    c.add_argument("--loop-min", type=int, default=12, help="shortest loop window in frames (when no period is found)")
+    c.add_argument("--ground-speed", action="store_true", help="with --slots: measure each slot's walk speed (gait)")
+    c.add_argument("--fps", type=float, default=12, help="with --ground-speed: playback rate for pxPerSecond")
+    c.add_argument("--period-min", type=int, default=6, help="with --find-loop: shortest cycle period in frames")
+    c.add_argument("--period-max", type=int, default=24, help="with --find-loop: longest cycle period in frames")
     c.add_argument("--slot-height", type=int, help="with --slots: scale each character to this height in pixels")
     c.add_argument("--light-layer", action="store_true", help="soft-alpha effects: palette colour sheet with Bayer-"
                    "dithered mid alpha plus an additive <name>_light.png glow sheet")
+    c.add_argument("--hold", type=float, nargs="?", const=1e-3, help="temporal hysteresis: a pixel keeps last "
+                   "frame's colour while it is within this squared OKLab distance of its best match (1e-3 when bare)")
+    c.add_argument("--alpha-band", default="0.35,0.65", help="with --hold: alpha shares that keep last frame's opacity")
+    c.add_argument("--hold-once", action="store_true", help="with --hold: no warm-up seed (one-shots, not loops)")
     c.add_argument("--light-steps", type=int, default=4, help="alpha levels of the light sheet")
     c.add_argument("--light-floor", type=int, default=96, help="alpha under this stays out of the colour sheet")
     c.add_argument("--hue-tol", type=float, default=0.08, help="with --slots: key hue width (share of the wheel)")
@@ -6541,6 +7066,20 @@ def main(argv=None):
     c.add_argument("--max-overlap", type=float, default=0.1,
                    help="with --slots: refuse a slot when more than this share of its character matches the key")
     c.set_defaults(fn=cmd_anim)
+    c = sub.add_parser("loop", help="cycle period (lag profile) and whole-cycle loop window of aligned frames")
+    c.add_argument("input", help="folder of frames or a horizontal strip")
+    c.add_argument("--frame-width", type=int, help="strip input: frame width (default: square frames)")
+    c.add_argument("--min", type=int, default=6, help="shortest period in frames")
+    c.add_argument("--max", type=int, default=24, help="longest period in frames")
+    c.set_defaults(fn=cmd_loop)
+    c = sub.add_parser("gait", help="ground speed of a walk-in-place cycle from its contact foot")
+    c.add_argument("input", help="folder of frames or a horizontal strip")
+    c.add_argument("--frame-width", type=int, help="strip input: frame width (default: square frames)")
+    c.add_argument("--fps", type=float, default=12)
+    c.add_argument("--feet-row", type=int, help="ground row (default: median lowest opaque row)")
+    c.add_argument("--facing", default="auto", choices=["auto", "left", "right"])
+    c.add_argument("--pole-width", type=int, default=2, help="ground runs this thin that rise straight up are a staff")
+    c.set_defaults(fn=cmd_gait)
     c = sub.add_parser("fxcheck", help="effect sheet gates: one-shot ends empty, no edge clipping, dup/empty frames, loop seam")
     c.add_argument("sheet", help="the sheet's JSON (pxw anim or TexturePacker array/hash); image beside it")
     c.add_argument("--loop", action="store_true", help="a looping effect: check the seam instead of the empty end")

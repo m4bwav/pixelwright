@@ -4,6 +4,40 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261202-8 · 2026-12-02 · 0.36.0: pxw.py locality and unpad --before/--edit (edit locality gate)
+- because: technique harvest asf-edit-locality of 0x0funky/agent-sprite-forge (MIT, edit_locality_check), written
+  fresh from the harvest notes: unpad accepted any model edit, including a shifted sprite or a smudged border
+- files: pxw.py (`_parse_boxes`, `_box_mask`, `locality_check`, `_locality_diff_png`, `cmd_locality`, unpad
+  `--before/--edit/--threshold/--max-changed/--max-mae`), tests/test_pxw.py (LocalityTest, `locality_cases`),
+  pixelwright-make SKILL.md (pad/unpad line), plugin.json, pxw.py VERSION
+- six synthetic edits of a padded 32x32 sprite (arm recolour, + face darkened 40, 2 px shift, noise sigma 6, border
+  smudge, 20-level drift): unpad alone right on 2/6, with the gate 6/6 (the drift fails on MAE 17.48 alone). Held
+  out (40x28 sprite, seed 11): 2/6 -> 6/6. unpad without `--before` is unchanged.
+### C-20261202-7 · 2026-12-02 · 0.36.0: pxw.py gait and anim --ground-speed (walk speed from the contact foot)
+- because: technique harvest asf-ground-speed of 0x0funky/agent-sprite-forge (MIT, pixel_motion measure), written
+  fresh from the harvest notes: no command told a game how fast to move a walk cycle, so feet slid
+- files: pxw.py (`_band_edges`, `gait_measure`, `cmd_gait`, anim `--ground-speed`, `--fps`), tests/test_pxw.py
+  (GaitTest, `walk_in_place` fixture), pixelwright-animate references/model-effects.md, plugin.json, pxw.py VERSION
+- synthetic walk 0.5-3 px/frame, 0 and 2 % specks: before (body-centroid drift) 0.00-0.01, after within 0.143
+  px/frame of the truth, stride 12 of 12. Least-squares slope per stance run instead of the source's two-drawing
+  median. Held out (2.5 px/frame, 16-frame cycle, facing left, staff, specks): 3.40 first (specks broke the staff
+  test), 2.464 after the 3-of-4-rows pole rule; a second fresh held-out (1.25, cycle 10, staff, 3 %) read 1.30.
+### C-20261202-6 · 2026-12-02 · 0.36.0: loop period (lag profile) for anim --find-loop and pxw.py loop
+- because: technique harvest asf-gait-period of 0x0funky/agent-sprite-forge (MIT, video2dsprite gait loop), written
+  fresh from the harvest notes: one noisy wrap pair decided the loop window, so non-cycle lengths could win
+- files: pxw.py (`_parabola`, `_loop_period`, `cmd_loop`, anim `--period-min/--period-max`), tests/test_pxw.py
+  (LoopPeriodTest, `walker` fixture), pixelwright-animate references/model-effects.md, plugin.json, pxw.py VERSION
+- whole-cycle windows on the walker (T 8, 10.5, 12.3, 14; seeds 0-3): noise 8 13/16 -> 16/16, noise 20 13/16 ->
+  16/16, noise 0 16/16 both. Held out (T 17.6, noise 20, seeds 0-3): 1/4 -> 4/4. Behaviour change: `anim --slots
+  --find-loop` now picks whole cycles first and falls back to the old search only when no period is found.
+### C-20261202-5 · 2026-12-02 · 0.36.0: anim --hold (temporal palette hysteresis)
+- because: technique harvest asf-temporal-hysteresis of 0x0funky/agent-sprite-forge (MIT, video2dsprite finisher),
+  written fresh from the harvest notes, no code copied: noisy video frames flip still pixels between shades
+- files: pxw.py (`_hold_quantise`, `_index_changes`, anim `--hold`, `--alpha-band`, `--hold-once`), tests/test_pxw.py
+  (HoldTest), pixelwright-animate references/model-effects.md (Flicker section), plugin.json, pxw.py VERSION
+- still-pixel flips per frame pair on the 8-frame test loop: 58.5 -> 21.2 (sigma 3), 71.7 -> 33.8 (6), 88.8 -> 50.2
+  (10), error and motion recall unchanged. Held out (48 px, 12 frames, sigma 8, seeds 10-13): 80.4 -> 42.8.
+  Off by default; plain anim output is byte-identical.
 ### C-20261202-4 · 2026-12-02 · 0.35.0: fxcheck wisps and hold endings, tail and centre reports
 - because: technique harvest of baenv/beanfx (MIT), its craft gates for one-shots (fade to wisps at most 5 % of the
   peak, no wasted blank cell, a held ending, a centred cell), written fresh from the harvest notes, no code copied
