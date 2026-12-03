@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261202-11 · 2026-12-02 · 0.38.0: pxw.py pad --beside (new cast member at the master's pixel size)
+- because: technique harvest lo-askcast of 0x0funky/agent-sprite-forge (MIT, pixel_look.py ask-cast), written
+  fresh: FLUX.3 Klein edit, master at block 8, 3 seeds: new character drawn alone 5/6/4, beside the master 7/7/8;
+  through the tool (master at 10) the new mage read 9
+- files: pxw.py (`_pad_beside`, pad `--beside`), tests/test_pxw.py, pixelwright-make SKILL.md, plugin.json, VERSION
+
 ### C-20261202-10 · 2026-12-02 · 0.37.1: pixelfx ready-made effects as the first FX route
 - because: technique harvest lo-pixelfx (patch-gg/pixelfx, MIT): two exported sheets through `pxw.py fxcheck`;
   campfire loop passed, hit-flash one-shot failed (5 empty tail, 4 duplicate freeze frames, 5 px edge clip)

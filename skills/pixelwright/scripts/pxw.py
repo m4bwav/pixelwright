@@ -92,7 +92,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.37.1"
+VERSION = "0.38.0"
 
 try:
     import numpy as np
@@ -6369,6 +6369,8 @@ def cmd_pad(a):
     need_deps()
     img = load_u8(a.input)
     h, w = img.shape[:2]
+    if a.beside:
+        return _pad_beside(a, img)
     k = (a.canvas - 2 * a.margin) // max(w, h)
     if k < 1:
         fail(f"sprite {w}x{h} does not fit a {a.canvas} canvas with margin {a.margin}")
@@ -6387,6 +6389,37 @@ def cmd_pad(a):
     side.write_text(json.dumps(info, indent=2))
     out(dict(ok=True, out=a.out, sidecar=side.as_posix(), **info,
              prompt="keep the black border and the canvas size exactly; change only the sprite"))
+
+
+# harvestwright: lo-askcast https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (pad --beside; MIT, idea only)
+def _pad_beside(a, img):
+    """Master on the left half, feet on a ground line; the sidecar box is the empty right half on the master's own
+    pixel grid, so `unpad` reads a new character drawn there back at the master's pixel size. Drawn alone with the
+    master only as a reference, a model picks its own pixel size (lo-askcast: block 4-6 for a master at 8)."""
+    h, w = img.shape[:2]
+    half, ground = a.canvas // 2, a.canvas - a.margin
+    k = min((half - 2 * a.margin) // w, (a.canvas - 2 * a.margin) // h)
+    if k < 1:
+        fail(f"sprite {w}x{h} does not fit half of a {a.canvas} canvas with margin {a.margin}")
+    border = np.array(parse_rgb(a.border), np.float32)
+    al = img[..., 3:4].astype(np.float32) / 255
+    big = np.repeat(np.repeat(img[..., :3] * al + border * (1 - al), k, 0), k, 1)
+    x0, y0 = (half - w * k) // 2, ground - h * k
+    can = np.empty((a.canvas, a.canvas, 4), np.float32)
+    can[..., :3], can[..., 3] = border, 255
+    can[y0:ground, x0:x0 + w * k, :3] = big
+    save_u8(np.rint(can), a.out)
+    bx0 = x0 + -(-(half - x0) // k) * k  # first grid line in the right half, same phase as the master
+    nx, ny = (a.canvas - a.margin - bx0) // k, (ground - a.margin) // k
+    box = [bx0, ground - ny * k, bx0 + nx * k, ground]
+    side = Path(a.box) if a.box else Path(a.out).with_suffix(".json")
+    info = dict(canvas=a.canvas, scale=k, size=[nx, ny], box=box, border=a.border, alpha=True, beside=True,
+                master_box=[x0, y0, x0 + w * k, ground], master_size=[w, h])
+    side.write_text(json.dumps(info, indent=2))
+    out(dict(ok=True, out=a.out, sidecar=side.as_posix(), **info,
+             prompt="keep the character on the left exactly as it is; draw the new character on the empty right "
+                    "half, standing on the same ground line, same pixel size, same palette style, as tall as the "
+                    "story needs; keep the plain background and the canvas size"))
 
 
 # harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (MIT, idea only)
@@ -6964,6 +6997,8 @@ def main(argv=None):
     c.add_argument("--margin", type=int, default=32)
     c.add_argument("--border", default="000000", help="hex border colour")
     c.add_argument("--box", help="sidecar path (default: out with .json)")
+    c.add_argument("--beside", action="store_true", help="master on the left half, the box is the empty right half: "
+                   "a new cast member drawn there keeps the master's pixel size (unpad reads it back)")
     c.set_defaults(fn=cmd_pad)
     c = sub.add_parser("unpad", help="crop the pad box from an edited canvas and box-downscale")
     c.add_argument("input")
