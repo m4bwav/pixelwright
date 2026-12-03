@@ -2,7 +2,20 @@
 
 Every change to [README.md](README.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
-Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
+Entry shape: `### C-20261202-1 · 2026-12-02 · 0.33.0: anim --light-layer and fxcheck (effect sheets)
+- because: technique harvest patchgg-pixelfx (patch-gg/pixelfx, MIT, two-buffer method after Hugo Duprez; written
+  fresh from the harvest notes)
+- files: pxw.py (`_bayer_alpha`, `_light_frame`, `_sheet_frames`, `cmd_fxcheck`, anim flags, usage text),
+  tests/test_pxw.py (TestFxLight, 2 tests), pixelwright-animate SKILL.md (standalone effects line),
+  references/model-effects.md (Glow and smoke), references/timing-and-gates.md (Free-standing effect sheets),
+  plugin.json, pxw.py VERSION
+- `anim` without the flag is unchanged. `--light-layer` writes a palette sheet with Bayer 4x4 dithered soft alpha
+  and an additive `<name>_light.png` with 4 alpha steps: a simulated torch kept 20 colours and its full 0.8398 glow
+  coverage (plain anim: 21 colours, coverage 0.0703); held-out explosion 20 colours (plain: 26), coverage 0.1406 of
+  0.1406. `fxcheck` gates one-shots that do not end empty and opaque pixels on a frame border, counts empty and
+  duplicate frames, and checks a loop's seam.
+
+### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
 ### C-20261201-1 · 2026-12-01 · 0.32.0: atlas (mixed-size sprites into engine atlas pages)
 - because: technique harvest d12-praxinoscope (DozenTwelve/Praxinoscope, MIT, its `export` command; written fresh)

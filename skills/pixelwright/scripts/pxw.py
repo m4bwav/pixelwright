@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas)
+# harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (anim --light-layer, fxcheck; MIT, after Hugo Duprez's two-buffer method)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -37,6 +38,11 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              sleep loop: 4 frames of 1 px breathing + a "z"
   anim    <clip|frames> <outdir> --slots CxR [--align-feet] [--find-loop] [--slot-height 200]
                                                              i2v clip of a character sheet -> one loop per slot
+  anim    <frames> <outdir> --light-layer [--light-steps 4] [--light-floor 96]
+                                                             soft-alpha effect -> palette sheet (Bayer-dithered
+                                                             mid alpha) + additive <name>_light.png glow sheet
+  fxcheck <sheet.json> [--loop]                              effect gates: one-shot ends empty, no edge clip,
+                                                             empty/duplicate frames, loop seam
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
                                                              first/last-frame stills on a floor strip for a
                                                              character action from an image-to-video model
@@ -65,7 +71,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "0.32.0"
+VERSION = "0.33.0"
 
 try:
     import numpy as np
@@ -3385,7 +3391,8 @@ def cmd_anim(a):
             m = near & ~clear & (d < a.tol * a.fringe)
         fr_masks.append(m)
         fringe_total += int(m.sum())
-    pool = np.concatenate([f[(f[..., 3] >= 128) & ~m][:, :3] for f, m in zip(snapped, fr_masks)])
+    lo = a.light_floor if a.light_layer else 128
+    pool = np.concatenate([f[(f[..., 3] >= lo) & ~m][:, :3] for f, m in zip(snapped, fr_masks)])
     if not len(pool):
         fail("nothing opaque left after keying")
     if a.palette:  # one fixed palette (a .hex/.gpl, a Lospec name, a project palette) shared by every effect
@@ -3396,7 +3403,7 @@ def cmd_anim(a):
     err = np.linalg.norm(oklab(pool) - oklab(pal)[_nearest(pool, oklab(pal))[:, 0]], axis=1)
     far = pool[err > a.accent]
     extra = 0
-    if len(far) >= a.accent_min and a.max_extra and not a.palette:
+    if len(far) >= a.accent_min and a.max_extra and not a.palette and not a.light_layer:  # light: glow carries accents
         add = median_cut(far, a.max_extra)
         pal = np.unique(np.concatenate([pal, add]), axis=0)
         extra = len(add)
@@ -3407,10 +3414,14 @@ def cmd_anim(a):
             v = float(np.clip(np.round(255 * _oklab_l_to_srgb(lab[i, 0])), 0, 255))
             pal[i] = (v, v, v)
         pal = np.unique(pal, axis=0)
-    outs = []
+    outs, lights = [], []
     for f in snapped:
         g = f.copy()
-        g[..., 3] = np.where(g[..., 3] >= 128, 255, 0)
+        if a.light_layer:
+            g[..., 3] = _bayer_alpha(f[..., 3], a.light_floor)
+            lights.append(_light_frame(f, pal, a.light_steps))
+        else:
+            g[..., 3] = np.where(g[..., 3] >= 128, 255, 0)
         outs.append(quantise(g, pal))
     # pin to the ground point: shift x only, and only frames that touch the ground (rising smoke keeps its height)
     anchors = [_anchor_x(f) for f in outs]
@@ -3422,12 +3433,14 @@ def cmd_anim(a):
         for i, t in enumerate(anchors):
             if t and t[0] >= ground - 2:
                 dx = int(round(tx - t[1]))
-                if dx:
-                    outs[i] = np.roll(outs[i], dx, axis=1)
+                for L in ([outs, lights] if lights else [outs]):
+                    if not dx:
+                        break
+                    L[i] = np.roll(L[i], dx, axis=1)
                     if dx > 0:
-                        outs[i][:, :dx] = 0
+                        L[i][:, :dx] = 0
                     else:
-                        outs[i][:, dx:] = 0
+                        L[i][:, dx:] = 0
     after_w = _wobble([t for t in (_anchor_x(f) for f in outs) if t], ground)
     od = Path(a.outdir)
     (od / "frames").mkdir(parents=True, exist_ok=True)
@@ -3445,11 +3458,91 @@ def cmd_anim(a):
         meta["extrude"] = a.extrude
     if a.tag:
         meta["meta"] = {"frameTags": [parse_tag(t, len(outs)) for t in a.tag]}
+    light = None
+    if lights:
+        save_u8(extrude_sheet(lights, a.extrude)[0], str(od / f"{name}_light.png"))
+        meta["light"] = dict(image=f"{name}_light.png", blend="add", steps=a.light_steps)
+        cov_in = float(np.mean([(f[..., 3] > 0).mean() for f in snapped]))
+        light = dict(image=f"{name}_light.png", coverage_in=round(cov_in, 4),
+                     coverage=round(float(np.mean([(f[..., 3] > 0).mean() for f in lights])), 4),
+                     colour_coverage=round(float(np.mean([(f[..., 3] > 0).mean() for f in outs])), 4),
+                     alpha_levels=int(len(np.unique(np.concatenate([f[..., 3].ravel() for f in lights])))))
     (od / f"{name}_sheet.json").write_text(json.dumps(meta, indent=1))
     contact_sheet(outs, min(8, len(outs)), a.zoom).save(od / f"{name}_contact.png")
     out(dict(ok=True, out=str(od), frames=len(outs), scale=round(s, 3), offset=[round(ox, 2), round(oy, 2)],
              detected=detected, native=[w, h], colours_after_snap=int(before), colours_final=int(len(pal)),
-             accent_colours=extra, fringe_pixels=fringe_total, wobble_before=before_w, wobble_after=after_w, sheet=sheetInfo))
+             accent_colours=extra, fringe_pixels=fringe_total, wobble_before=before_w, wobble_after=after_w, sheet=sheetInfo,
+             **({"light": light} if light else {})))
+
+
+BAYER4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32)
+
+
+def _bayer_alpha(al, floor):
+    """Colour-layer alpha from soft alpha: full at 255, none under `floor`, and between them an ordered Bayer 4x4
+    dither whose density follows the alpha (two-buffer method: the soft part also goes to the light layer)."""
+    h, w = al.shape
+    t = np.tile((BAYER4 + 0.5) / 16, (h // 4 + 1, w // 4 + 1))[:h, :w]
+    x = (al.astype(np.float32) - floor) / max(255.0 - floor, 1.0)
+    return np.where((al >= 255) | ((al >= floor) & (x > t)), 255, 0).astype(np.uint8)
+
+
+def _light_frame(f, pal, steps):
+    """Additive glow frame: every visible pixel in its nearest palette colour, alpha cut to `steps` levels (a
+    visible pixel keeps at least the first step, so the glow keeps its full reach)."""
+    g = f.copy()
+    al = f[..., 3].astype(np.float32) / 255
+    q = np.where(f[..., 3] > 0, np.maximum(1, np.round(al * steps)), 0)
+    g[..., 3] = 255
+    g = quantise(g, pal)
+    g[..., 3] = np.round(q / steps * 255).astype(np.uint8)
+    g[g[..., 3] == 0] = 0
+    return g
+
+
+def _sheet_frames(path):
+    """Frames of a sheet from its JSON: pxw's list of rects, or TexturePacker array/hash; image beside it."""
+    d = json.loads(Path(path).read_text())
+    fr = d.get("frames", [])
+    if isinstance(fr, dict):
+        fr = list(fr.values())
+    rects = [r.get("frame", r) for r in fr]
+    img = d.get("image") or (d.get("meta") or {}).get("image") or Path(path).with_suffix(".png").name
+    ip = Path(path).parent / img
+    if not ip.exists():
+        fail(f"sheet image not found: {ip}")
+    sheet = np.array(Image.open(ip).convert("RGBA"))
+    return [sheet[r["y"]:r["y"] + r["h"], r["x"]:r["x"] + r["w"]] for r in rects], d
+
+
+def cmd_fxcheck(a):
+    """Gates for a free-standing effect sheet: a one-shot ends on an empty frame, no opaque pixel touches the frame
+    edge (the effect is clipped), empty and duplicate neighbouring frames counted, and for a loop the seam (last to
+    first) no bigger than the largest step inside, the rule `gates` uses."""
+    need_deps()
+    frames, d = _sheet_frames(a.sheet)
+    if not frames:
+        fail("the sheet has no frames")
+    vis = [f[..., 3] > 0 for f in frames]
+    clip = 0
+    for f in frames:
+        o = f[..., 3] == 255
+        clip += int(o[0].sum() + o[-1].sum() + o[1:-1, 0].sum() + o[1:-1, -1].sum())
+    dup = sum(1 for i in range(len(frames) - 1) if np.array_equal(frames[i], frames[i + 1]))
+    res = dict(frames=len(frames), loop=bool(a.loop), empty_frames=sum(1 for v in vis if not v.any()),
+               dup_adjacent=dup, edge_clip_px=clip, last_coverage=round(float(vis[-1].mean()), 4))
+    ok = clip == 0
+    if a.loop:
+        if len(frames) > 2:
+            steps = [int((frames[j] != frames[j + 1]).any(-1).sum()) for j in range(len(frames) - 1)]
+            res["seam_px"] = int((frames[-1] != frames[0]).any(-1).sum())
+            res["loop_seam_ok"] = res["seam_px"] <= max(steps)
+            ok = ok and res["loop_seam_ok"]
+    else:
+        res["ends_empty"] = not vis[-1].any()
+        ok = ok and res["ends_empty"]
+    res["ok"] = bool(ok)
+    out(res, 0 if ok else 1)
 
 
 def _components(m, min_share=0.0):
@@ -6181,12 +6274,20 @@ def main(argv=None):
     c.add_argument("--find-loop", action="store_true", help="with --slots: keep the window with the smallest wrap jump")
     c.add_argument("--loop-min", type=int, default=12, help="shortest loop window in frames")
     c.add_argument("--slot-height", type=int, help="with --slots: scale each character to this height in pixels")
+    c.add_argument("--light-layer", action="store_true", help="soft-alpha effects: palette colour sheet with Bayer-"
+                   "dithered mid alpha plus an additive <name>_light.png glow sheet")
+    c.add_argument("--light-steps", type=int, default=4, help="alpha levels of the light sheet")
+    c.add_argument("--light-floor", type=int, default=96, help="alpha under this stays out of the colour sheet")
     c.add_argument("--hue-tol", type=float, default=0.08, help="with --slots: key hue width (share of the wheel)")
     c.add_argument("--max-jitter", type=float, default=0.05,
                    help="with --slots: refuse a slot whose raw foot row moves more than this share of its height")
     c.add_argument("--max-overlap", type=float, default=0.1,
                    help="with --slots: refuse a slot when more than this share of its character matches the key")
     c.set_defaults(fn=cmd_anim)
+    c = sub.add_parser("fxcheck", help="effect sheet gates: one-shot ends empty, no edge clipping, dup/empty frames, loop seam")
+    c.add_argument("sheet", help="the sheet's JSON (pxw anim or TexturePacker array/hash); image beside it")
+    c.add_argument("--loop", action="store_true", help="a looping effect: check the seam instead of the empty end")
+    c.set_defaults(fn=cmd_fxcheck)
     c = sub.add_parser("overlap", help="silhouette-overlap gate: repaint outline vs its guide render (IoU)")
     c.add_argument("guide", help="the guide render (alpha, or a flat background)")
     c.add_argument("repaints", nargs="+")

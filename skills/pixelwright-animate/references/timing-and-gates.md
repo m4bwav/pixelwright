@@ -1,3 +1,4 @@
+<!-- harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 -->
 # Timing, gates and engines
 
 Checked 2026-10-23. Sources are the `R-` entries in the plugin's RESEARCH.md.
@@ -65,6 +66,15 @@ The gates in SKILL.md step 3 are exact. Reasons:
   transparent sky, the match uses alpha so a spark may change colour; over opaque art it uses exact RGBA.
   This is a motion heuristic, not particle tracking. Set `max_flicker_pixels` on an animation only after reviewing
   its frames; intentional blinks and unmatched motion can still count.
+
+### Free-standing effect sheets (`pxw.py fxcheck`)
+
+`pxw.py fxcheck <sheet.json> [--loop]` reads a pxw sheet or a TexturePacker array/hash sheet (after the checks in
+patch-gg/pixelfx, MIT). It fails when a one-shot's last frame is not empty (the effect pops off instead of
+fading out) or when any opaque pixel sits on a frame's border (`edge_clip_px`: the effect is cut by its canvas).
+It counts `empty_frames` and `dup_adjacent` (identical neighbouring frames: dead time to trim or hold on purpose).
+With `--loop` it checks the seam instead, by the rule above: last-to-first change no bigger than the largest step
+inside. A simulated 217-frame explosion passes with 7 empty and 7 duplicate frames.
 
 ## Engines
 
