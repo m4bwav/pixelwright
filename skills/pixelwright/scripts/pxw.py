@@ -3719,6 +3719,12 @@ def cmd_fxcheck(a):
             res["seam_px"] = int((frames[-1] != frames[0]).any(-1).sum())
             res.update(loop_metrics(frames))  # sg-loop-repair: seam over the median step, no jump frame
             ok = ok and res["loop_seam_ok"]
+        else:
+            res["loop_seam_ok"] = None
+            res["warn"] = "a loop needs at least 3 frames to check its seam"
+            ok = False
+        if res["empty_frames"] == len(frames):
+            ok = False
     elif a.hold:
         res["ends_on_hold"] = bool(vis[-1].any())
         ok = ok and res["ends_on_hold"]
@@ -6074,11 +6080,25 @@ def cmd_bg(a):
                 if a.key == "auto":
                     chk = key_check(img, info)
                     info["check"] = chk
+                    if not chk["subject_px"]:
+                        rgb = src[..., :3].astype(np.float64)
+                        off = np.abs(rgb - np.array(info["background"], np.float64)).max(-1) > 6
+                        if not off.any():
+                            out(dict(ok=False, error="no subject found: the image is all background", **info), 1)
+                        # the key erased the whole subject: judge the keys on the source's own off-background pixels
+                        px = rgb[off]
+                        dist = {k: float(np.abs(px - np.array(KEYS[k], np.float64)).max(1).min()) for k in ("green", "magenta")}
+                        chk.update(best_key=max(dist, key=dist.get), key_distance={k: round(v, 1) for k, v in dist.items()})
                     if not chk["subject_px"] or chk["nearest_bg"] <= 1.5 * info["tol"]:
-                        other = chk["best_key"] or "magenta"
+                        other = chk["best_key"]
+                        bgd = {k: max(abs(c - v) for c, v in zip(info["background"], KEYS[k])) for k in KEYS
+                               if k in chk["key_distance"]}
+                        if other and (chk["key_distance"][other] <= 1.5 * info["tol"] or bgd.get(other, 999) <= info["tol"]):
+                            other = None  # that key is no better, or it is the background already
+                        fix = (f"re-render on {other}" if other else
+                               "no key colour clears the subject; re-render on a colour it does not use")
                         out(dict(ok=False, error=f"the subject comes within {chk['nearest_bg']} of the background "
-                                 f"{info['background']} (keying erases at {info['tol']}); re-render on {other}",
-                                 **info), 1)
+                                 f"{info['background']} (keying erases at {info['tol']}); {fix}", **info), 1)
             else:
                 img, info = chroma_key(src, a.key, ramp)
         except ValueError as e:

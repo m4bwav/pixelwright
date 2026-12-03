@@ -1329,6 +1329,11 @@ class TestMeasuredKey(Base):
         code, res = self.run_pxw("bg", "close.png", "o2.png", "--key", "auto")
         self.assertEqual(code, 1)
         self.assertIn("re-render on magenta", res["error"])
+        blank = np.zeros((30, 30, 4), np.uint8); blank[...] = (255, 0, 255, 255)
+        save(blank, self.dir / "blank.png")
+        code, res = self.run_pxw("bg", "blank.png", "o4.png", "--key", "auto")
+        self.assertEqual(code, 1)
+        self.assertIn("no subject", res["error"])
         code, res = self.run_pxw("bg", "close.png", "o3.png", "--key", "measured", "--ramp", "1,2")
         self.assertEqual(code, 2)
 
