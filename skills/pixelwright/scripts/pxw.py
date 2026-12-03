@@ -3,6 +3,7 @@
 # harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (anim --light-layer, fxcheck; MIT, after Hugo Duprez's two-buffer method)
 # harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
+# harvestwright: aseprite-ai-artist https://github.com/with-pebbly/aseprite-ai-artist tier A 2026-12-02 (tells; rules/92 generated-art tells, MIT, rewritten)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -77,7 +78,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.34.0"
+VERSION = "0.34.1"
 
 try:
     import numpy as np
@@ -4158,6 +4159,77 @@ def _iso_hits(n, scale):
     return {(int(y), int(x)) for y, x in zip(o[m][:, 0], o[m][:, 1])}
 
 
+# harvestwright: aseprite-ai-artist https://github.com/with-pebbly/aseprite-ai-artist tier A 2026-12-02 (tells; technique
+# from rules/92-generated-art-tells.md, MIT, rewritten from the harvest notes, no code copied)
+TELLS_SPECKLE = 0.55   # speckle_share above this: many 1-2 px same-colour islands (tuned, 4 hand vs 19 AI)
+TELLS_DETAIL_CV = 0.40  # detail_cv below this: every tile equally busy, no quiet zone (tuned)
+TELLS_MIRROR = 0.98     # mirror_lr at or above this: exact left-right mirror
+
+
+def tells_metrics(img, tile=8, keep=10):
+    """Speckle share, detail evenness and exact mirror of a native-scale RGBA sprite (uint8 HxWx4)."""
+    h, w = img.shape[:2]
+    op = img[..., 3] > 0
+    key = (img[..., 0].astype(np.int64) << 24) | (img[..., 1].astype(np.int64) << 16) \
+        | (img[..., 2].astype(np.int64) << 8) | img[..., 3]
+    seen = np.zeros((h, w), bool)
+    comps = small = 0
+    specks = []
+    for y0 in range(h):
+        for x0 in range(w):
+            if not op[y0, x0] or seen[y0, x0]:
+                continue
+            comps += 1
+            k, stack, n = key[y0, x0], [(y0, x0)], 0
+            seen[y0, x0] = True
+            while stack and n < 3:
+                y, x = stack.pop()
+                n += 1
+                for yy, xx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                    if 0 <= yy < h and 0 <= xx < w and op[yy, xx] and not seen[yy, xx] and key[yy, xx] == k:
+                        seen[yy, xx] = True
+                        stack.append((yy, xx))
+            while stack:  # finish marking a big component without counting further
+                y, x = stack.pop()
+                for yy, xx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                    if 0 <= yy < h and 0 <= xx < w and op[yy, xx] and not seen[yy, xx] and key[yy, xx] == k:
+                        seen[yy, xx] = True
+                        stack.append((yy, xx))
+            if n <= 2:
+                small += 1
+                if len(specks) < keep:
+                    specks.append([x0, y0])
+    counts = []
+    for ty in range(0, h, tile):
+        for tx in range(0, w, tile):
+            m = op[ty:ty + tile, tx:tx + tile]
+            if m.sum() >= (tile * tile) // 2:  # tiles at least half opaque
+                counts.append(len(set(key[ty:ty + tile, tx:tx + tile][m].tolist())))
+    cv = None
+    if len(counts) >= 2:
+        mu = sum(counts) / len(counts)
+        cv = round(math.sqrt(sum((c - mu) ** 2 for c in counts) / len(counts)) / mu, 4)
+    nop = int(op.sum())
+    mir = round(float((op & (key == key[:, ::-1])).sum()) / nop, 4) if nop else None
+    speck = round(small / comps, 4) if comps else 0.0
+    flags = []
+    if speck > TELLS_SPECKLE:
+        flags.append("speckle")
+    if cv is not None and cv < TELLS_DETAIL_CV:
+        flags.append("even_detail")
+    if mir is not None and mir >= TELLS_MIRROR:
+        flags.append("mirror")
+    return dict(size=[w, h], opaque=nop, components=comps, specks=small, speckle_share=speck, tiles=len(counts),
+                detail_cv=cv, mirror_lr=mir, tells=len(flags), flags=flags, first_specks=specks,
+                thresholds=dict(speckle_share=TELLS_SPECKLE, detail_cv=TELLS_DETAIL_CV, mirror_lr=TELLS_MIRROR))
+
+
+def cmd_tells(a):
+    need_deps()
+    img = load_u8(a.inp)
+    out(dict(ok=True, file=a.inp, tile=a.tile, **tells_metrics(img, a.tile)))
+
+
 def cmd_doctor(a):
     aw = find_aw()
     out(dict(ok=MISSING is None, version=VERSION, python=sys.version.split()[0],
@@ -6503,6 +6575,11 @@ def main(argv=None):
     c.add_argument("out")
     c.add_argument("--scale", type=int, default=1, choices=[1, 2, 3, 4], help="1: 2N x N (half the texels); 2+: all")
     c.set_defaults(fn=cmd_iso)
+    c = sub.add_parser("tells", help="generated-art tells: speckle share, even detail, exact mirror (native scale)")
+    c.add_argument("inp")
+    c.add_argument("--tile", type=int, default=8)
+    c.add_argument("--json", action="store_true", help="accepted for symmetry; output is always JSON")
+    c.set_defaults(fn=cmd_tells)
     c = sub.add_parser("atlas", help="mixed-size sprites shelf-packed into pages + TexturePacker hash JSON, edges extruded")
     c.add_argument("out")
     c.add_argument("images", nargs="+")

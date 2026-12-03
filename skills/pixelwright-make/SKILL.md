@@ -97,6 +97,11 @@ raw silhouette IoU, warn under 0.85, fail under 0.70; `iou_fit` says whether it 
 sprites, which is the colour match (img2img pales them toward the clay). A prop for a 2D scene then gets
 `pxw.py shadow <sprite> <outdir>`: a drop-shadow sprite and a feet anchor JSON (Phaser, Godot, Unity).
 
+`pxw.py tells <sprite.png> [--tile 8]` (native scale) reports three generated-art tells artwright does not see:
+`speckle_share` (1-2 px same-colour islands), `detail_cv` (low = equal detail everywhere), `mirror_lr` (1.0 = exact
+mirror), plus `tells` and the first speck coordinates. Report it, never gate on it: one tell proves nothing, and the
+held-out pair came out reversed (CHANGELOG 0.34.1).
+
 A gate that fails twice on the same sprite stops the work: report the gate JSON, do not loosen the budget to pass.
 
 ## Step 4: look

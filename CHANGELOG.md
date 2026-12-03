@@ -4,6 +4,16 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261202-3 · 2026-12-02 · 0.34.1: tells (speckle, even detail, exact mirror)
+- because: technique harvest aseprite-ai-artist (with-pebbly/aseprite-ai-artist, MIT, rules/92 generated-art tells;
+  written fresh from the harvest notes, no code copied): the tells aw.py pixel does not measure
+- files: pxw.py (`tells_metrics`, `cmd_tells`, TELLS_* thresholds), tests/test_pxw.py (TellsTest, 3 tests),
+  pixelwright-make SKILL.md (Step 3 line), plugin.json, pxw.py VERSION
+- `tells <sprite.png> [--tile 8] [--json]` prints speckle_share, detail_cv, mirror_lr, tells and first specks.
+  Thresholds tuned on 4 hand-placed vs 19 AI sprites (snapped, 16 colours): mean tells AI 1.05, hand 0.00, AUC
+  0.947 (speckle_share alone 0.868; detail_cv 0.382 and mirror_lr 0.434 do not separate). Held-out pair reversed
+  (hand sprite 1 tell, AI sprite 0), so the command reports and never gates. Existing commands unchanged.
+
 ### C-20261202-2 · 2026-12-02 · 0.34.0: aseprite export, iso tiles, doctor without numpy
 - because: technique harvest of Orama-Interactive/Pixelorama (MIT): its Aseprite exporter and flat-to-isometric
   effect, written fresh from Aseprite's public file spec and the harvest notes (no code copied); doctor crash found
