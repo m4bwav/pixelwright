@@ -75,6 +75,14 @@ fading out) or when any opaque pixel sits on a frame's border (`edge_clip_px`: t
 It counts `empty_frames` and `dup_adjacent` (identical neighbouring frames: dead time to trim or hold on purpose).
 With `--loop` it checks the seam instead, by the rule above: last-to-first change no bigger than the largest step
 inside. A simulated 217-frame explosion passes with 7 empty and 7 duplicate frames.
+Every run also reports `trailing_empty` (blank cells at the end: wasted sheet space), `tail_ratio` (the last drawn
+frame's pixels over the peak's) and `centre_offset_px` (left minus right margin, top minus bottom, of everything the
+sheet draws: far from 0 means a lopsided cell, so the pivot sits off the effect). Two other endings (after
+baenv/beanfx, MIT): `--wisps [share]` passes a one-shot that fades to wisps, with at most one blank cell at the end and its
+last drawn frame at most `share` (0.05) of the peak's pixels, so it neither pops off nor wastes cells; `--hold`
+passes an effect that ends on a held state the engine keeps (a seal that stays), whose last frame must be drawn.
+beanfx's own demo sheets (a 180-frame meteor, a 90-frame sigil) fail the plain empty-end rule and pass `--wisps` at
+tail ratios 0.015 and 0.0008.
 
 ## Engines
 

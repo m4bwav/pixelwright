@@ -1857,6 +1857,29 @@ class TestFxLight(unittest.TestCase):
         code, res = self.cli("fxcheck", "o/fx_sheet.json")
         self.assertEqual((code, res["edge_clip_px"], res["ends_empty"]), (1, 1, False))
         (self.dir / "e.json").write_text(json.dumps({"image": "nope.png", "frames": []}))
+
+    def test_fxcheck_beanfx_tail_hold_centre(self):
+        frames = []
+        for n in (6, 10, 4, 1, 0, 0, 0):  # peak 10 px wide, wisps of 1 px, then three blank cells
+            f = np.zeros((12, 16, 4), np.uint8)
+            if n:
+                f[5, 1:1 + n] = (255, 200, 0, 255)  # hugs the left: lopsided
+            frames.append(f)
+        sheet = np.concatenate(frames, axis=1)
+        Image.fromarray(sheet).save(self.dir / "b.png")
+        rects = [dict(x=16 * i, y=0, w=16, h=12) for i in range(len(frames))]
+        (self.dir / "b.json").write_text(json.dumps({"image": "b.png", "frames": rects}))
+        code, res = self.cli("fxcheck", "b.json")
+        self.assertEqual((code, res["trailing_empty"], res["tail_ratio"]), (0, 3, 0.1))
+        self.assertEqual(res["centre_offset_px"][0], 1 - 5)
+        code, res = self.cli("fxcheck", "b.json", "--wisps")
+        self.assertEqual((code, res["ends_in_wisps"]), (1, False))  # three wasted blank cells
+        Image.fromarray(sheet[:, :16 * 5]).save(self.dir / "b.png")
+        (self.dir / "b.json").write_text(json.dumps({"image": "b.png", "frames": rects[:5]}))
+        self.assertEqual(self.cli("fxcheck", "b.json", "--wisps", "0.1")[0], 0)
+        self.assertEqual(self.cli("fxcheck", "b.json", "--wisps", "0.05")[0], 1)  # 1/10 > 5 %
+        self.assertEqual(self.cli("fxcheck", "b.json", "--hold")[0], 1)
+        self.assertEqual(self.cli("fxcheck", "b.json")[0], 0)
         self.assertEqual(self.cli("fxcheck", "e.json")[0], 1)
 
 
