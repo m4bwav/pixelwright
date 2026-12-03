@@ -44,8 +44,8 @@ adopt-partly: `pxw.py tells` built (pixelwright 0.34.1) as a report, not a gate.
 built: D:/m4bwa/Claude/Projects/Ai/pixelwright/skills/pixelwright/scripts/pxw.py (tells_metrics, cmd_tells)
 built: D:/m4bwa/Claude/Projects/Ai/pixelwright/tests/test_pxw.py (TellsTest)
 built: D:/m4bwa/Claude/Projects/Ai/pixelwright/skills/pixelwright-make/SKILL.md (Step 3 line)
-held-out: C:/Users/m4bwa/AppData/Local/Temp/claude/ede89821c2e8e5f6/296fc180-5af1-4801-9951-e497f38b0fb9/scratchpad/tune/hand/mascot.png (aseprite-ai-artist docs/media/mascot.png nearest /8 to 32x32): before n/a (no command), after tells 1 (speckle 0.5333, detail_cv 0.3865, mirror 0.791)
-held-out: C:/Users/m4bwa/AppData/Local/Temp/claude/ede89821c2e8e5f6/296fc180-5af1-4801-9951-e497f38b0fb9/scratchpad/tune/aiq/pixel_2002_k8.png (D:/ComfyUI/output/krea2_test/pixel_2002_k8.png, pxw snap then palette --colours 16, 32x32): before n/a, after tells 0 (speckle 0.4884, detail_cv 0.4845, mirror 0.5781)
+held-out: <scratchpad>/tune/hand/mascot.png (aseprite-ai-artist docs/media/mascot.png nearest /8 to 32x32): before n/a (no command), after tells 1 (speckle 0.5333, detail_cv 0.3865, mirror 0.791)
+held-out: <scratchpad>/tune/aiq/pixel_2002_k8.png (D:/ComfyUI/output/krea2_test/pixel_2002_k8.png, pxw snap then palette --colours 16, 32x32): before n/a, after tells 0 (speckle 0.4884, detail_cv 0.4845, mirror 0.5781)
 
 ## Generalize
 
