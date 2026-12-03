@@ -4,6 +4,14 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261203-1 · 2026-12-03 · 0.39.0: pxw.py carve (four views to slices), stack --squash and --outline
+- because: technique harvest gh-sprite-stacking of danielwh2/sprite-stacking (MIT), written fresh: voxel IoU
+  against ground truth, carve vs extruding TOP (the only route before): car 1.000 vs 0.547; held-out tower
+  (--round) 0.949 vs 0.337, house 0.979 vs 0.682. The tower showed --round clipping a square base (0.860), so
+  slices as wide as the footprint both ways now keep the TOP outline
+- files: pxw.py (`carve_views`, `_split_views`, `_view_mask`, `_crop_view`, `_fit`, `_thin_runs`, `cmd_carve`;
+  `stack_sprite(squash=, outline=)`), tests/test_make.py (two carve tests), pixelwright-make SKILL.md, plugin.json
+
 ### C-20261202-11 · 2026-12-02 · 0.38.0: pxw.py pad --beside (new cast member at the master's pixel size)
 - because: technique harvest lo-askcast of 0x0funky/agent-sprite-forge (MIT, pixel_look.py ask-cast), written
   fresh: FLUX.3 Klein edit, master at block 8, 3 seeds: new character drawn alone 5/6/4, beside the master 7/7/8;

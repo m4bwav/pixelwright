@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas)
+# harvestwright: gh-sprite-stacking https://github.com/danielwh2/sprite-stacking local - 2026-12-03 (carve, stack --squash/--outline; MIT, clean room)
 # harvestwright: beanfx https://github.com/baenv/beanfx post - 2026-12-02 (fxcheck trailing_empty, tail_ratio, centre_offset_px, --wisps, --hold; MIT, clean room)
 # harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (anim --light-layer, fxcheck; MIT, after Hugo Duprez's two-buffer method)
 # harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
@@ -5946,24 +5947,188 @@ def _slices(path, count=None):
     return [img[i * th:(i + 1) * th] for i in range(n)]
 
 
-def stack_sprite(slices, deg, shift=(0, -1), method="nearest"):
-    """Sprite stacking: every slice turned by deg about its centre on a canvas wide enough for any angle, then
-    drawn bottom up, each layer moved by shift (x, y) from the one under it. Pseudo-3D from authored layers with no
-    renderer; colours stay the slices' own. Idea from Pixel-Composer's sprite stack by Tanasart (MIT)."""
+def stack_sprite(slices, deg, shift=(0, -1), method="nearest", squash=1.0, outline=None):
+    """Sprite stacking: every slice turned by deg about its centre on a canvas wide enough for any angle, squashed
+    to squash of its height (camera pitch: 1 looks straight down, 0.75 an angled top-down view), then drawn bottom
+    up, each layer moved by shift (x, y) from the one under it. outline (RGB) traces one 1 px ring around the
+    finished stack, never per slice. Idea from Pixel-Composer's sprite stack by Tanasart (MIT); squash and the
+    single outline from danielwh2/sprite-stacking (MIT)."""
     h, w = slices[0].shape[:2]
     c = int(math.ceil(math.hypot(w, h)))
+    ch = max(1, int(round(c * squash)))
+    rows = np.minimum((np.arange(ch) / squash).astype(int), c - 1) if ch != c else np.arange(c)
     L, (dx, dy) = len(slices), shift
-    o = np.zeros((c + (L - 1) * abs(dy), c + (L - 1) * abs(dx), 4), np.uint8)
-    bx, by = (L - 1) * max(0, -dx), (L - 1) * max(0, -dy)
+    pad_ = 1 if outline is not None else 0
+    o = np.zeros((ch + (L - 1) * abs(dy) + 2 * pad_, c + (L - 1) * abs(dx) + 2 * pad_, 4), np.uint8)
+    bx, by = (L - 1) * max(0, -dx) + pad_, (L - 1) * max(0, -dy) + pad_
     for z, sl in enumerate(slices):
         pad = np.zeros((c, c, 4), np.uint8)
         y0, x0 = (c - h) // 2, (c - w) // 2
         pad[y0:y0 + h, x0:x0 + w] = sl
         r = rotate_sprite(pad, deg, method=method) if deg % 360 else pad
+        r = r[rows]
         oy, ox = by + z * dy, bx + z * dx
         on = r[..., 3] > 0
-        o[oy:oy + c, ox:ox + c][on] = r[on]
+        o[oy:oy + ch, ox:ox + c][on] = r[on]
+    if outline is not None:
+        a_ = o[..., 3] > 0
+        n = np.zeros_like(a_)
+        n[1:] |= a_[:-1]; n[:-1] |= a_[1:]; n[:, 1:] |= a_[:, :-1]; n[:, :-1] |= a_[:, 1:]
+        ring = n & ~a_
+        o[ring] = list(outline) + [255]
     return o
+
+
+def _view_mask(img, tol=28):
+    """Opaque mask of a view: alpha where the image has any, else everything far from the corner colour."""
+    if (img[..., 3] < 255).any():
+        return img[..., 3] > 0
+    bg = np.median(np.stack([img[0, 0], img[0, -1], img[-1, 0], img[-1, -1]])[:, :3], 0)
+    return np.abs(img[..., :3].astype(int) - bg).max(-1) > tol
+
+
+def _split_views(img, tol=28):
+    """One row sheet to its views, cut at the background columns between them, each cropped to its own bbox."""
+    m = _view_mask(img, tol)
+    cols = m.any(0)
+    runs, x = [], 0
+    while x < len(cols):
+        if cols[x]:
+            s = x
+            while x < len(cols) and cols[x]:
+                x += 1
+            runs.append((s, x))
+        x += 1
+    if len(runs) != 4:
+        fail(f"found {len(runs)} views in the sheet, need 4 in one row (TOP, SIDE, FRONT, BACK) with gaps between",
+             runs=runs)
+    return [_crop_view(img[:, a:b], m[:, a:b]) for a, b in runs]
+
+
+def _crop_view(img, m):
+    ys, xs = np.nonzero(m)
+    if not len(ys):
+        fail("a view is empty")
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    v = img[y0:y1, x0:x1].copy()
+    v[..., 3] = np.where(m[y0:y1, x0:x1], 255, 0)
+    return v
+
+
+def _fit(v, w, h):
+    """Nearest resample of a cropped view to w x h (views drawn at slightly different scales line up)."""
+    if v.shape[1] == w and v.shape[0] == h:
+        return v
+    ys = np.minimum((np.arange(h) + 0.5) * v.shape[0] / h, v.shape[0] - 1).astype(int)
+    xs = np.minimum((np.arange(w) + 0.5) * v.shape[1] / w, v.shape[1] - 1).astype(int)
+    return v[ys][:, xs]
+
+
+def carve_views(top, side, front, back, slices=None, rnd=False, side_nose="left"):
+    """Visual hull: a voxel stays only where TOP, SIDE, FRONT and BACK all cover it. Axes: x across (TOP's
+    columns), y along (TOP's rows, front at the bottom), z up. SIDE has the front on side_nose; FRONT is seen
+    from the front so it is TOP mirrored; BACK reads like TOP. Each visible voxel takes the colour of the view
+    nearest its surface (the top of a column takes TOP). Returns RGBA slices bottom first, each TOP-sized.
+    Idea from danielwh2/sprite-stacking (MIT); written fresh."""
+    X, Y = top.shape[1], top.shape[0]
+    Z = int(slices or side.shape[0])
+    side = _fit(side, Y, Z)
+    if side_nose == "left":
+        side = side[:, ::-1]  # columns now run back to front like TOP's rows
+    front = _fit(front, X, Z)[:, ::-1]
+    back = _fit(back, X, Z)
+    # image rows run down; flip so index z = 0 is the ground
+    side, front, back = side[::-1], front[::-1], back[::-1]
+    t, s, f, b = (v[..., 3] > 0 for v in (top, side, front, back))
+    vol = t[None, :, :] & s[:, :, None] & f[:, None, :] & b[:, None, :]  # [z, y, x]
+    if rnd:
+        zz, yy, xx = np.indices(vol.shape)
+        tx, ty = np.nonzero(t.any(0))[0], np.nonzero(t.any(1))[0]
+        for z in range(Z):
+            fx, sy = np.nonzero(f[z])[0], np.nonzero(s[z])[0]
+            if not len(fx) or not len(sy) or np.ptp(fx) + 1 != len(fx) or np.ptp(sy) + 1 != len(sy):
+                continue  # gapped rows (posts, legs) stay square
+            if np.ptp(fx) >= np.ptp(tx) and np.ptp(sy) >= np.ptp(ty):
+                continue  # as wide as the footprint both ways: a base or a box, keep the TOP outline
+            cx, rx = (fx.min() + fx.max()) / 2, (np.ptp(fx) + 1) / 2
+            cy, ry = (sy.min() + sy.max()) / 2, (np.ptp(sy) + 1) / 2
+            e = ((xx[z] - cx) / rx) ** 2 + ((yy[z] - cy) / ry) ** 2 <= 1.0
+            vol[z] &= e
+    out_ = np.zeros((Z, Y, X, 4), np.uint8)
+    if not vol.any():
+        return list(out_), vol
+    # distance from each voxel to the outside along each axis, the view on the shortest one paints it
+    big = 10 ** 6
+    up = np.full(vol.shape, big)
+    acc = np.zeros(vol.shape[1:], int)
+    for z in range(Z - 1, -1, -1):
+        acc = np.where(vol[z], acc + 1, 0)
+        up[z] = acc
+    def run(axis, rev):
+        d = np.full(vol.shape, big)
+        n = vol.shape[axis]
+        acc = None
+        rng = range(n - 1, -1, -1) if rev else range(n)
+        for i in rng:
+            sl = [slice(None)] * 3
+            sl[axis] = i
+            cur = vol[tuple(sl)]
+            acc = np.where(cur, (acc + 1) if acc is not None else 1, 0)
+            d[tuple(sl)] = acc
+        return d
+    dfront, dback = run(1, True), run(1, False)
+    dside = np.minimum(run(2, False), run(2, True))
+    zi, yi, xi = np.nonzero(vol)
+    choice = np.argmin(np.stack([up[vol] - 0.5, dfront[vol], dback[vol], dside[vol]]), 0)
+    col = np.where(choice[:, None] == 0, top[yi, xi],
+          np.where(choice[:, None] == 1, front[zi, xi],
+          np.where(choice[:, None] == 2, back[zi, xi], side[zi, yi])))
+    out_[zi, yi, xi] = col
+    out_[zi, yi, xi, 3] = 255
+    return list(out_), vol
+
+
+def _thin_runs(views):
+    """Opaque runs exactly 1 px wide across a view: posts and antennas that blink as a stack turns."""
+    n = 0
+    for v in views:
+        m = v[..., 3] > 0
+        for row in m:
+            p = np.concatenate([[0], row.astype(int), [0]])
+            d = np.diff(p)
+            n += int(((np.nonzero(d == -1)[0] - np.nonzero(d == 1)[0]) == 1).sum())
+    return n
+
+
+def cmd_carve(a):
+    need_deps()
+    if "," in a.input:
+        parts = a.input.split(",")
+        if len(parts) != 4:
+            fail("give four views TOP,SIDE,FRONT,BACK or one sheet")
+        views = []
+        for p in parts:
+            img = load_u8(p)
+            views.append(_crop_view(img, _view_mask(img, a.bg_tol)))
+    else:
+        views = _split_views(load_u8(a.input), a.bg_tol)
+    top, side, front, back = views
+    sl, vol = carve_views(top, side, front, back, a.slices, a.round, a.side_nose)
+    save_u8(np.concatenate(sl, 0), a.out)
+    h, w = sl[0].shape[:2]
+    warn = []
+    thin = _thin_runs(views)
+    if thin:
+        warn.append(f"{thin} one-pixel-wide runs in the views: thin posts and antennas blink as the stack turns; "
+                    "draw them 2 px wide")
+    sh, fh = side.shape[0], front.shape[0]
+    if abs(sh - fh) > max(2, 0.1 * sh) or abs(side.shape[1] - top.shape[0]) > max(2, 0.1 * top.shape[0]) \
+            or abs(front.shape[1] - top.shape[1]) > max(2, 0.1 * top.shape[1]):
+        warn.append("view sizes disagree by over 10%: TOP length = SIDE length, TOP width = FRONT width, "
+                    "SIDE height = FRONT height; check the order is TOP, SIDE, FRONT, BACK")
+    out(dict(ok=bool(vol.any()), out=a.out, slices=len(sl), slice=[w, h], voxels=int(vol.sum()),
+             strip=[w, h * len(sl)], next=f"pxw.py stack {a.out} <sheet.png> --count {len(sl)} --squash 0.75",
+             warnings=warn), 0 if vol.any() else 1)
 
 
 def cmd_stack(a):
@@ -5971,7 +6136,11 @@ def cmd_stack(a):
     from PIL import Image
     sl = _slices(a.input, a.count)
     shift = [int(v) for v in a.shift.split(",")]
-    frames = [stack_sprite(sl, i * 360.0 / a.angles, shift, a.method) for i in range(a.angles)]
+    ol = None
+    if a.outline:
+        hx = a.outline.lstrip("#")
+        ol = [int(hx[i:i + 2], 16) for i in (0, 2, 4)]
+    frames = [stack_sprite(sl, i * 360.0 / a.angles, shift, a.method, a.squash, ol) for i in range(a.angles)]
     sheet = np.concatenate(frames, axis=1)
     save_u8(sheet, a.out)
     if a.gif:
@@ -5980,10 +6149,12 @@ def cmd_stack(a):
     old = set()
     for x in sl:
         old |= set(map(tuple, opaque_colours(x).tolist()))
+    if ol is not None:
+        old.add(tuple(ol))
     new = sum(tuple(c) not in old for c in opaque_colours(sheet).tolist())
     fh, fw = frames[0].shape[:2]
     out(dict(ok=new == 0, out=a.out, gif=a.gif, slices=len(sl), angles=a.angles, method=a.method, shift=shift,
-             frame=[fw, fh], new_colours=new), 0 if new == 0 else 1)
+             squash=a.squash, outline=a.outline, frame=[fw, fh], new_colours=new), 0 if new == 0 else 1)
 
 
 def cmd_tileset(a):
@@ -7080,7 +7251,17 @@ def main(argv=None):
     c.add_argument("--count", type=int, help="slices in the strip (default: square slices)")
     c.add_argument("--gif", help="also write a turning GIF here")
     c.add_argument("--ms", type=int, default=80, help="GIF frame time")
+    c.add_argument("--squash", type=float, default=1.0, help="camera pitch: 1 straight down, 0.75 angled top-down")
+    c.add_argument("--outline", help="RRGGBB: one 1 px outline around the finished stack (never per slice)")
     c.set_defaults(fn=cmd_stack)
+    c = sub.add_parser("carve", help="four orthographic views (TOP, SIDE, FRONT, BACK) to a slice strip (visual hull)")
+    c.add_argument("input", help="one row sheet of the four views with gaps, or TOP.png,SIDE.png,FRONT.png,BACK.png")
+    c.add_argument("out", help="vertical slice strip, ground slice first, ready for stack")
+    c.add_argument("--slices", type=int, help="layer count (default: the SIDE view's height)")
+    c.add_argument("--round", action="store_true", help="clip each slice to the ellipse of its spans (towers, pots)")
+    c.add_argument("--side-nose", default="left", choices=["left", "right"], help="which way SIDE's front faces")
+    c.add_argument("--bg-tol", type=int, default=28, help="colour distance from the corner that counts as background")
+    c.set_defaults(fn=cmd_carve)
     c = sub.add_parser("tileset", help="dedupe cells (flip-aware) to tiles.png + tilemap.json")
     c.add_argument("input")
     c.add_argument("outdir")

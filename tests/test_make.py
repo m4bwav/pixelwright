@@ -1045,6 +1045,50 @@ class TestStack(Base):
         self.assertTrue((self.dir / "t.gif").exists())
 
 
+    def test_carve_keeps_only_what_all_four_views_cover(self):
+        # a 6 wide, 10 long, 4 tall box with a 2 tall cabin over its middle; views on white with gaps
+        W, L, H = 6, 10, 6
+        red, blue = [200, 40, 40], [40, 80, 220]
+        top = np.full((L, W, 3), 255, np.uint8); top[:] = red; top[3:7, 1:5] = blue
+        side = np.full((H, L, 3), 255, np.uint8); side[2:6] = red; side[0:2, 3:7] = blue
+        fr = np.full((H, W, 3), 255, np.uint8); fr[2:6] = red; fr[0:2, 1:5] = blue
+        gap = np.full((H + 4, 3, 3), 255, np.uint8)
+        def pad(v):
+            p = np.full((H + 4, v.shape[1], 3), 255, np.uint8); p[:v.shape[0]] = v; return p
+        sheet = np.concatenate([gap, pad(top), gap, pad(side), gap, pad(fr), gap, pad(fr), gap], 1)
+        save(np.dstack([sheet, np.full(sheet.shape[:2], 255, np.uint8)]), self.dir / "views.png")
+        code, res = self.run_pxw("carve", "views.png", "slices.png")
+        self.assertEqual(code, 0, res)
+        self.assertEqual((res["slices"], res["slice"]), (H, [W, L]))
+        vol = self.load("slices.png")[..., 3].reshape(H, L, W) > 0
+        self.assertEqual(int(vol.sum()), 4 * W * L + 2 * 4 * 4)  # body plus cabin, nothing else
+        self.assertFalse(vol[5, 0].any())  # the cabin layer is empty over the bonnet
+        code, res = self.run_pxw("stack", "slices.png", "sheet.png", "--count", H, "--angles", 4,
+                                 "--squash", 0.75, "--outline", "101010")
+        self.assertEqual((code, res["new_colours"]), (0, 0), res)
+        f0 = self.load("sheet.png")[:, :res["frame"][0]]
+        ring = (f0[..., :3] == 16).all(-1) & (f0[..., 3] > 0)
+        body = f0[..., 3] > 0
+        # one ring outside the body, none inside it
+        self.assertTrue(ring.any())
+        inner = body & ~ring
+        self.assertFalse((ring[1:-1, 1:-1] & inner[:-2, 1:-1] & inner[2:, 1:-1] & inner[1:-1, :-2] & inner[1:-1, 2:]).any())
+
+    def test_carve_round_leaves_a_square_base_square(self):
+        # square base 8x8 two tall, round-able 4x4 column above it
+        top = np.full((8, 8, 3), 255, np.uint8); top[:] = [90, 90, 90]
+        side = np.full((6, 8, 3), 255, np.uint8); side[4:6] = [90, 90, 90]; side[0:4, 2:6] = [200, 200, 60]
+        gap = np.full((8, 3, 3), 255, np.uint8)
+        def pad(v):
+            p = np.full((8, v.shape[1], 3), 255, np.uint8); p[:v.shape[0]] = v; return p
+        sheet = np.concatenate([gap, pad(top), gap, pad(side), gap, pad(side), gap, pad(side), gap], 1)
+        save(np.dstack([sheet, np.full(sheet.shape[:2], 255, np.uint8)]), self.dir / "v.png")
+        code, res = self.run_pxw("carve", "v.png", "s.png", "--round")
+        self.assertEqual(code, 0, res)
+        vol = self.load("s.png")[..., 3].reshape(6, 8, 8) > 0
+        self.assertEqual(int(vol[0].sum()), 64)       # base keeps its corners
+        self.assertLess(int(vol[5].sum()), 16)        # the column is clipped round
+
 class TestRamp(Base):
     def test_hue_ramp_leans_and_is_not_chalky(self):
         for base in ([190, 38, 51], [74, 154, 58], [42, 91, 215], [224, 192, 64]):
