@@ -5,10 +5,10 @@
 # harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 # harvestwright: aseprite-ai-artist https://github.com/with-pebbly/aseprite-ai-artist tier A 2026-12-02 (tells; rules/92 generated-art tells, MIT, rewritten)
-# harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (anim --hold, --alpha-band; MIT, idea only, clean room)
-# harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (loop, _loop_period, anim --find-loop period; MIT, idea only, clean room)
-# harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (gait, anim --ground-speed; MIT, idea only, clean room)
-# harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (locality, unpad --before/--edit; MIT, idea only, clean room)
+# harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/finish_frames.py tier - 2026-12-02 (anim --hold, --alpha-band; MIT, idea only, clean room)
+# harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/gait_loop.py tier - 2026-12-02 (loop, _loop_period, anim --find-loop period; MIT, idea only, clean room)
+# harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (gait, anim --ground-speed; MIT, idea only, clean room)
+# harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (locality, unpad --before/--edit; MIT, idea only, clean room)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -3501,7 +3501,7 @@ def cmd_anim(a):
              **({"light": light} if light else {}), **({"hold": hold} if hold else {})))
 
 
-# harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only)
+# harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/finish_frames.py tier - 2026-12-02 (MIT, idea only)
 def _index_changes(idx, op):
     """Pixels whose palette index or opacity differs from the previous frame, summed over the clip."""
     return int(sum(((a != b) & (oa | ob)).sum() + (oa != ob).sum() for a, b, oa, ob in zip(idx, idx[1:], op, op[1:])))
@@ -3758,7 +3758,7 @@ def _loop_search(al, least):
                 jump_over_step=round(best[0] / max(step, 1e-6), 2))
 
 
-# harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only)
+# harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/gait_loop.py tier - 2026-12-02 (MIT, idea only)
 def _parabola(P, L):
     """Sub-frame minimum of P around integer L (parabola through L-1, L, L+1) and its value."""
     a, b, c = P[L - 1], P[L], P[L + 1]
@@ -3857,7 +3857,7 @@ def cmd_loop(a):
     out(dict(r, ok=r["status"] != "no-period", clip_frames=len(frames)), 0 if r["status"] != "no-period" else 1)
 
 
-# harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only)
+# harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (MIT, idea only)
 def _band_edges(m, feet, pole_width):
     """Left and right x of what touches the ground band (two rows above the feet row to one below) in mask m,
     leaving out poles: runs at most pole_width wide that stay that thin (in 3 of 4 rows) up 12 % of the figure's
@@ -6198,7 +6198,7 @@ def cmd_pad(a):
              prompt="keep the black border and the canvas size exactly; change only the sprite"))
 
 
-# harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only)
+# harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (MIT, idea only)
 def _parse_boxes(items):
     """U0,V0,U1,V1 boxes as shares of the image (0..1)."""
     boxes = []

@@ -1,7 +1,7 @@
 <!-- harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 -->
-<!-- harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only) -->
-<!-- harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only) -->
-<!-- harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge tier - 2026-12-02 (MIT, idea only) -->
+<!-- harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (MIT, idea only) -->
+<!-- harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/gait_loop.py tier - 2026-12-02 (MIT, idea only) -->
+<!-- harvestwright: asf-temporal-hysteresis https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/finish_frames.py tier - 2026-12-02 (MIT, idea only) -->
 # Effects from a model's animation (ChatGPT GIF, video frames)
 
 Explosions, lightning, fire and spells are hard in code and easy for a model. Image models draw soft "HD pixel

@@ -2,6 +2,7 @@
 name: pixelwright-make
 description: "Turn an AI render, PixelLab output or a hand drawing into real pixel art, or tidy pixel art that is almost there. pxw.py snaps the image to its true pixel grid (detects scale, including fractional, and offset; one pixel per block by mode, never by averaging), clears a flat background, locks colours to a palette (PICO-8, a .hex or .gpl file, or every colour of the set's existing sprites) or extracts N colours, ordered dither, palette swaps, binary alpha, stray pixels fixed, doubled outlines thinned, an outline or selective outline added, a tight crop to a power of two or engine size, wrapping tiles, and gates the result (palette, budget, alpha, size, seam, then artwright's aw.py pixel). Use on 'make this real pixel art', 'fix the grid', 'snap this AI sprite', 'reduce to 16 colours', 'use the PICO-8 palette', 'match my other sprites' palette', 'add an outline', 'make this tile seamless', 'crop to 32x32'. Rendering is comfyui-gen; animating a still is pixelwright-animate; judging pixel art is artwright-pixel."
 ---
+<!-- harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (unpad --before/--edit; MIT, idea only) -->
 
 # pixelwright-make
 
