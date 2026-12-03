@@ -1,6 +1,8 @@
 """Offline tests for pxw.py's animation commands (the old sw.py). Fixtures are drawn in code; nothing is
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas test)
 # harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (light layer, fxcheck tests)
+# harvestwright: pxo-aseprite-export https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Classes/AnimationExporters/AsepriteExporter.gd tier - 2026-12-02 (aseprite; MIT, written fresh from Aseprite's file spec)
+# harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 downloaded and no image is committed.
 
 Run from the repository root: python tests/test_pxw.py
@@ -1856,6 +1858,71 @@ class TestFxLight(unittest.TestCase):
         self.assertEqual((code, res["edge_clip_px"], res["ends_empty"]), (1, 1, False))
         (self.dir / "e.json").write_text(json.dumps({"image": "nope.png", "frames": []}))
         self.assertEqual(self.cli("fxcheck", "e.json")[0], 1)
+
+
+
+class AsepriteAndIso(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def frames(self, n=3):
+        out = []
+        for i in range(n):
+            a = np.zeros((8, 12, 4), np.uint8)
+            a[2:6, 1 + i:5 + i] = [200, 40, 40, 255]
+            a[0, i] = [10, 10, 10, 128]
+            out.append(a)
+        return out
+
+    def test_aseprite_round_trip_header_and_tags(self):
+        fr = self.frames()
+        p = self.dir / "w.aseprite"
+        n = sw.write_aseprite(p, fr, [50, 60, 70], [("run", 0, 2, 2)])
+        b = p.read_bytes()
+        self.assertEqual(int.from_bytes(b[4:6], "little"), 0xA5E0)
+        self.assertEqual(int.from_bytes(b[0:4], "little"), len(b))
+        self.assertEqual(n, 3)
+        r = sw.read_aseprite(p)
+        self.assertEqual(r["size"], [12, 8])
+        self.assertEqual(r["durations"], [50, 60, 70])
+        self.assertEqual(r["tags"], [["run", 0, 2, 2]])
+        for x, y in zip(fr, r["frames"]):
+            self.assertTrue((x == y).all())
+
+    def test_aseprite_cli_sheet_and_bad_tag(self):
+        strip = np.concatenate(self.frames(), axis=1)
+        Image.fromarray(strip, "RGBA").save(self.dir / "s.png")
+        code, j = self.cli("aseprite", "o.aseprite", "s.png", "--sheet", "12", "--tag", "all:0-2")
+        self.assertEqual((code, j["frames"], j["tags"]), (0, 3, ["all"]))
+        code, j = self.cli("aseprite", "o.aseprite")
+        self.assertEqual((code, j["frames"], j["durations"]), (0, 3, [100, 100, 100]))
+        code, _ = self.cli("aseprite", "p.aseprite", "s.png", "--sheet", "12", "--tag", "x:1-5")
+        self.assertEqual(code, 1)
+
+    def test_iso_diamond_keeps_palette(self):
+        t = np.zeros((10, 10, 4), np.uint8)
+        t[..., 3] = 255
+        t[:, :5, :3] = [30, 120, 30]
+        t[:, 5:, :3] = [140, 100, 40]
+        o = sw.flat_to_iso(t)
+        self.assertEqual(o.shape, (10, 20, 4))
+        self.assertEqual(o[0, 0, 3], 0)  # corners clear
+        self.assertEqual(o[5, 10, 3], 255)  # centre filled
+        cols = {tuple(c) for c in o.reshape(-1, 4) if c[3]}
+        self.assertEqual(cols, {(30, 120, 30, 255), (140, 100, 40, 255)})
+        self.assertEqual(int((o[..., 3] > 0).sum()), 100)  # the 2N x N diamond covers N*N pixels, as many as texels
+
+    def test_iso_scale_two_shows_every_texel(self):
+        self.assertEqual(len(sw._iso_hits(12, 1)), 72)  # scale 1 drops half (checkerboard)
+        self.assertEqual(len(sw._iso_hits(12, 2)), 144)
 
 
 if __name__ == "__main__":

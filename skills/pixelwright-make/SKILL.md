@@ -155,6 +155,9 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
 - Many finished sprites of mixed sizes for one engine: `pxw.py atlas out.png a.png b.png ... --max 2048 --pad 2
   --extrude 1` shelf-packs them into pages with TexturePacker hash JSON (Phaser `load.atlas`, PixiJS). Keep
   `--extrude 1`: without it filtering sampled 966 off-colour edge pixels on a 26-sprite test set, with it 0.
+- Editable hand-off: `pxw.py aseprite out.aseprite f0.png f1.png ... --duration 100 --tag walk:0-3` (or one strip
+  with `--sheet W`) gives the artist frames, timings and tags in Aseprite. Square floor texture to an isometric
+  tile: `pxw.py iso tex.png tile.png --scale 2` (no new colours; `--scale 1` keeps only half the texels).
 - Engine import (point filter, no compression, integer pixels per unit): the engine plugin, named, not configured.
 - Other fixers: Pixel Snapper, unfake, proper-pixel-art (artwright-pixel's references). Use one when the human
   already has it; compare with `aw.py pixel` and keep whichever scores cleaner.
