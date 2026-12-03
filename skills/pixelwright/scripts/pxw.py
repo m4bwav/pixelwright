@@ -3998,9 +3998,11 @@ def gait_measure(frames, fps=12.0, feet_row=None, facing="auto", pole_width=2, m
                     pxPerFrame=0.0, pxPerSecond=0.0, footfalls=[], stepFrames=None, strideCells=None, stance_runs=0)
     back = sum(f[1] for f in moving if f[0] < 0)  # drawings spent sliding to -x (stance of a right-facing walk)
     fwd = sum(f[1] for f in moving if f[0] > 0)
+    auto_unknown = False
     if facing == "auto":
         if min(back, fwd) >= 0.6 * max(back, fwd):
             facing = "unknown"
+            auto_unknown = True
             warns.append("facing unknown: feet slide both ways for about equal time (does the swing foot leave "
                          "the ground band?); speed is the median of both")
         else:
@@ -4028,6 +4030,10 @@ def gait_measure(frames, fps=12.0, feet_row=None, facing="auto", pole_width=2, m
     out_["precision"] = round(prec, 3)  # one pixel of rounding over a typical stance, in px per frame
     if travel >= min_travel and prec > 0.25 * v:
         warns.append(f"low precision: +-{prec:.2f} px/frame on {v:.2f} (short stances or slow feet)")
+    if auto_unknown and travel >= min_travel:
+        # an unknown facing lets swing-foot tracks into the median (they read up to 2x); refuse rather than guess
+        out_.update(ok=False, status="facing-ambiguous", reason="feet slide both ways about equally; pass "
+                    "--facing left|right to measure; pxPerFrame is a rough guess")
     if travel < min_travel:
         out_.update(ok=False, status="too-slow-to-measure", reason=f"planted feet move only {travel:.1f} px per "
                     f"stance (under {min_travel}); pxPerFrame is a rough guess")
