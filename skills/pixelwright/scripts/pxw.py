@@ -10,6 +10,7 @@
 # harvestwright: asf-gait-period https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/gait_loop.py tier - 2026-12-02 (loop, _loop_period, anim --find-loop period; MIT, idea only, clean room)
 # harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (gait, anim --ground-speed; MIT, idea only, clean room)
 # harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (locality, unpad --before/--edit; MIT, idea only, clean room)
+# harvestwright: gh-pixelbolt https://github.com/skulitom/Pixelbolt tier - 2026-12-03 (nineslice; MIT, idea from its craft notes, clean room)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -64,6 +65,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
                                                              first/last-frame stills on a floor strip for a
                                                              character action from an image-to-video model
+  nineslice <panel.png> [--margins L,T,R,B] [--size WxH --out P]  9-slice gate: smallest margins whose middle
+                                                             strips repeat exactly, broken columns/rows, preview
   overlap <guide.png> <repaint.png>... [--warn 0.85] [--fail 0.70]  repaint silhouette IoU vs its guide
   normals <in> <outdir> [--frame-size WxH] [--relit] [--green-down]  normal map <name>_n.png for 2D lights
   font    <atlas.png> <out.ttf> --grid CxR --chars S [--px WxH] [--baseline N] [--mono]
@@ -93,7 +96,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "0.38.0"
+VERSION = "0.40.0"
 
 try:
     import numpy as np
@@ -4179,6 +4182,107 @@ def _bbox_fit(p, g):
     return o
 
 
+def _ns_span(lines):
+    """Longest run of identical neighbouring lines (columns or rows): (start, end) half-open, or None."""
+    best, start = None, 0
+    for i in range(1, len(lines) + 1):
+        if i == len(lines) or not np.array_equal(lines[i], lines[start]):
+            if i - start >= 2 and (best is None or i - start > best[1] - best[0]):
+                best = (start, i)
+            start = i
+    return best
+
+
+def _ns_bad(lines, lo, hi):
+    """Indices in [lo, hi) whose line differs from the most common line there (what would smear when stretched)."""
+    if hi - lo < 1:
+        return []
+    keys = [lines[i].tobytes() for i in range(lo, hi)]
+    mode = max(set(keys), key=keys.count)
+    return [lo + i for i, k in enumerate(keys) if k != mode]
+
+
+def _ns_stretch(a, m, w, h):
+    """Draw panel a at w x h by cycling the columns and rows between its margins, as an engine tiles them."""
+    L, T, R, B = m
+    H, W = a.shape[:2]
+
+    def axis(n, lo, hi, size):
+        mid = list(range(lo, n - hi))
+        if not mid:
+            return None
+        return list(range(lo)) + [mid[k % len(mid)] for k in range(size - lo - hi)] + list(range(n - hi, n))
+    xs, ys = axis(W, L, R, w), axis(H, T, B, h)
+    if xs is None or ys is None:
+        return None
+    return a[np.ix_(ys, xs)]
+
+
+def cmd_nineslice(a):
+    """A 9-slice (nine-patch) panel stretches by repeating the strips between its margins, so every column between
+    the left and right margins must be the same column, and every row between the top and bottom margins the same
+    row; a rivet, a title notch or shading inside those strips smears or repeats when the panel grows. Without
+    --margins it finds the smallest margins that repeat exactly on each axis (an axis with no repeating run cannot
+    stretch); with --margins it lists the columns and rows that break them. Prints the margins in Godot
+    NinePatchRect, Unity sprite border and CSS border-image order. Idea from Pixelbolt's craft notes (MIT)."""
+    need_deps()
+    img = np.array(Image.open(a.input).convert("RGBA"))
+    img[img[..., 3] == 0] = 0  # transparent pixels compare equal whatever their RGB
+    H, W = img.shape[:2]
+    cols = [img[:, x] for x in range(W)]
+    rows = [img[y] for y in range(H)]
+    res = dict(ok=True, input=str(a.input), width=W, height=H)
+    if a.margins:
+        try:
+            L, T, R, B = (int(v) for v in a.margins.split(","))
+        except ValueError:
+            fail("--margins wants L,T,R,B as four integers")
+        if min(L, T, R, B) < 0 or L + R >= W or T + B >= H:
+            fail(f"margins {a.margins} leave no middle strip in a {W}x{H} image")
+        bad_x, bad_y = _ns_bad(cols, L, W - R), _ns_bad(rows, T, H - B)
+        res.update(margins=[L, T, R, B], bad_columns=bad_x, bad_rows=bad_y,
+                   stretch_x=not bad_x, stretch_y=not bad_y)
+        res["ok"] = not bad_x and not bad_y
+
+    sx, sy = _ns_span(cols), _ns_span(rows)
+    auto = [sx[0] if sx else None, sy[0] if sy else None, W - sx[1] if sx else None, H - sy[1] if sy else None]
+    res["auto_margins"] = auto
+    res["auto_stretch"] = dict(x=sx is not None, y=sy is not None)
+    if not a.margins:
+        if sx is None and sy is None:
+            res["ok"] = False
+            res["error"] = "no two neighbouring columns or rows are the same: this image cannot 9-slice"
+        # an axis that cannot stretch keeps its whole length as margin (it is drawn at its own size only)
+        L, R = (sx[0], W - sx[1]) if sx else (W // 2, W - W // 2 - 1)
+        T, B = (sy[0], H - sy[1]) if sy else (H // 2, H - H // 2 - 1)
+        res["margins"] = [L, T, R, B]
+        res.update(stretch_x=sx is not None, stretch_y=sy is not None)
+        if (sx and abs(L - R) > 1) or (sy and abs(T - B) > 1):
+            res["note"] = ("lopsided margins: something inside one edge (a rivet, a notch, shading) breaks the strip; "
+                           "a centred ornament ends up off-centre when the panel grows; check with --margins")
+    L, T, R, B = res["margins"]
+    res["godot"] = dict(patch_margin_left=L, patch_margin_top=T, patch_margin_right=R, patch_margin_bottom=B)
+    res["unity_border_lbrt"] = [L, B, R, T]
+    res["css_border_image_slice"] = f"{T} {R} {B} {L} fill"
+    if a.out or a.size:
+        if not (a.out and a.size):
+            fail("--size and --out go together")
+        try:
+            w, h = (int(v) for v in a.size.lower().split("x"))
+        except ValueError:
+            fail("--size wants WxH")
+        if w < L + R or h < T + B:
+            fail(f"{a.size} is smaller than the margins ({L + R}x{T + B})")
+        if (w != W and not res["stretch_x"]) or (h != H and not res["stretch_y"]):
+            res["warning"] = "stretching an axis whose middle strip does not repeat: the preview shows the smear"
+        st = _ns_stretch(img, (L, T, R, B), w, h)
+        if st is None:
+            fail("no middle strip to repeat")
+        Image.fromarray(st).save(a.out)
+        res["out"] = str(a.out)
+    out(res, 0 if res["ok"] else 1)
+
+
 def cmd_overlap(a):
     """Silhouette-overlap gate: each repaint's outline against the guide render it was painted over."""
     need_deps()
@@ -7403,6 +7507,12 @@ def main(argv=None):
                    help="one-shot fades to wisps: at most one blank cell at the end and the last drawn frame at most "
                         "this share of the peak's pixels (default 0.05; after baenv/beanfx)")
     c.set_defaults(fn=cmd_fxcheck)
+    c = sub.add_parser("nineslice", help="9-slice gate: margins whose middle strips repeat exactly, stretched preview")
+    c.add_argument("input", help="the panel, button or frame PNG")
+    c.add_argument("--margins", help="L,T,R,B to check (default: the smallest margins that repeat exactly)")
+    c.add_argument("--size", help="WxH: render the panel stretched to this size with the margins")
+    c.add_argument("--out", help="where to write the stretched preview (needs --size)")
+    c.set_defaults(fn=cmd_nineslice)
     c = sub.add_parser("overlap", help="silhouette-overlap gate: repaint outline vs its guide render (IoU)")
     c.add_argument("guide", help="the guide render (alpha, or a flat background)")
     c.add_argument("repaints", nargs="+")

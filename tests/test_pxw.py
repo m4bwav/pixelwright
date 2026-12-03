@@ -8,6 +8,7 @@
 # harvestwright: asf-ground-speed https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/video2dsprite/scripts/pixel_motion.py tier - 2026-12-02 (gait tests; MIT, idea only)
 # harvestwright: asf-edit-locality https://github.com/0x0funky/agent-sprite-forge/blob/main/skills/generate2dmap/scripts/edit_locality_check.py tier - 2026-12-02 (locality tests; MIT, idea only)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
+# harvestwright: gh-pixelbolt https://github.com/skulitom/Pixelbolt tier - 2026-12-03 (nineslice tests)
 downloaded and no image is committed.
 
 Run from the repository root: python tests/test_pxw.py
@@ -2344,6 +2345,45 @@ class LocalityTest(unittest.TestCase):
             ys, xs = np.nonzero(n[..., 3])
             self.assertEqual((ys.max() - ys.min() + 1, xs.max() - xs.min() + 1), (6, 4))  # native size back
             self.assertEqual(ys.max(), n.shape[0] - 1)  # feet on the bottom row
+
+
+class TestNineSlice(Base):
+    """nineslice (harvestwright gh-pixelbolt, Pixelbolt craft notes, MIT, clean room)."""
+
+    def panel(self, w, h, rivet=False):
+        a = np.zeros((h, w, 4), np.uint8)
+        a[...] = (40, 44, 60, 255)
+        a[:3] = a[-3:] = a[:, :3] = a[:, -3:] = (200, 170, 90, 255)
+        for y, x in ((0, 0), (0, w - 5), (h - 5, 0), (h - 5, w - 5)):
+            a[y:y + 5, x:x + 5] = (120, 60, 30, 255)
+        if rivet:
+            a[0:3, w // 2 - 1:w // 2 + 1] = (255, 0, 0, 255)
+        return a
+
+    def test_auto_margins_and_stretch_match_a_panel_drawn_at_size(self):
+        Image.fromarray(self.panel(24, 24)).save(self.dir / "p.png")
+        code, res = self.run_sw("nineslice", "p.png", "--size", "72x40", "--out", "big.png")
+        self.assertEqual((code, res["margins"], res["godot"]["patch_margin_left"]), (0, [5, 5, 5, 5], 5))
+        self.assertEqual(res["unity_border_lbrt"], [5, 5, 5, 5])
+        big = np.array(Image.open(self.dir / "big.png"))
+        self.assertTrue(np.array_equal(big, self.panel(72, 40)))
+
+    def test_rivet_in_an_edge_breaks_the_given_margins(self):
+        Image.fromarray(self.panel(24, 24, rivet=True)).save(self.dir / "r.png")
+        code, res = self.run_sw("nineslice", "r.png", "--margins", "5,5,5,5")
+        self.assertEqual((code, res["ok"], res["bad_columns"], res["bad_rows"]), (1, False, [11, 12], []))
+        code, res = self.run_sw("nineslice", "r.png")
+        self.assertIn("note", res)  # lopsided auto margins
+        code, res = self.run_sw("nineslice", "r.png", "--margins", "20,1,20,1")
+        self.assertEqual(code, 1)  # no middle strip left
+
+    def test_noise_cannot_nine_slice(self):
+        rng = np.random.default_rng(1)
+        a = rng.integers(0, 255, (8, 8, 4), dtype=np.uint8)
+        a[..., 3] = 255
+        Image.fromarray(a).save(self.dir / "n.png")
+        code, res = self.run_sw("nineslice", "n.png")
+        self.assertEqual((code, res["stretch_x"], res["stretch_y"]), (1, False, False))
 
 
 if __name__ == "__main__":
