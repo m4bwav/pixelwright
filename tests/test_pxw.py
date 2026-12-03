@@ -1925,5 +1925,46 @@ class AsepriteAndIso(unittest.TestCase):
         self.assertEqual(len(sw._iso_hits(12, 2)), 144)
 
 
+class TellsTest(unittest.TestCase):
+    # harvestwright: aseprite-ai-artist https://github.com/with-pebbly/aseprite-ai-artist tier A 2026-12-02
+    # (tells; technique from rules/92, MIT, rewritten)
+    def test_checkerboard_is_all_speckle(self):
+        a = np.zeros((8, 8, 4), np.uint8)
+        a[..., 3] = 255
+        a[(np.indices((8, 8)).sum(0) % 2) == 1, :3] = [200, 30, 30]
+        m = sw.tells_metrics(a)
+        self.assertEqual(m["speckle_share"], 1.0)
+        self.assertIn("speckle", m["flags"])
+        self.assertEqual(len(m["first_specks"]), 10)
+
+    def test_half_and_own_flip_is_exact_mirror(self):
+        rng = np.random.default_rng(3)
+        half = rng.integers(0, 4, (16, 8)) * 60
+        a = np.zeros((16, 16, 4), np.uint8)
+        a[:, :8, 0] = half
+        a[:, 8:, 0] = half[:, ::-1]
+        a[..., 3] = 255
+        m = sw.tells_metrics(a)
+        self.assertEqual(m["mirror_lr"], 1.0)
+        self.assertIn("mirror", m["flags"])
+        a[0, 0, 0] = 255 if a[0, 15, 0] != 255 else 0  # break one pair
+        self.assertLess(sw.tells_metrics(a)["mirror_lr"], 1.0)
+
+    def test_flat_block_has_no_tells_and_cli_json(self):
+        a = np.zeros((16, 24, 4), np.uint8)
+        a[:, :12] = [10, 90, 10, 255]
+        a[:, 12:] = [90, 10, 10, 255]
+        a[2:6, 2:10] = [250, 250, 250, 255]
+        m = sw.tells_metrics(a)
+        self.assertEqual(m["speckle_share"], 0.0)
+        self.assertNotIn("speckle", m["flags"])
+        with tempfile.TemporaryDirectory() as d:
+            Image.fromarray(a, "RGBA").save(Path(d) / "s.png")
+            r = subprocess.run([sys.executable, str(SW), "tells", str(Path(d) / "s.png"), "--json"],
+                               capture_output=True, text=True)
+            j = json.loads(r.stdout)
+            self.assertEqual((r.returncode, j["ok"], j["size"]), (0, True, [24, 16]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
