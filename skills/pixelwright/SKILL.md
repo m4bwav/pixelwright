@@ -30,6 +30,14 @@ JSON object; exit 1 means a check failed, 2 a usage error (argparse's usage text
 Painted sprites (soft edges, brush texture, thousands of colours on purpose) are not pixel art: do not snap or
 quantise them. pixelwright-animate handles painted stills; artwright's `aw.py sprite` judges them.
 
+## Will it read on the floor?
+
+Before shipping a sheet into a dark or tinted scene, run `pxw.py legible <sheet> --bg floor.png --tint R,G,B
+[--brief keep.json]`. It reports per frame the tinted CIE L* median and p90, contrast against the floor's median,
+opaque area and colours; a brief's `regions` (frame-relative `rects`, palette `colours`, or both) are counted
+against `keep: {region: min_px}` so a sword or face that shrinks away in one frame is named. Misses are warnings
+(exit 0): fix the art or the light, not the threshold.
+
 ## Sfxwright, when installed
 
 Pixelwright makes no sound. If the sfxwright plugin is present, hand it the actions that need one; `synth retro` suits a pixel game and needs no model. Read its `sounds.json` for the picked files to pair with each strip. Without it, every step here still works.

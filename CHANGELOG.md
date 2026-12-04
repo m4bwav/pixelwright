@@ -4,6 +4,14 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261204-1 · 2026-12-04 · 1.2.0: `legible`
+- because: technique harvest of LucasJRamos/spritekiln (MIT; idea credited, written fresh from the harvest notes, no
+  code copied). Nothing checked whether a sprite stays readable on its floor under the scene's tint, or whether a
+  small part (a weapon, a face) vanishes in one frame. `legible` reports tinted L* median/p90, contrast to the floor,
+  area, colours and brief region pixels per frame; misses are warnings, exit 0.
+- files: pxw.py (`cmd_legible`, `_lstar`, `_legible_mask`, `VERSION`), tests/test_pxw.py (LegibleTest, 3 tests),
+  pixelwright SKILL.md, plugin.json.
+
 ### C-20261203-5 · 2026-12-03 · 1.1.0: `cubenet` and `ladder`
 - because: harvest of Retro Diffusion's "Retro Craft" launch email (product ideas only, no code seen; note in
   ai-docs/notes/2026-12-03-retro-craft-email-harvest.md). Blocks folded from one cross sheet and one item redrawn at
