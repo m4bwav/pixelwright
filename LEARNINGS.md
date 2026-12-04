@@ -225,3 +225,8 @@ Chibi 32 px characters do not survive a 90 deg rotation to "lie down" (head is h
 `pxw.py tells` (PR 91) failed its held-out test: hand-made mascot.png scored 1 tell, the AI pixel_2002_k8.png 0, and an independent rerun agreed. The owner kept it as report-only on probation: if it ever causes trouble (false alarms, confusion, a step relying on it) without helping, remove the command, its tests and its SKILL.md line. Never gate on it.
 - Scope: skill (pixelwright-make, pxw.py tells)
 - Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-02
+
+## `bg-auto-refuses-white` (2026-12-04)
+`pxw.py bg --key auto` refuses ComfyUI renders on a flat white background; `bg --colour fefefe --tol 12` keys them cleanly (636,428 px cleared on sprite_2002). The repo has no image fixtures, so held-out tests take ComfyUI output.
+- Scope: skill (pixelwright, pxw.py bg)
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-04
