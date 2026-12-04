@@ -1,4 +1,5 @@
 """Offline tests for pxw.py's animation commands (the old sw.py). Fixtures are drawn in code; nothing is
+# harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (LegibleTest; MIT, clean room)
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas test)
 # harvestwright: beanfx https://github.com/baenv/beanfx post - 2026-12-02 (fxcheck wisps/hold/centre tests)
 # harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 (light layer, fxcheck tests)
@@ -2495,6 +2496,42 @@ class IdleBreatheTest(unittest.TestCase):
             r = pxw_run("idle-breathe", d / "s.png", d / "o", "--gain", "0.3")
             self.assertEqual(r.returncode, 2)
             self.assertIn("lower --gain", json.loads(r.stdout)["error"])
+
+
+class LegibleTest(Base):
+    """legible: sprite L* and contrast against a floor under a tint; region pixels against keep. Warnings, exit 0."""
+
+    def scene(self, sprite_rgb, floor_rgb, shrink=False):
+        sh = np.zeros((16, 32, 4), np.uint8)
+        for f in range(2):
+            sh[2:14, f * 16 + 4:f * 16 + 12] = sprite_rgb + [255]
+            n = 2 if (shrink and f == 1) else 12
+            sh[2:2 + n, f * 16 + 4:f * 16 + 5] = [200, 30, 30, 255]  # the "sword" region, one column
+        Image.fromarray(sh, "RGBA").save(Path(self.dir) / "s.png")
+        Image.fromarray(np.full((8, 8, 4), floor_rgb + [255], np.uint8), "RGBA").save(Path(self.dir) / "f.png")
+        (Path(self.dir) / "k.json").write_text(json.dumps(
+            {"regions": {"sword": {"colours": ["#c81e1e"]}}, "keep": {"sword": 10}}))
+
+    def test_dark_sprite_on_dark_floor_warns(self):
+        self.scene([40, 40, 45], [50, 50, 55])
+        code, res = self.run_sw("legible", "s.png", "--bg", "f.png", "--tint", "120,120,160")
+        self.assertEqual(code, 0)
+        self.assertLess(res["frames"][0]["contrast"], 0)
+        self.assertTrue(any("contrast" in w for w in res["warnings"]))
+
+    def test_shrunk_region_warns_for_that_frame_only(self):
+        self.scene([230, 230, 220], [40, 40, 50], shrink=True)
+        code, res = self.run_sw("legible", "s.png", "--bg", "f.png", "--brief", "k.json")
+        self.assertEqual(code, 0)
+        self.assertEqual([f["regions"]["sword"] for f in res["frames"]], [12, 2])
+        self.assertEqual(res["warnings"], ["frame 1: region sword has 2 px < keep 10"])
+
+    def test_bright_sprite_passes_clean(self):
+        self.scene([230, 230, 220], [40, 40, 50])
+        code, res = self.run_sw("legible", "s.png", "--bg", "f.png", "--brief", "k.json", "--min-lstar", "40")
+        self.assertEqual(code, 0)
+        self.assertEqual(res["warnings"], [])
+        self.assertGreater(res["frames"][1]["contrast"], 40)
 
 
 class BlockTest(Base):

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
 # harvestwright: retro-craft-email https://retrodiffusion.ai/retrocraft post - 2026-12-03 (cubenet, ladder; product idea from a marketing email, no code seen)
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas)
 # harvestwright: gh-sprite-stacking https://github.com/danielwh2/sprite-stacking local - 2026-12-03 (carve, stack --squash/--outline; MIT, clean room)
@@ -104,7 +105,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 try:
     import numpy as np
@@ -6730,6 +6731,82 @@ def cmd_ladder(a):
     out(res, 0 if ok else 1)
 
 
+def _lstar(rgb):
+    """CIE L* (D65) of sRGB 0..255 colours, shape (..., 3) -> (...)."""
+    c = np.asarray(rgb, np.float64) / 255.0
+    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    y = lin @ np.array([0.2126, 0.7152, 0.0722])
+    f = np.where(y > (6 / 29) ** 3, np.cbrt(y), y / (3 * (6 / 29) ** 2) + 4 / 29)
+    return 116 * f - 16
+
+
+def _legible_mask(spec, frame, op):
+    """A legible brief region: frame-relative rects [x0, y0, x1, y1] and/or palette colours ("#rrggbb"); both given
+    means pixels inside a rect AND of a listed colour. Opaque pixels only."""
+    h, w = op.shape
+    m = np.ones((h, w), bool)
+    if spec.get("rects"):
+        r = np.zeros((h, w), bool)
+        for x0, y0, x1, y1 in spec["rects"]:
+            r[y0:y1, x0:x1] = True
+        m &= r
+    if spec.get("colours"):
+        cols = np.array([[int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)] for c in spec["colours"]])
+        m &= (frame[..., None, :3].astype(int) == cols[None, None]).all(-1).any(-1)
+    return m & op
+
+
+def cmd_legible(a):
+    """Will the sprite read on its floor under the scene's light? Per frame: tinted CIE L* median and p90 of opaque
+    pixels, the tinted floor's L* median, contrast (sprite median minus floor median), opaque area and colours; with
+    --brief, opaque pixels per named region against `keep`. Misses are warnings; exit 0.
+    harvestwright: gh-spritekiln (MIT idea, written fresh from the harvest notes)."""
+    need_deps()
+    sheet = load_u8(a.sheet)
+    floor = load_u8(a.bg)
+    tint = np.array([float(v) for v in a.tint.split(",")]) / 255.0 if a.tint else np.ones(3)
+    if a.frame_size:
+        fw, fh = (int(v) for v in a.frame_size.lower().split("x"))
+    else:
+        fh = sheet.shape[0]
+        fw = fh if sheet.shape[1] % fh == 0 else sheet.shape[1]
+    fop = floor[..., 3] >= 128
+    if not fop.any():
+        fail(f"{a.bg} has no opaque pixels")
+    floorL = float(np.median(_lstar(np.clip(floor[fop][:, :3] * tint, 0, 255))))
+    brief = json.loads(Path(a.brief).read_text(encoding="utf-8")) if a.brief else None
+    frames, warnings = [], []
+    i = 0
+    for y in range(0, sheet.shape[0] - fh + 1, fh):
+        for x in range(0, sheet.shape[1] - fw + 1, fw):
+            fr = sheet[y:y + fh, x:x + fw]
+            op = fr[..., 3] >= 128
+            row = dict(frame=i, opaque_px=int(op.sum()), colours=len(opaque_colours(fr)))
+            if op.any():
+                L = _lstar(np.clip(fr[op][:, :3] * tint, 0, 255))
+                med = float(np.median(L))
+                row.update(lstar_median=round(med, 1), lstar_p90=round(float(np.percentile(L, 90)), 1),
+                           contrast=round(med - floorL, 1))
+                if a.min_lstar is not None and med < a.min_lstar:
+                    warnings.append(f"frame {i}: L* median {med:.1f} < {a.min_lstar}")
+                if med - floorL < a.min_contrast:
+                    warnings.append(f"frame {i}: contrast {med - floorL:.1f} < {a.min_contrast} against the floor")
+            elif op.size:
+                row.update(empty=True)
+            if brief:
+                regs = {}
+                for name, spec in brief.get("regions", {}).items():
+                    regs[name] = int(_legible_mask(spec, fr, op).sum())
+                for name, need in brief.get("keep", {}).items():
+                    if regs.get(name, 0) < need:
+                        warnings.append(f"frame {i}: region {name} has {regs.get(name, 0)} px < keep {need}")
+                row["regions"] = regs
+            frames.append(row)
+            i += 1
+    out(dict(ok=True, sheet=a.sheet, floor=a.bg, frame_size=[fw, fh], tint=a.tint or "255,255,255",
+             floor_lstar_median=round(floorL, 1), frames=frames, warnings=warnings))
+
+
 def cmd_carve(a):
     need_deps()
     if "," in a.input:
@@ -7903,6 +7980,16 @@ def main(argv=None):
     c.add_argument("--max-delta", type=float, default=0.04, help="OKLab distance a colour may sit from the reference's")
     c.add_argument("--min-iou", type=float, default=0.8, help="silhouette overlap at the smallest size")
     c.set_defaults(fn=cmd_ladder)
+    c = sub.add_parser("legible", help="sprite vs floor under a tint: per-frame L*, contrast, region pixels; warns")
+    c.add_argument("sheet")
+    c.add_argument("--bg", required=True, help="floor or backdrop PNG")
+    c.add_argument("--tint", help="scene light R,G,B multiplied into sprite and floor (default 255,255,255)")
+    c.add_argument("--frame-size", help="WxH (default: square frames of the sheet height, else one frame)")
+    c.add_argument("--brief", help="JSON: regions {name: {rects, colours}} and keep {name: min_px}")
+    c.add_argument("--min-lstar", type=float, help="warn when a frame's L* median is below this")
+    c.add_argument("--min-contrast", type=float, default=15.0, help="warn when sprite minus floor L* is below this")
+    c.add_argument("--json", action="store_true", help="accepted for symmetry; output is always JSON")
+    c.set_defaults(fn=cmd_legible)
     c = sub.add_parser("carve", help="four orthographic views (TOP, SIDE, FRONT, BACK) to a slice strip (visual hull)")
     c.add_argument("input", help="one row sheet of the four views with gaps, or TOP.png,SIDE.png,FRONT.png,BACK.png")
     c.add_argument("out", help="vertical slice strip, ground slice first, ready for stack")
