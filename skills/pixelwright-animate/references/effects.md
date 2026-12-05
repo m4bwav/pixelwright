@@ -139,7 +139,7 @@ What reviewers and failed gates taught. Read before writing tracks.
   effect. Electricity alternates shapes and puts blank frames between bolts; `fxcheck` treats an empty frame as a
   fault, so read that flag as intended on such sheets.
 - **Squash and stretch keep the mass**: a squashed frame's opaque area stays within about 15 % of the rest frame;
-  rigid parts (a helmet, a sword) do not squash.
+  rigid parts (a helmet, a sword) do not squash. `pxw.py squash sheet.json --rest 0` checks it per frame.
 - **Slow motion under 1 px**: move the light, not the silhouette; fade edge colours and slide line breaks instead
   of shifting the whole sprite. Water and idles move no cluster more than 1 px a frame.
 - **Loops of different lengths** (water, crowds, torches): give each part its own loop with lengths that share no

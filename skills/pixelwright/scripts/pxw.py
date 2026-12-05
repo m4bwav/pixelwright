@@ -73,6 +73,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              (unpad --before pad.png --edit ... runs it first)
   fxcheck <sheet.json> [--loop|--hold|--wisps [S]]            effect gates: one-shot ends empty, no edge clip,
                                                              empty/duplicate frames, loop seam
+  squash  <sheet.json> [--rest 0] [--tol 0.15]                squash/stretch keeps the mass: opaque area per frame
+                                                             vs the rest frame; one-axis squash flagged
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
                                                              first/last-frame stills on a floor strip for a
                                                              character action from an image-to-video model
@@ -115,7 +117,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 try:
     import numpy as np
@@ -3751,6 +3753,49 @@ def cmd_fxcheck(a):
         ok = ok and res["ends_empty"]
     res["ok"] = bool(ok)
     out(res, 0 if ok else 1)
+
+
+def cmd_squash(a):
+    """Squash and stretch keep the mass: every frame's opaque area against the rest frame's, plus the box. A frame
+    whose area drifts more than --tol, or that changes one axis by over --tol while the other stays within 2 %, is
+    flagged (after saint11's Squash card: when width changes, height changes too)."""
+    # harvestwright: saint11-squash https://saint11.art/blog/pixel-art-tutorials/#Squash blog - 2026-12-05 (written fresh from notes)
+    need_deps()
+    frames, _ = _sheet_frames(a.sheet)
+    if not frames:
+        fail("the sheet has no frames")
+    if not 0 <= a.rest < len(frames):
+        fail(f"--rest {a.rest} is outside 0..{len(frames) - 1}")
+    def box(f):
+        m = f[..., 3] > 0
+        if not m.any():
+            return 0, 0, 0
+        ys, xs = np.nonzero(m)
+        return int(m.sum()), int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+    ra, rw, rh = box(frames[a.rest])
+    if ra == 0:
+        fail("the rest frame is empty")
+    rows, flags = [], []
+    for i, f in enumerate(frames):
+        ar, w, h = box(f)
+        r = dict(frame=i, area=ar, w=w, h=h, area_ratio=round(ar / ra, 4))
+        dw, dh = (w / rw - 1, h / rh - 1) if ar else (0.0, 0.0)
+        r["w_ratio"], r["h_ratio"] = round(w / rw, 4), round(h / rh, 4)
+        why = []
+        if ar == 0:
+            why.append("empty")
+        elif abs(ar / ra - 1) > a.tol:
+            why.append("area")
+        if ar and ((abs(dw) > a.tol and abs(dh) <= 0.02) or (abs(dh) > a.tol and abs(dw) <= 0.02)):
+            why.append("one_axis")
+        if why:
+            r["flag"] = why
+            flags.append(i)
+        rows.append(r)
+    worst = max(rows, key=lambda r: abs(r["area_ratio"] - 1))
+    ok = not flags
+    out(dict(frames=len(frames), rest=a.rest, rest_area=ra, tol=a.tol, flagged=flags,
+             worst_frame=worst["frame"], worst_area_ratio=worst["area_ratio"], per_frame=rows, ok=ok), 0 if ok else 1)
 
 
 def _components(m, min_share=0.0):
@@ -9170,6 +9215,11 @@ def main(argv=None):
                    help="one-shot fades to wisps: at most one blank cell at the end and the last drawn frame at most "
                         "this share of the peak's pixels (default 0.05; after baenv/beanfx)")
     c.set_defaults(fn=cmd_fxcheck)
+    c = sub.add_parser("squash", help="squash/stretch keeps the mass: frame area vs the rest frame, one-axis squash flagged")
+    c.add_argument("sheet", help="the sheet's JSON (pxw anim or TexturePacker array/hash); image beside it")
+    c.add_argument("--rest", type=int, default=0, help="index of the rest (undeformed) frame (default 0)")
+    c.add_argument("--tol", type=float, default=0.15, help="largest allowed area drift and one-axis change (default 0.15)")
+    c.set_defaults(fn=cmd_squash)
     c = sub.add_parser("nineslice", help="9-slice gate: margins whose middle strips repeat exactly, stretched preview")
     c.add_argument("input", help="the panel, button or frame PNG")
     c.add_argument("--margins", help="L,T,R,B to check (default: the smallest margins that repeat exactly)")

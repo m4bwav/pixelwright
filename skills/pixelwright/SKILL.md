@@ -45,6 +45,11 @@ Colour: `ramp --check` (shape flags) and `ramp --wheel N --desat D` (palette gri
 behind them: make's [recipe.md](../pixelwright-make/references/recipe.md) and animate's
 [timing-and-gates.md](../pixelwright-animate/references/timing-and-gates.md).
 
+## Craft checks (saint11 harvest)
+
+Motion: `squash` (each frame's opaque area against the rest frame; one-axis squash flagged). Rules behind them:
+animate's [effects.md](../pixelwright-animate/references/effects.md).
+
 ## Tutorial cards
 
 `pxw.py tutorial card.json out --name X` renders an animated tutorial card (title band, labelled panels that
