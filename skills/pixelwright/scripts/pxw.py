@@ -5,6 +5,7 @@
 # harvestwright: saint11-glitch https://saint11.art/blog/pixel-art-tutorials/#Glitch blog - 2026-12-05 (glitch; written fresh)
 # harvestwright: saint11-cycle-mirror https://saint11.art/blog/pixel-art-tutorials/#TopDownRun blog - 2026-12-05 (cycle-mirror; written fresh)
 # harvestwright: saint11-loopplan https://saint11.art/blog/pixel-art-tutorials/#loop blog - 2026-12-05 (loopplan; written fresh)
+# harvestwright: saint11-fx-blank https://saint11.art/blog/pixel-art-tutorials/#Electric blog - 2026-12-05 (fxcheck --allow-blank, inner_blank; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
@@ -76,7 +77,7 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   locality <before.png> <after.png> [--box pad.json] [--edit U0,V0,U1,V1]... [--protect ...] [--diff d.png]
                                                              an image edit changed only inside its edit boxes
                                                              (unpad --before pad.png --edit ... runs it first)
-  fxcheck <sheet.json> [--loop|--hold|--wisps [S]]            effect gates: one-shot ends empty, no edge clip,
+  fxcheck <sheet.json> [--loop|--hold|--wisps [S]] [--allow-blank] effect gates: one-shot ends empty, no edge clip,
                                                              empty/duplicate frames, loop seam
   squash  <sheet.json> [--rest 0] [--tol 0.15]                squash/stretch keeps the mass: opaque area per frame
                                                              vs the rest frame; one-axis squash flagged
@@ -130,7 +131,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 
 try:
     import numpy as np
@@ -3743,6 +3744,17 @@ def cmd_fxcheck(a):
         h, w = union.shape
         res["centre_offset_px"] = [int(xs.min() - (w - 1 - xs.max())), int(ys.min() - (h - 1 - ys.max()))]
     ok = clip == 0
+    # saint11-fx-blank: electricity and flashes put single blank frames between drawn ones on purpose
+    first = next((i for i, c in enumerate(counts) if c), len(counts))
+    inner = [i for i in range(first, len(counts) - trail) if counts[i] == 0]
+    res["inner_blank"] = inner
+    if a.allow_blank:
+        runs = [i for i in inner if i + 1 < len(counts) - trail and counts[i + 1] == 0]
+        res["blank_runs_ok"] = not runs  # two blanks in a row read as the effect ending
+        ok = ok and res["blank_runs_ok"]
+    elif inner:
+        res["warn"] = (f"{len(inner)} blank frame(s) between drawn frames; if intended (electricity, flashes) "
+                       "pass --allow-blank")
     if a.loop:
         if len(frames) > 2:
             steps = [int((frames[j] != frames[j + 1]).any(-1).sum()) for j in range(len(frames) - 1)]
@@ -9442,6 +9454,9 @@ def main(argv=None):
     c.add_argument("--wisps", type=float, nargs="?", const=0.05, default=None,
                    help="one-shot fades to wisps: at most one blank cell at the end and the last drawn frame at most "
                         "this share of the peak's pixels (default 0.05; after baenv/beanfx)")
+    c.add_argument("--allow-blank", action="store_true",
+                   help="blank frames between drawn ones are intended (electricity, flashes): no warning, but two "
+                        "blanks in a row fail (after saint11's Electric card)")
     c.set_defaults(fn=cmd_fxcheck)
     c = sub.add_parser("squash", help="squash/stretch keeps the mass: frame area vs the rest frame, one-axis squash flagged")
     c.add_argument("sheet", help="the sheet's JSON (pxw anim or TexturePacker array/hash); image beside it")

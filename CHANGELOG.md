@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-9 · 2026-12-05 · 1.10.0: fxcheck `--allow-blank` (saint11 harvest)
+- because: saint11 Electric and Explosion cards: electricity puts blank frames between bolts on purpose; effects.md told the reader to ignore fxcheck's empty-frame count by hand.
+- what: fxcheck reports `inner_blank` (blank frames between drawn ones) and warns on them; `--allow-blank` marks them intended and fails only two blanks in a row (they read as the effect ending). Gate results of existing calls are unchanged; the JSON gains inner_blank and, when blanks are found, a warn line.
+- files: pxw.py (cmd_fxcheck, parser, header, VERSION), tests/test_pxw.py (TestFxBlank), effects.md, plugin.json
+
 ### C-20261205-8 · 2026-12-05 · 1.9.0: `loopplan`; glitch edge fixes (saint11 harvest)
 - because: saint11 loop, indoors and Water cards: overlap part loops of different lengths so the repeat hides, and start copies at different phases; independent check of glitch 1.7.0 found crashes on 1 px sprites and --amount 0 and a 2x2 sprite that never passed.
 - what: `pxw.py loopplan 8 12 16 [--spread 2] [--instances K] [--ms 100]` prints the combined period (LCM), the lengths within --spread of each with the longest period, and spread start offsets. glitch: --amount under 1 is a usage error, the corrupt block fits 1 px sprites, the V-sync jump fits short sprites, and a frame that comes out unchanged is redrawn with another kind.
