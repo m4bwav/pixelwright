@@ -53,6 +53,7 @@ no new colours). Cycles: `cycle-mirror` (half a run or walk to the whole, `--kee
 loops, longer nearby lengths, start offsets for copies), `gait --quad LH LF RH RF` (four leg layers: walk footfall order). Rules
 behind them:
 animate's [effects.md](../pixelwright-animate/references/effects.md).
+Colour: `ramp --check pal --material metal|ice|slime` (material rules: metal lights cool and grey, darks warm; ice six cool steps to snow; slime four tones with a hard highlight).
 
 ## Tutorial cards
 
