@@ -8909,7 +8909,10 @@ def cmd_rain(a):
         out(dict(ok=False, error="drops, shades, len, positions, hold must be >= 1; rogue >= 0"), 2)
     step = a.step or 2 * a.len
     if a.base:
-        base = parse_rgb(a.base)
+        try:
+            base = parse_rgb(a.base)
+        except ValueError:
+            out(dict(ok=False, error="--base must be a hex colour like 2E3A4E"), 2)
     elif bg is not None:
         base = np.median(bg[..., :3].reshape(-1, 3), axis=0)
     else:
@@ -8919,6 +8922,7 @@ def cmd_rain(a):
     for x, y, f in rg:
         for j in range(a.len):
             frames[f][(y + j) % h, (x - a.slant * j) % w] = (*rogue_col, 255)
+    cover = float(np.mean([(f[..., 3] > 0).mean() for f in frames]))
     cyc = a.positions * a.hold
     clean, _ = rain_frames(w, h, a.drops, shades, a.len, a.positions, a.hold, step, a.slant, 0, a.seed, extra=1)
     loops = bool(np.array_equal(clean[cyc], clean[0]))  # the frame after the last one is the first again
@@ -8926,7 +8930,7 @@ def cmd_rain(a):
     res = dict(ok=True, out=[(o / f"{a.name}.png").as_posix(), (o / f"{a.name}.json").as_posix()], size=[w, h],
                frames=cyc, positions=a.positions, hold=a.hold, step=step, drops=a.drops,
                shades=[_hex(c) for c in shades], rogue_colour=_hex(rogue_col), rogue_frames=sorted(f for _, _, f in rg),
-               loops=loops)
+               loops=loops, coverage=round(cover, 4))
     if bg is not None and a.adapt:  # each drop pixel lifts the scene pixel under it by its shade's step
         lab = oklab(bg[..., :3].astype(np.float64))
         steps = {tuple(int(v) for v in c): a.lift * (k + 1) / len(shades) for k, c in enumerate(shades)}
@@ -8954,11 +8958,11 @@ def cmd_rain(a):
         ims[0].save(o / "loop.gif", save_all=True, append_images=ims[1:], duration=a.ms, loop=0)
         mean = float(dl.mean())
         darker = float((dl <= 0).mean())
-        warn = []
+        warn = [] if cover <= 0.5 else [f"drops cover {cover:.0%} of the canvas: fewer --drops or a shorter --len"]
         if mean > a.max_lift:
             warn.append(f"drops too bright (mean lift {mean:.3f} > {a.max_lift}): reads as scratches")
         if darker > 0.25:
-            warn.append(f"{darker:.0%} of drop pixels are darker than the scene under them: lower --lift or set --base")
+            warn.append(f"{darker:.0%} of drop pixels are invisible or darker than the scene under them: lower --lift or set --base")
         res.update(gif=(o / "loop.gif").as_posix(), contrast=dict(mean_lift=round(mean, 4),
                    max_lift=round(float(dl.max()), 4), darker_share=round(darker, 4)), warnings=warn)
         res["ok"] = loops and not warn
@@ -8966,7 +8970,9 @@ def cmd_rain(a):
         if a.adapt:
             out(dict(ok=False, error="--adapt needs --bg"), 2)
         _save_strip(frames, o, a.name, a.ms)
-        res["ok"] = loops
+        res["ok"] = loops and cover <= 0.5
+        if cover > 0.5:
+            res["warnings"] = [f"drops cover {cover:.0%} of the canvas: fewer --drops or a shorter --len"]
     out(res, 0 if res["ok"] else 1)
 
 

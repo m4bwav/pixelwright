@@ -2885,12 +2885,14 @@ class TestRain(unittest.TestCase):
         Image.fromarray(a).save(self.dir / "s2.png")
         code, res = self.cli("rain", "o", "--bg", "s2.png", "--base", "282E3C")
         self.assertEqual(code, 1)
-        self.assertTrue(any("darker" in w for w in res["warnings"]))
+        self.assertTrue(any("invisible" in w for w in res["warnings"]))
         code, res = self.cli("rain", "o", "--bg", "s2.png", "--adapt")
         self.assertEqual(code, 0, res)
         self.assertEqual(res["contrast"]["darker_share"], 0.0)
         self.assertEqual(self.cli("rain", "o", "--adapt")[0], 2)
         self.assertEqual(self.cli("rain", "o", "--size", "nope")[0], 2)
+        self.assertEqual(self.cli("rain", "o", "--base", "zz")[0], 2)
+        self.assertEqual(self.cli("rain", "o", "--size", "2x2")[0], 1)  # 40 drops fill a 2x2 canvas
 
 
 class TestGlitch(unittest.TestCase):
