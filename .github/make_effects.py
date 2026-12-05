@@ -1,4 +1,4 @@
-"""Rebuild the wiki Effects Catalog: ten animated GIFs, every one drawn here in code and run through pxw.py.
+"""Rebuild the wiki Effects Catalog: twenty animated GIFs, every one drawn here in code and run through pxw.py.
 
 Run from the repository root:
     python .github/make_effects.py ../pixelwright.wiki/images/effects
@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_gallery import knight, mushroom  # noqa: E402  same sprites as the README gallery
@@ -192,6 +192,203 @@ def lit(nrm_png, src_png, steps=24):
     return out
 
 
+def gifframes(path):
+    raw = Image.open(path)
+    fr = []
+    try:
+        while True:
+            fr.append(raw.convert("RGBA").copy())
+            raw.seek(raw.tell() + 1)
+    except EOFError:
+        pass
+    return fr
+
+
+def write_sheet(frames, name):
+    """A pxw-style sheet (one row PNG + JSON) from same-size RGBA arrays."""
+    h, w = frames[0].shape[:2]
+    save(np.concatenate(frames, 1), name + ".png")
+    js = {"image": name + ".png", "frames": [{"x": i * w, "y": 0, "w": w, "h": h, "ms": 100}
+                                            for i in range(len(frames))]}
+    (WORK / (name + ".json")).write_text(json.dumps(js))
+    return WORK / (name + ".json")
+
+
+def stick(pose):
+    """A 16x24 stick walker: pose = (left foot dx, right foot dx, bob)."""
+    lf, rf, bob = pose
+    im = Image.new("RGBA", (16, 24), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    y0 = 1 + bob
+    d.ellipse((5, y0, 10, y0 + 5), fill=(236, 188, 148, 255), outline=(60, 40, 40, 255))
+    d.rectangle((6, y0 + 6, 9, y0 + 13), fill=(200, 70, 60, 255))
+    d.line((7, y0 + 14, 7 + lf, 23), fill=(56, 92, 168, 255), width=2)
+    d.line((8, y0 + 14, 8 + rf, 23), fill=(36, 60, 120, 255), width=2)
+    return np.asarray(im)
+
+
+def panel(w, h):
+    a = np.zeros((h, w, 4), np.uint8)
+    a[...] = [70, 60, 90, 255]
+    a[[0, -1], :] = [30, 24, 40, 255]
+    a[:, [0, -1]] = [30, 24, 40, 255]
+    a[1, 1:-1] = [140, 120, 170, 255]
+    a[1:-1, 1] = [140, 120, 170, 255]
+    a[2:-2, 2:-2] = [96, 84, 120, 255]
+    for x, y in ((2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3)):
+        a[y, x] = [240, 200, 90, 255]
+    return a
+
+
+def hires_art():
+    """A flat 'illustration' at 128 px: a potion bottle, smooth anti-aliased edges."""
+    im = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse((96, 176, 416, 496), fill=(60, 40, 90, 255))
+    d.ellipse((116, 196, 396, 476), fill=(200, 60, 120, 255))
+    d.ellipse((150, 230, 250, 330), fill=(255, 170, 200, 255))
+    d.rectangle((206, 64, 306, 200), fill=(60, 40, 90, 255))
+    d.rectangle((222, 80, 290, 210), fill=(180, 210, 230, 255))
+    d.rectangle((190, 30, 322, 80), fill=(140, 90, 50, 255))
+    return im.resize((128, 128), Image.LANCZOS)
+
+
+def tower_views():
+    """TOP, SIDE, FRONT, BACK of a little round tower, one row with gaps on white."""
+    s = 16
+    out = np.full((s, 4 * s + 3 * 4, 4), 255, np.uint8)
+    yy, xx = np.mgrid[0:s, 0:s]
+    top = np.full((s, s, 4), 255, np.uint8)
+    top[np.hypot(xx - 7.5, yy - 7.5) <= 6.5] = [180, 70, 60, 255]
+    top[np.hypot(xx - 7.5, yy - 7.5) <= 3] = [220, 110, 90, 255]
+    side = np.full((s, s, 4), 255, np.uint8)
+    side[6:16, 2:14] = [150, 140, 130, 255]
+    side[6:16, [2, 13]] = [100, 90, 90, 255]
+    side[9:12, 7:9] = [60, 60, 90, 255]
+    for r in range(6):
+        side[r, 1 + r:15 - r] = [180, 70, 60, 255]
+    for i, v in enumerate((top, side, side, side)):
+        out[:, i * (s + 4):i * (s + 4) + s] = v
+    return out
+
+
+def strike_frames():
+    """Six 24x24 sword-swing frames: anticipation, startup, smear, follow-through x2, recovery."""
+    poses = [(-150, 0), (-120, 0), (-30, 1), (40, 0), (40, 0), (0, 0)]
+    out = []
+    for ang, smear in poses:
+        im = Image.new("RGBA", (24, 24), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.ellipse((5, 3, 10, 8), fill=(236, 188, 148, 255), outline=(60, 40, 40, 255))
+        d.rectangle((6, 9, 9, 16), fill=(56, 92, 168, 255))
+        d.line((7, 17, 5, 23), fill=(40, 40, 60, 255), width=2)
+        d.line((8, 17, 10, 23), fill=(40, 40, 60, 255), width=2)
+        hx, hy = 10, 11
+        t = np.radians(ang)
+        if smear:
+            d.pieslice((hx - 12, hy - 12, hx + 12, hy + 12), -150, -30, fill=(220, 230, 255, 255))
+        d.line((hx, hy, hx + 12 * np.cos(t), hy + 12 * np.sin(t)), fill=(250, 250, 255, 255), width=2)
+        d.point((hx, hy), fill=(140, 90, 50, 255))
+        out.append(np.asarray(im))
+    return out
+
+
+def main2():
+    # 11 breathe: sleeping loop from a lying-down frame
+    save(np.rot90(knight(), -1).copy(), "prone.png")
+    pxw("breathe", "prone.png", "sleep", "--frames", "8", "--head", "right", "--name", "sleep")
+    sl = frames_in(WORK / "sleep", "sleep") or sheet(next((WORK / "sleep").rglob("*.json")))
+    gif(sl, "sleep-breathe.gif", k=8, ms=150, bg=(70, 70, 96, 255))
+
+    # 12 cycle-mirror: half a walk into a full one
+    half = [stick(p) for p in ((-3, 3, 0), (-1, 1, 1), (1, -1, 0), (3, -3, 1))]
+    pxw("cycle-mirror", write_sheet(half, "half").name, "mirror", "--name", "walk", "--ms", "110")
+    full = sheet(next((WORK / "mirror").rglob("walk*.json")))
+    pair = []
+    for i, f in enumerate(full):
+        c = Image.new("RGBA", (16 * 2 + 6, 24), (0, 0, 0, 0))
+        c.alpha_composite(Image.fromarray(half[i % len(half)]), (0, 0))
+        c.alpha_composite(f, (22, 0))
+        pair.append(c)
+    gif(pair, "cycle-mirror.gif", k=8, ms=130, bg=(214, 208, 222, 255))
+
+    # 13 shadow under a hopping prop (the hop is the script's; pxw makes the shadow at each height)
+    m = mushroom()
+    fr = []
+    for i, h in enumerate([0, 3, 6, 8, 9, 8, 6, 3, 0, 0]):
+        pxw("shadow", "mush.png", "sh%d" % i, "--style", "pixel", "--width", "%.2f" % (2.4 - h * 0.1),
+            "--opacity", "%.2f" % (0.6 - h * 0.035), "--name", "s")
+        sh = Image.open(next((WORK / ("sh%d" % i)).rglob("*.png")))
+        c = Image.new("RGBA", (40, 44), (0, 0, 0, 0))
+        c.alpha_composite(sh, ((40 - sh.width) // 2, 44 - sh.height - 4))
+        c.alpha_composite(Image.fromarray(m), ((40 - 20) // 2, 44 - 20 - 4 - h))
+        fr.append(c)
+    gif(fr, "shadow-hop.gif", k=6, ms=70, bg=(120, 170, 100, 255))
+
+    # 14 nineslice stretch
+    save(panel(12, 12), "panel.png")
+    ns = []
+    for i, (w, h) in enumerate([(12, 12), (20, 12), (32, 16), (40, 24), (40, 32), (28, 32), (16, 20)]):
+        pxw("nineslice", "panel.png", "--size", "%dx%d" % (w, h), "--out", "ns%d.png" % i)
+        ns.append(WORK / ("ns%d.png" % i))
+    gif(ns + ns[-2:0:-1], "nineslice.gif", k=6, ms=180)
+
+    # 15 carve four views, then stack turns the slices
+    save(tower_views(), "views.png")
+    pxw("carve", "views.png", "tower.png", "--round")
+    n = Image.open(WORK / "tower.png").height // Image.open(WORK / "tower.png").width
+    pxw("stack", "tower.png", "tstack.png", "--angles", "24", "--count", n, "--squash", "0.7",
+        "--outline", "281c24", "--gif", "tower.gif", "--ms", "90")
+    gif(gifframes(WORK / "tower.gif"), "carve-stack.gif", k=6, ms=90, bg=(214, 208, 222, 255))
+
+    # 16 pixelize: flat hi-res art into pixel art
+    hires_art().save(WORK / "potion.png")
+    pxw("pixelize", "potion.png", "potion-px.png", "--height", "24", "--colours", "6")
+    hi = Image.open(WORK / "potion.png")
+    lo = Image.open(WORK / "potion-px.png")
+    k = max(1, 128 // lo.height)
+    lo_big = lo.resize((lo.width * k, lo.height * k), Image.NEAREST)
+    gif([hi] * 5 + [lo_big] * 5, "pixelize.gif", k=2, ms=250, pad=6)
+
+    # 17 ladder: one item at 32, drafted at 24 and 16
+    save(np.asarray(Image.fromarray(gem()).resize((32, 32), Image.NEAREST)), "gem32.png")
+    pxw("ladder", "gem32.png", "--draft", "24", "16", "--outdir", "lad")
+    drafts = sorted((WORK / "lad").glob("*.png"), key=lambda p: Image.open(p).width)
+    seq = drafts + [WORK / "gem32.png"]
+    gif(seq + seq[-2:0:-1], "size-ladder.gif", k=8, ms=500)
+
+    # 18 iso: a top-down tile becomes a 2:1 iso tile, then iso circles on each plane
+    t = np.zeros((16, 16, 4), np.uint8)
+    t[...] = [90, 150, 70, 255]
+    t[(np.add.outer(np.arange(16), np.arange(16)) % 5) == 0] = [120, 190, 90, 255]
+    t[[0, -1], :] = [50, 100, 50, 255]
+    t[:, [0, -1]] = [50, 100, 50, 255]
+    save(t, "tile.png")
+    pxw("iso", "tile.png", "isotile.png", "--scale", "2")
+    for pl in ("top", "left", "right"):
+        pxw("isocircle", "c-%s.png" % pl, "--w", "16", "--plane", pl, "--color", "281c24", "--fill", "e0b050")
+    seq = [WORK / "tile.png"] * 3 + [WORK / "isotile.png"] * 3 + [WORK / ("c-%s.png" % p) for p in
+                                                                    ("top", "top", "left", "left", "right", "right")]
+    gif(seq, "iso.gif", k=6, ms=300, bg=(214, 208, 222, 255))
+
+    # 19 tutorial card from a JSON spec (reuses section 1's flash frames)
+    hit = ["slime.png"] + [p.relative_to(WORK).as_posix() for p in sorted((WORK / "flash").rglob("*.png"))]
+    spec = {"title": "HIT FLASH", "subtitle": "swap, then *invert*", "size": [192, 128], "layout": "cols",
+            "ms": 120, "footer": "made with pxw.py tutorial",
+            "panels": [{"label": "IDLE", "art": "slime.png", "notes": ["Rest *pose*."]},
+                       {"label": "HIT", "art": hit, "hold": {"0": 3}, "notes": ["No new *colours*."], "tag": "do"}]}
+    (WORK / "card.json").write_text(json.dumps(spec))
+    pxw("tutorial", "card.json", "card", "--name", "card", "--scale", "2")
+    gif(gifframes(WORK / "card" / "card.gif"), "tutorial-card.gif", k=1, ms=120, pad=0)
+
+    # 20 strike: attack timing (frames drawn here, pxw reads the phases and flags)
+    sf = strike_frames()
+    save(np.concatenate(sf, 1), "strike.png")
+    print(pxw("strike", "strike.png", "--frame-width", "24", "--ms", "120,80,40,60,120,160"))
+    gif([Image.fromarray(f) for f in sf], "strike-timing.gif", k=8, ms=[240, 160, 80, 120, 240, 320],
+        bg=(214, 208, 222, 255))
+
+
 def main():
     for p in HERE.glob("*.gif"):
         p.unlink()
@@ -304,8 +501,10 @@ def main():
         combo.append(c)
     gif(combo, "model-gif-cleanup.gif", k=2, ms=90, pad=4)
 
+    main2()
     print("effects written to", HERE, "from", WORK)
-    shutil.rmtree(WORK, ignore_errors=True)
+    if "--keep" not in sys.argv:
+        shutil.rmtree(WORK, ignore_errors=True)
 
 
 if __name__ == "__main__":
