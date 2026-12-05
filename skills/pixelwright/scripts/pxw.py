@@ -7,6 +7,7 @@
 # harvestwright: saint11-loopplan https://saint11.art/blog/pixel-art-tutorials/#loop blog - 2026-12-05 (loopplan; written fresh)
 # harvestwright: saint11-fx-blank https://saint11.art/blog/pixel-art-tutorials/#Electric blog - 2026-12-05 (fxcheck --allow-blank, inner_blank; written fresh)
 # harvestwright: saint11-gait-quad https://saint11.art/blog/pixel-art-tutorials/#4LegsWalk blog - 2026-12-05 (gait --quad; written fresh)
+# harvestwright: saint11-ramp-material https://saint11.art/blog/pixel-art-tutorials/#Metal blog - 2026-12-05 (ramp --material; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
@@ -132,7 +133,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.11.0"
+VERSION = "1.12.0"
 
 try:
     import numpy as np
@@ -5241,10 +5242,16 @@ def cmd_ramp(a):
     need_deps()
     if bool(a.base) == bool(a.check):
         out(dict(ok=False, error="give exactly one of --base and --check"), 2)
+    if a.material and not a.check:
+        out(dict(ok=False, error="--material goes with --check"), 2)
     if a.check:
         pal = load_palette(a.check, ordered=True)
         r = ramp_report(pal, a.ratio)
         r.update(ramp_shape(pal))  # method: SLYNYRD Pixelblog (slynyrd.com), harvested 2026-12-05, written fresh
+        if a.material:
+            m = ramp_material(pal, a.material)
+            bad = bool(m["fails"]) or not r["lightness_monotonic"]  # the generic chroma flags are info here:
+            out(dict(ok=not bad, **r, material=m), 1 if bad else 0)  # metal lights are meant to be greyer
         bad = r["ramp_chalky"] or r["ramp_burn"] or not r["lightness_monotonic"]
         out(dict(ok=not bad, **r), 1 if bad else 0)
     ramp = hue_ramp(parse_rgb(a.base), a.steps, a.shift, hi=a.top)
@@ -5254,6 +5261,46 @@ def cmd_ramp(a):
         write_gpl(ramp, a.gpl, Path(a.gpl).stem)
     r = ramp_report(ramp, a.ratio)
     out(dict(ok=True, gpl=a.gpl, **r))
+
+
+def ramp_material(pal, material):
+    """Material rules for a dark-to-light ramp (saint11's Metal, Ice and Goo cards). Warmth is the OKLab hue's lean
+    toward orange (+1) or blue (-1). metal: at least 5 steps, the lightest third cooler and less chromatic than
+    the darkest third, a wide value range (strong backlight). ice: 6 steps, cool on average, the top step near
+    white (snow). slime: 4 tones (shadow, reflection, base, highlight) with a hard highlight well above the base."""
+    # harvestwright: saint11-ramp-material https://saint11.art/blog/pixel-art-tutorials/#Metal blog - 2026-12-05 (written fresh from notes)
+    lab = oklab(np.asarray(pal, np.float64))
+    L, A, B = lab[:, 0], lab[:, 1], lab[:, 2]
+    C = np.hypot(A, B)
+    warm = np.where(C > 1e-6, (A * math.cos(math.radians(60)) + B * math.sin(math.radians(60))) / np.maximum(C, 1e-6), 0)
+    n = len(pal)
+    k = max(1, n // 3)
+    m = dict(material=material, steps=n, L=[round(float(v), 3) for v in L], chroma=[round(float(v), 3) for v in C],
+             warmth=[round(float(v), 2) for v in warm])
+    fails = []
+    if material == "metal":
+        if n < 5:
+            fails.append("metal wants at least 5 steps (base light, shadow, backlight, specular)")
+        if warm[-k:].mean() >= warm[:k].mean():
+            fails.append("lights should be cooler than darks")
+        if C[-k:].mean() >= C[:k].mean():
+            fails.append("lights should be less chromatic than darks")
+        if L.max() - L.min() < 0.55:
+            fails.append("value range under 0.55: metal needs a strong backlight")
+    elif material == "ice":
+        if n != 6:
+            fails.append("ice wants 6 steps: snow light, snow shadow, glow, base, shadow, deep shadow")
+        if warm.mean() >= 0:
+            fails.append("ice should be cool on average")
+        if L[-1] < 0.9 or C[-1] > 0.06:
+            fails.append("the top step should be near white (snow)")
+    elif material == "slime":
+        if n != 4:
+            fails.append("slime wants 4 tones: shadow, reflection, base, highlight")
+        if n >= 2 and L[-1] - L[-2] < 0.12:
+            fails.append("the highlight should sit well above the next tone (a small hard specular)")
+    m["fails"] = fails
+    return m
 
 
 def _hex(c):
@@ -9135,6 +9182,9 @@ def main(argv=None):
     c = sub.add_parser("ramp", help="hue-shifted colour ramp from a base colour, or check a ramp for chalky lights")
     c.add_argument("--base", help="build: base colour hex or R,G,B")
     c.add_argument("--check", help="check: palette file, dark to light")
+    c.add_argument("--material", choices=["metal", "ice", "slime"],
+                   help="with --check: material rules instead of the chalky/burn flags (metal: cool grey lights, "
+                        "warm saturated darks; ice: 6 cool steps to snow white; slime: 4 tones, hard highlight)")
     c.add_argument("--steps", type=int, default=5)
     c.add_argument("--shift", type=float, default=25.0, help="max hue lean in degrees: lights to yellow, darks to blue-violet")
     c.add_argument("--ratio", type=float, default=0.8, help="ramp_chalky when the top step's chroma is under this share of the next")

@@ -1579,5 +1579,32 @@ class TestSlynyrdFixes(Base):
             self.assertEqual((code, res["segments"], res["fails"]), (0, 4, 0), (h, res))
 
 
+class TestRampMaterial(unittest.TestCase):
+    """ramp --check --material: a good metal, ice and slime ramp pass; a warm-light metal and short ice fail."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def check(self, cols, mat):
+        (self.dir / "r.hex").write_text(chr(10).join(cols))
+        r = subprocess.run([sys.executable, str(PXW), "ramp", "--check", "r.hex", "--material", mat],
+                           capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def test_materials(self):
+        metal = ["2a1408", "6b3a1c", "9a7a5c", "a8b0b8", "d8e4f0", "ffffff"]
+        self.assertEqual(self.check(metal, "metal")[0], 0)
+        code, res = self.check(["101830", "304060", "c08040", "ffc060", "fff0a0"], "metal")
+        self.assertEqual(code, 1)
+        self.assertIn("lights should be cooler than darks", res["material"]["fails"])
+        ice = ["101848", "203c80", "3c78c0", "7cc0f0", "c0e0f8", "f8fcff"]
+        self.assertEqual(self.check(ice, "ice")[0], 0)
+        self.assertEqual(self.check(ice[1:], "ice")[0], 1)
+        self.assertEqual(self.check(["104020", "208840", "50d060", "e8ffe0"], "slime")[0], 0)
+        self.assertEqual(self.check(["104020", "208840", "50d060", "60e070"], "slime")[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
