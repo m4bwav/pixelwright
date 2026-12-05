@@ -139,7 +139,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.14.0"
+VERSION = "1.14.1"
 
 try:
     import numpy as np
@@ -5271,8 +5271,8 @@ def cmd_ramp(a):
 
 def ramp_material(pal, material):
     """Material rules for a dark-to-light ramp (saint11's Metal, Ice and Goo cards). Warmth is the OKLab hue's lean
-    toward orange (+1) or blue (-1). metal: at least 5 steps, the lightest third cooler and less chromatic than
-    the darkest third, a wide value range (strong backlight). ice: 6 steps, cool on average, the top step near
+    toward orange (+1) or blue (-1). metal: at least 5 steps and a wide value range (strong backlight); lights
+    warmer or more chromatic than darks only warn (hued steps compared). ice: 6 steps, cool on average, the top step near
     white (snow). slime: 4 tones (shadow, reflection, base, highlight) with a hard highlight well above the base."""
     # harvestwright: saint11-ramp-material https://saint11.art/blog/pixel-art-tutorials/#Metal blog - 2026-12-05 (written fresh from notes)
     lab = oklab(np.asarray(pal, np.float64))
@@ -5287,10 +5287,15 @@ def ramp_material(pal, material):
     if material == "metal":
         if n < 5:
             fails.append("metal wants at least 5 steps (base light, shadow, backlight, specular)")
-        if warm[-k:].mean() >= warm[:k].mean():
-            fails.append("lights should be cooler than darks")
-        if C[-k:].mean() >= C[:k].mean():
-            fails.append("lights should be less chromatic than darks")
+        # 1.14.1: temperature and chroma are saint11's convention, not the only good metal (white-highlight steel,
+        # grey chrome, hue-shifted gold all read as metal), so they warn; near-grey steps carry no hue to compare
+        hued = C >= 0.02
+        lo, hi = hued[:k], hued[-k:]
+        warns = m.setdefault("warns", [])
+        if lo.any() and hi.any() and warm[-k:][hi].mean() >= warm[:k][lo].mean():
+            warns.append("lights are not cooler than darks (saint11's metal convention)")
+        if C[-k:].mean() > C[:k].mean():
+            warns.append("lights are more chromatic than darks")
         if L.max() - L.min() < 0.55:
             fails.append("value range under 0.55: metal needs a strong backlight")
     elif material == "ice":
@@ -8177,8 +8182,13 @@ def _rhythm(inner):
     curve (steps only shrink, only grow, or shrink to a corner then grow), else broken."""
     if len(inner) < 2 or len(set(inner)) == 1:
         return "regular"
+    # 1.14.1 (independent check): one odd step in an even line is a jag, not a pattern or a V-curve, and a
+    # pattern must show its period twice in full (a 5-run line fits almost any period-3 window)
+    common = max(set(inner), key=inner.count)
+    if sum(1 for v in inner if v != common) == 1:
+        return "broken"
     for per in (2, 3):
-        if len(inner) > per and all(inner[i] == inner[i + per] for i in range(len(inner) - per)):
+        if len(inner) >= 2 * per and all(inner[i] == inner[i + per] for i in range(len(inner) - per)):
             return "pattern"
     d = [b - a for a, b in zip(inner, inner[1:])]
     k = 0
@@ -8245,12 +8255,35 @@ def cmd_ysort(a):
     groups = []
     for x in cols:
         g = groups[-1] if groups else None
-        if g and x == g[-1] + 1 and abs(bottom[x] - bottom[g[-1]]) <= a.tol:
+        span = max(bottom[c] for c in g) - min(bottom[c] for c in g) if g else 0
+        if (g and x == g[-1] + 1 and abs(bottom[x] - bottom[g[-1]]) <= a.tol
+                and max(span, abs(bottom[x] - min(bottom[c] for c in g)), abs(bottom[x] - max(bottom[c] for c in g)))
+                <= a.span):  # 1.14.1: a slope drifting 1 row a column splits every --span rows
             g.append(x)
         else:
             groups.append([x])
     if not a.split:
         groups = [cols]
+    elif a.overhang and len(groups) > 1:
+        # 1.14.1: an arm, canopy or awning has no ground contact of its own: a piece whose contact sits more than
+        # --tol rows above a touching neighbour's joins the lowest touching neighbour
+        changed = True
+        while changed and len(groups) > 1:
+            changed = False
+            for i, g in enumerate(groups):
+                nb = []
+                if i > 0 and groups[i - 1][-1] == g[0] - 1:
+                    nb.append(i - 1)
+                if i + 1 < len(groups) and groups[i + 1][0] == g[-1] + 1:
+                    nb.append(i + 1)
+                if not nb:
+                    continue
+                low = max(nb, key=lambda j: max(bottom[c] for c in groups[j]))
+                if max(bottom[c] for c in g) < max(bottom[c] for c in groups[low]) - a.tol:
+                    groups[low] = sorted(groups[low] + g)
+                    del groups[i]
+                    changed = True
+                    break
     pieces = []
     for g in groups:
         x0, x1 = g[0], g[-1]
@@ -8266,7 +8299,7 @@ def cmd_ysort(a):
             save_u8(crop, o / f"{Path(a.input).stem}_piece{i}.png")
             pc["png"] = (o / f"{Path(a.input).stem}_piece{i}.png").as_posix()
     res = dict(file=a.input, size=[w, h], pieces=pieces, float=a.float,
-               note="draw order key = object y + sort_y (rows from the sprite top); offset is from the bottom row")
+               note="draw order key = object y + sort_y (rows from the sprite top); offset is from the bottom row, negative = above it")
     if a.json:
         Path(a.json).write_text(json.dumps(res, indent=1))
     res["ok"] = True
@@ -9290,8 +9323,8 @@ def main(argv=None):
     c.add_argument("--base", help="build: base colour hex or R,G,B")
     c.add_argument("--check", help="check: palette file, dark to light")
     c.add_argument("--material", choices=["metal", "ice", "slime"],
-                   help="with --check: material rules instead of the chalky/burn flags (metal: cool grey lights, "
-                        "warm saturated darks; ice: 6 cool steps to snow white; slime: 4 tones, hard highlight)")
+                   help="with --check: material rules instead of the chalky/burn flags (metal: 5+ steps, wide value "
+                        "range, warns on warm or chromatic lights; ice: 6 cool steps to snow white; slime: 4 tones, hard highlight)")
     c.add_argument("--steps", type=int, default=5)
     c.add_argument("--shift", type=float, default=25.0, help="max hue lean in degrees: lights to yellow, darks to blue-violet")
     c.add_argument("--ratio", type=float, default=0.8, help="ramp_chalky when the top step's chroma is under this share of the next")
@@ -9722,6 +9755,8 @@ def main(argv=None):
     c.add_argument("input")
     c.add_argument("--split", action="store_true", help="split where the ground contact row jumps by more than --tol")
     c.add_argument("--tol", type=int, default=2, help="rows of ground-contact change inside one piece (default 2)")
+    c.add_argument("--span", type=int, default=4, help="with --split: most rows a piece's ground contact may drift (a slope or diagonal wall splits; default 4)")
+    c.add_argument("--overhang", action="store_true", help="with --split: pieces hanging above a touching neighbour (arms, canopies) join it")
     c.add_argument("--float", type=int, default=0, help="a hovering object: rows from its lowest pixel down to the ground")
     c.add_argument("--slices", help="with --split: write each piece as a PNG in this folder")
     c.add_argument("--json", help="also write the result to this file")

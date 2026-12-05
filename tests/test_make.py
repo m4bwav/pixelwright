@@ -1597,8 +1597,13 @@ class TestRampMaterial(unittest.TestCase):
         metal = ["2a1408", "6b3a1c", "9a7a5c", "a8b0b8", "d8e4f0", "ffffff"]
         self.assertEqual(self.check(metal, "metal")[0], 0)
         code, res = self.check(["101830", "304060", "c08040", "ffc060", "fff0a0"], "metal")
-        self.assertEqual(code, 1)
-        self.assertIn("lights should be cooler than darks", res["material"]["fails"])
+        self.assertEqual(code, 0)
+        self.assertTrue(res["material"]["warns"])
+        for good in (["1e2232", "37405a", "5d6b85", "93a3b8", "d4dde6", "ffffff"],
+                     ["202020", "505050", "808080", "b0b0b0", "e0e0e0"]):
+            code, res = self.check(good, "metal")
+            self.assertEqual(code, 0, res["material"])
+        self.assertEqual(self.check(["404040", "505050", "606060", "707070", "808080"], "metal")[0], 1)
         ice = ["101848", "203c80", "3c78c0", "7cc0f0", "c0e0f8", "f8fcff"]
         self.assertEqual(self.check(ice, "ice")[0], 0)
         self.assertEqual(self.check(ice[1:], "ice")[0], 1)
@@ -1635,6 +1640,9 @@ class TestLines(unittest.TestCase):
         self.assertEqual(pxw._rhythm([2, 2, 3, 2, 2, 3]), "pattern")
         self.assertEqual(pxw._rhythm([5, 4, 2, 1]), "curve")
         self.assertEqual(pxw._rhythm([2, 4, 1, 3, 2]), "broken")
+        self.assertEqual(pxw._rhythm([2, 2, 5, 2, 2]), "broken")  # one bad step, not a period-3 pattern
+        self.assertEqual(pxw._rhythm([3, 3, 3, 1, 3, 3, 3]), "broken")  # one dip, not a V-curve
+        self.assertEqual(pxw._rhythm([4, 3, 2, 1, 1, 2, 3, 4]), "curve")
 
     def test_cli(self):
         code, res = self.cli("lines", self.line([3, 3, 3, 3, 3, 3], "r.png"), "--color", "000000")
@@ -1672,6 +1680,19 @@ class TestYSort(unittest.TestCase):
         self.assertTrue((self.dir / "s" / "l_piece1.png").exists())
         code, res = self.cli("ysort", "l.png", "--float", "3")
         self.assertEqual(res["pieces"][0]["sort_y"], 32)
+        s = np.zeros((16, 16, 4), np.uint8)
+        for x in range(10):
+            s[x, x] = (200, 200, 200, 255)  # a wall drifting one row a column
+        Image.fromarray(s).save(self.dir / "slope.png")
+        code, res = self.cli("ysort", "slope.png", "--split")
+        self.assertEqual([p["w"] for p in res["pieces"]], [5, 5])
+        t = np.zeros((8, 7, 4), np.uint8)
+        t[0, :] = (90, 60, 30, 255)  # signpost arms
+        t[:, 3] = (90, 60, 30, 255)  # post
+        Image.fromarray(t).save(self.dir / "t.png")
+        self.assertEqual(len(self.cli("ysort", "t.png", "--split")[1]["pieces"]), 3)
+        code, res = self.cli("ysort", "t.png", "--split", "--overhang")
+        self.assertEqual([(p["x"], p["w"], p["sort_y"]) for p in res["pieces"]], [(0, 7, 7)])
 
 
 if __name__ == "__main__":
