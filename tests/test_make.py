@@ -1648,5 +1648,31 @@ class TestLines(unittest.TestCase):
         self.assertTrue(res["thick_spots"])
 
 
+class TestYSort(unittest.TestCase):
+    """ysort: one offset at the base; an L-shaped prop splits into two pieces with their own ground rows."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(PXW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def test_ysort(self):
+        a = np.zeros((32, 32, 4), np.uint8)
+        a[2:30, 4:12] = (90, 90, 90, 255)  # tall part, meets the ground at row 29
+        a[14:20, 12:28] = (120, 80, 40, 255)  # arm, meets the ground at row 19
+        Image.fromarray(a).save(self.dir / "l.png")
+        code, res = self.cli("ysort", "l.png")
+        self.assertEqual((code, len(res["pieces"]), res["pieces"][0]["sort_y"]), (0, 1, 29))
+        code, res = self.cli("ysort", "l.png", "--split", "--slices", "s")
+        self.assertEqual([(p["x"], p["w"], p["sort_y"]) for p in res["pieces"]], [(4, 8, 29), (12, 16, 19)])
+        self.assertTrue((self.dir / "s" / "l_piece1.png").exists())
+        code, res = self.cli("ysort", "l.png", "--float", "3")
+        self.assertEqual(res["pieces"][0]["sort_y"], 32)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -55,6 +55,7 @@ behind them:
 animate's [effects.md](../pixelwright-animate/references/effects.md).
 Colour: `ramp --check pal --material metal|ice|slime` (material rules: metal lights cool and grey, darks warm; ice six cool steps to snow; slime four tones with a hard highlight).
 Lines: `lines` (step rhythm at any angle: regular, repeating pattern, curve or broken; `--color` flags 2x2 thick spots).
+Top-down: `ysort` (sort offset where a prop meets the ground; `--split` cuts tall or L-shaped props into pieces, `--float` for hovering ones).
 
 ## Tutorial cards
 

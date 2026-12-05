@@ -9,6 +9,7 @@
 # harvestwright: saint11-gait-quad https://saint11.art/blog/pixel-art-tutorials/#4LegsWalk blog - 2026-12-05 (gait --quad; written fresh)
 # harvestwright: saint11-ramp-material https://saint11.art/blog/pixel-art-tutorials/#Metal blog - 2026-12-05 (ramp --material; written fresh)
 # harvestwright: saint11-line-rhythm https://saint11.art/blog/pixel-art-tutorials/#Fundamentals2 blog - 2026-12-05 (lines; written fresh)
+# harvestwright: saint11-ysort https://saint11.art/blog/pixel-art-tutorials/#TopDownTricks blog - 2026-12-05 (ysort; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
@@ -94,6 +95,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              with the longest period, start offsets for copies
   lines   <sprite.png> [--color HEX] [--min-len 6]            line step rhythm at any angle (regular, repeating
                                                              pattern, curve or broken); 2x2 thick spots
+  ysort   <prop.png> [--split] [--tol 2] [--float H] [--slices dir]  y-sort offset at the ground contact;
+                                                             tall or L-shaped props split into pieces
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
                                                              first/last-frame stills on a floor strip for a
                                                              character action from an image-to-video model
@@ -136,7 +139,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.13.0"
+VERSION = "1.14.0"
 
 try:
     import numpy as np
@@ -8224,6 +8227,52 @@ def cmd_lines(a):
     out(res, 0 if ok else 1)
 
 
+def cmd_ysort(a):
+    """Y-sort offsets for a top-down prop (saint11's TopDownTricks card): draw order = y + offset, the offset at
+    the row where the object meets the ground. Each column's lowest opaque row is its ground contact; neighbouring
+    columns within --tol rows form one piece, so a tall or L-shaped prop splits into pieces with their own offsets
+    (--slices writes each piece as its own PNG). --float H puts the offset H rows below the lowest pixel, where a
+    hovering object would touch the ground."""
+    # harvestwright: saint11-ysort https://saint11.art/blog/pixel-art-tutorials/#TopDownTricks blog - 2026-12-05 (written fresh from notes)
+    need_deps()
+    img = load_u8(a.input)
+    op = img[..., 3] > 0
+    if not op.any():
+        fail("the sprite has no opaque pixels")
+    h, w = op.shape
+    cols = [x for x in range(w) if op[:, x].any()]
+    bottom = {x: int(np.flatnonzero(op[:, x]).max()) for x in cols}
+    groups = []
+    for x in cols:
+        g = groups[-1] if groups else None
+        if g and x == g[-1] + 1 and abs(bottom[x] - bottom[g[-1]]) <= a.tol:
+            g.append(x)
+        else:
+            groups.append([x])
+    if not a.split:
+        groups = [cols]
+    pieces = []
+    for g in groups:
+        x0, x1 = g[0], g[-1]
+        ys = np.flatnonzero(op[:, x0:x1 + 1].any(1))
+        base = max(bottom[x] for x in g) + a.float
+        pieces.append(dict(x=x0, w=x1 - x0 + 1, top=int(ys.min()), sort_y=base, offset=base - (h - 1)))
+    if a.slices:
+        o = Path(a.slices)
+        o.mkdir(parents=True, exist_ok=True)
+        for i, pc in enumerate(pieces):
+            crop = np.zeros_like(img)
+            crop[:, pc["x"]:pc["x"] + pc["w"]] = img[:, pc["x"]:pc["x"] + pc["w"]]
+            save_u8(crop, o / f"{Path(a.input).stem}_piece{i}.png")
+            pc["png"] = (o / f"{Path(a.input).stem}_piece{i}.png").as_posix()
+    res = dict(file=a.input, size=[w, h], pieces=pieces, float=a.float,
+               note="draw order key = object y + sort_y (rows from the sprite top); offset is from the bottom row")
+    if a.json:
+        Path(a.json).write_text(json.dumps(res, indent=1))
+    res["ok"] = True
+    out(res)
+
+
 def cmd_isolines(a):
     """Diagonal edges keep a whole step rhythm (2:1 iso lines: every inner run exactly --ratio px); --tile checks
     a 2:1 diamond tile against the lattice and its own mirror images."""
@@ -9669,6 +9718,14 @@ def main(argv=None):
     c.add_argument("--color", help="check only lines of this colour (hex or R,G,B); also flags 2x2 thick spots")
     c.add_argument("--min-len", type=int, default=6, help="shortest segment checked, in px (default 6)")
     c.set_defaults(fn=cmd_lines)
+    c = sub.add_parser("ysort", help="y-sort offset where a prop meets the ground; tall or L-shaped props split into pieces")
+    c.add_argument("input")
+    c.add_argument("--split", action="store_true", help="split where the ground contact row jumps by more than --tol")
+    c.add_argument("--tol", type=int, default=2, help="rows of ground-contact change inside one piece (default 2)")
+    c.add_argument("--float", type=int, default=0, help="a hovering object: rows from its lowest pixel down to the ground")
+    c.add_argument("--slices", help="with --split: write each piece as a PNG in this folder")
+    c.add_argument("--json", help="also write the result to this file")
+    c.set_defaults(fn=cmd_ysort)
     c = sub.add_parser("nineslice", help="9-slice gate: margins whose middle strips repeat exactly, stretched preview")
     c.add_argument("input", help="the panel, button or frame PNG")
     c.add_argument("--margins", help="L,T,R,B to check (default: the smallest margins that repeat exactly)")
