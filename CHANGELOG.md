@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-13 · 2026-12-05 · 1.14.0: `ysort` offsets (saint11 harvest)
+- because: saint11 TopDownTricks card: draw order is y plus an offset at the ground contact, floating objects use where they would touch the ground, tall or L-shaped objects split into pieces with their own offsets; shadow wrote only a feet anchor.
+- what: `pxw.py ysort prop.png [--split] [--tol 2] [--float H] [--slices dir] [--json f]` reports each piece's columns and sort row (ground contact) and can write each piece as a PNG.
+- files: pxw.py (cmd_ysort, parser, header, VERSION), tests/test_make.py (TestYSort), SKILL.md, plugin.json
+
 ### C-20261205-12 · 2026-12-05 · 1.13.0: `lines` step rhythm (saint11 harvest)
 - because: saint11 Fundamentals2 card: regular lines keep one step length, irregular ones repeat a pattern (2,2,3), curves shorten to the corner then lengthen, L-corners make thick spots; only iso diagonals were checked (isolines).
 - what: `pxw.py lines sprite.png [--color HEX] [--min-len 6]` cuts edges (or one line colour) into step segments and labels each regular, pattern, curve or broken; broken segments and, with --color, 2x2 thick spots fail.
