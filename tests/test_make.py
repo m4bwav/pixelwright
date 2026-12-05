@@ -1,6 +1,9 @@
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
 # harvestwright: sg-chroma-alpha https://github.com/aldegad/sprite-gen/blob/main/docs/chroma-alpha.md tier - 2026-12-03 (TestMeasuredKey)
 # harvestwright: sg-pixel-unfake https://github.com/aldegad/sprite-gen/blob/main/docs/pixel-unfake.md tier - 2026-12-03 (TestRunLength)
+# harvestwright: grimoire-antialias https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-4-ff4bfcd2d085 blog - 2026-12-05 (TestGrimoire)
+# harvestwright: grimoire-color https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-6-a74f562a4056 blog - 2026-12-05 (TestGrimoire)
+# harvestwright: grimoire-lines https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-7-e504bfa4ddf2 blog - 2026-12-05 (TestGrimoire)
 """Offline tests for pxw.py's make commands (snap, bg, palette, clean, crop, tile, make). Fixtures are drawn in code;
 nothing is downloaded and no image is committed.
 
