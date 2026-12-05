@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
+# harvestwright: saint11-squash https://saint11.art/blog/pixel-art-tutorials/#Squash blog - 2026-12-05 (squash; written fresh)
+# harvestwright: saint11-shine https://saint11.art/blog/pixel-art-tutorials/#Shine blog - 2026-12-05 (shine, _save_strip; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
@@ -75,6 +77,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              empty/duplicate frames, loop seam
   squash  <sheet.json> [--rest 0] [--tol 0.15]                squash/stretch keeps the mass: opaque area per frame
                                                              vs the rest frame; one-axis squash flagged
+  shine   <sprite.png> <outdir> [--frames 4] [--width 2] [--slant 1] [--flash]  slanted white band sweep over
+                                                             the opaque pixels; palette plus one colour, loops
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
                                                              first/last-frame stills on a floor strip for a
                                                              character action from an image-to-video model
@@ -117,7 +121,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 
 try:
     import numpy as np
@@ -8201,6 +8205,58 @@ def cmd_flash(a):
              target_colours=m, sprite_colours=n, used_colours=len(used), new_colours=new), 0 if not new else 1)
 
 
+def _save_strip(frames, outdir, name, ms=None):
+    """Frames left to right as <name>.png plus a pxw sheet JSON (<name>.json) that fxcheck, squash and loopcheck read."""
+    o = Path(outdir)
+    o.mkdir(parents=True, exist_ok=True)
+    h, w = frames[0].shape[:2]
+    save_u8(np.concatenate(frames, axis=1), o / f"{name}.png")
+    d = {"image": f"{name}.png", "frames": [dict(x=w * i, y=0, w=w, h=h) for i in range(len(frames))]}
+    if ms:
+        d["duration_ms"] = ms
+    (o / f"{name}.json").write_text(json.dumps(d, indent=1))
+    return o / f"{name}.json"
+
+
+def cmd_shine(a):
+    """A shine that sweeps a slanted band across the sprite's opaque pixels: the band is the one new colour (white by
+    default), nothing outside the sprite changes, the first and last frames equal the still so it loops on an idle.
+    --flash puts a whole-silhouette white frame first (saint11's 'extra shine')."""
+    # harvestwright: saint11-shine https://saint11.art/blog/pixel-art-tutorials/#Shine blog - 2026-12-05 (written fresh from notes)
+    need_deps()
+    img = load_u8(a.input)
+    if a.frames < 2 or a.width < 1:
+        out(dict(ok=False, error="--frames must be at least 2 and --width at least 1"), 2)
+    op = img[..., 3] > 0
+    if not op.any():
+        fail("the sprite has no opaque pixels")
+    col = np.array(parse_rgb(a.color), np.uint8)
+    h, w = op.shape
+    yy, xx = np.mgrid[:h, :w]
+    u = xx + a.slant * (h - 1 - yy)  # band coordinate: constant along the slanted edge
+    lo, hi = int(u[op].min()) - a.width, int(u[op].max()) + 1
+    frames = [img.copy()]
+    if a.flash:
+        f = img.copy()
+        f[op, :3] = col
+        frames.append(f)
+    for i in range(a.frames):
+        pos = lo + round((hi - lo) * (i + 1) / (a.frames + 1))
+        band = op & (u >= pos) & (u < pos + a.width)
+        f = img.copy()
+        f[band, :3] = col
+        frames.append(f)
+    frames.append(img.copy())
+    allowed = {_hex(c) for c in opaque_colours(img)} | {_hex(col)}
+    new = sorted({_hex(c) for f in frames for c in opaque_colours(f)} - allowed)
+    outside = sum(int((f[~op] != img[~op]).any(-1).sum()) for f in frames)
+    lit = [int(((f != img).any(-1)).sum()) for f in frames]
+    j = _save_strip(frames, a.outdir, a.name, a.ms)
+    ok = not new and outside == 0 and max(lit) > 0
+    out(dict(ok=ok, sheet=j.as_posix(), frames=len(frames), lit_px=lit, new_colours=new, changed_outside=outside,
+             loops=bool(np.array_equal(frames[0], frames[-1]))), 0 if ok else 1)
+
+
 def _divisors(n):
     return [d for d in range(1, n + 1) if n % d == 0]
 
@@ -9220,6 +9276,17 @@ def main(argv=None):
     c.add_argument("--rest", type=int, default=0, help="index of the rest (undeformed) frame (default 0)")
     c.add_argument("--tol", type=float, default=0.15, help="largest allowed area drift and one-axis change (default 0.15)")
     c.set_defaults(fn=cmd_squash)
+    c = sub.add_parser("shine", help="slanted white band sweeping across a sprite's opaque pixels; palette plus one colour")
+    c.add_argument("input")
+    c.add_argument("outdir")
+    c.add_argument("--frames", type=int, default=4, help="band positions between the rest frames (default 4)")
+    c.add_argument("--width", type=int, default=2, help="band width in px across the slant (default 2)")
+    c.add_argument("--slant", type=int, default=1, help="x shift per row; 0 = vertical band (default 1)")
+    c.add_argument("--color", default="FFFFFF", help="band colour (default FFFFFF)")
+    c.add_argument("--flash", action="store_true", help="a whole-silhouette flash frame before the sweep")
+    c.add_argument("--name", default="shine")
+    c.add_argument("--ms", type=int, default=80, help="frame duration written to the sheet JSON (default 80)")
+    c.set_defaults(fn=cmd_shine)
     c = sub.add_parser("nineslice", help="9-slice gate: margins whose middle strips repeat exactly, stretched preview")
     c.add_argument("input", help="the panel, button or frame PNG")
     c.add_argument("--margins", help="L,T,R,B to check (default: the smallest margins that repeat exactly)")

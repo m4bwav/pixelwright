@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-5 · 2026-12-05 · 1.6.0: `shine` band sweep (saint11 harvest)
+- because: saint11 Shine card: a white slanted band sweeps across the sprite; pixelwright mentioned shine but had no generator.
+- what: `pxw.py shine sprite.png out [--frames 4] [--width 2] [--slant 1] [--flash]` writes a looping strip and sheet JSON; gates: only the band colour is new, nothing outside the opaque pixels changes. New `_save_strip` helper. Provenance headers for saint11-squash and saint11-shine.
+- files: pxw.py (cmd_shine, _save_strip, header, VERSION), tests/test_pxw.py (TestShine), SKILL.md, plugin.json
+
 ### C-20261205-4 · 2026-12-05 · 1.5.0: `squash` mass gate (saint11 harvest)
 - because: saint11 Squash card (https://saint11.art/blog/pixel-art-tutorials/): when width changes, height changes too; effects.md stated the 15 % rule with no check.
 - what: `pxw.py squash sheet.json [--rest 0] [--tol 0.15]` reports each frame's opaque area, box and ratios against the rest frame and fails a frame whose area drifts past --tol or that changes one axis past --tol while the other stays within 2 %.
