@@ -13,6 +13,7 @@
 # harvestwright: sg-breathe-recolor https://github.com/aldegad/sprite-gen/blob/main/docs/breathing.md tier - 2026-12-03 (IdleBreatheTest; Apache-2.0)
 # harvestwright: pxo-flat-to-iso https://github.com/Orama-Interactive/Pixelorama/blob/master/src/Shaders/Effects/FlatToIsometric.gdshaderinc tier - 2026-12-02 (iso; MIT)
 # harvestwright: gh-pixelbolt https://github.com/skulitom/Pixelbolt tier - 2026-12-03 (nineslice tests)
+# harvestwright: grimoire-clusters https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-2-bcd705cb04d7 blog - 2026-12-05 (ClustersTest; all rights reserved, written fresh from notes)
 downloaded and no image is committed.
 
 Run from the repository root: python tests/test_pxw.py

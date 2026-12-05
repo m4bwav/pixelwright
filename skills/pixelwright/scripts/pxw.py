@@ -33,6 +33,7 @@
 # harvestwright: grimoire-antialias https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-4-ff4bfcd2d085 blog - 2026-12-05 (aa; all rights reserved, written fresh from notes)
 # harvestwright: grimoire-color https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-6-a74f562a4056 blog - 2026-12-05 (tells --colour; written fresh from notes)
 # harvestwright: grimoire-lines https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-7-e504bfa4ddf2 blog - 2026-12-05 (clean --square-lines; all rights reserved, written fresh from notes)
+# harvestwright: grimoire-clusters https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-2-bcd705cb04d7 blog - 2026-12-05 (clusters; all rights reserved, written fresh from notes)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
