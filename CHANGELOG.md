@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-10 · 2026-12-05 · 1.11.0: `gait --quad` footfall order (saint11 harvest)
+- because: saint11 4LegsWalk card: a quadruped walks as two offset bipeds, legs landing in a fixed order; independent check of loopplan asked for its single-length and shuffled-offset behaviour to be stated; effects.md still told readers to ignore fxcheck blanks by hand.
+- what: `pxw.py gait --quad LH.png LF.png RH.png RF.png` reads four leg-layer strips, finds each leg's landing frame at the ground row and passes when they land left hind, left fore, right hind, right fore (any start, cyclic); it reports gaps and flags paired landings (trot). loopplan help states both behaviours; effects.md points at fxcheck --allow-blank.
+- files: pxw.py (cmd_gait, _gait_quad, loopplan help, header, VERSION), tests/test_pxw.py (TestGaitQuad), effects.md, SKILL.md, plugin.json
+
 ### C-20261205-9 · 2026-12-05 · 1.10.0: fxcheck `--allow-blank` (saint11 harvest)
 - because: saint11 Electric and Explosion cards: electricity puts blank frames between bolts on purpose; effects.md told the reader to ignore fxcheck's empty-frame count by hand.
 - what: fxcheck reports `inner_blank` (blank frames between drawn ones) and warns on them; `--allow-blank` marks them intended and fails only two blanks in a row (they read as the effect ending). Gate results of existing calls are unchanged; the JSON gains inner_blank and, when blanks are found, a warn line.
