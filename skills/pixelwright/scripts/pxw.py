@@ -5240,6 +5240,7 @@ def aa_metrics(img, min_step=2, keep=10):
     key = np.where(op, key, -1)
     cols = {int(k): img[..., :3][key == k][0] for k in np.unique(key[op])} if op.any() else {}
     L = {k: float(oklab(np.array(c, np.float64))[0]) * 100 for k, c in cols.items()}
+    count = {k: int((key == k).sum()) for k in cols}
     N4 = ((-1, 0), (1, 0), (0, -1), (0, 1))
     seen = np.zeros((h, w), bool)
     halftones, wrong, diag = 0, [], []
@@ -5268,6 +5269,12 @@ def aa_metrics(img, min_step=2, keep=10):
             if len(nb) != 2:
                 continue
             (ka, pa), (kb, pb) = nb.items()
+            # a strip of the line or fill colour itself is not a halftone: a halftone is rarer than both colours it
+            # joins, or lies strictly between them in value and is rarer than the commoner one
+            lo, hi = sorted((L[ka], L[kb]))
+            rare = count[int(k)] < min(count[ka], count[kb])
+            if not (rare or (lo < L[int(k)] < hi and count[int(k)] < max(count[ka], count[kb]))):
+                continue
             # a step corner: each neighbour colour touches the strip from a horizontal and a vertical side
             if not all({d[2] != 0 for d in p} == {True, False} for p in (pa, pb)):
                 continue

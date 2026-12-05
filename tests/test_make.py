@@ -1767,6 +1767,20 @@ class TestGrimoire(unittest.TestCase):
         self.assertEqual((code, res["wrong_value"]), (1, 6))
         self.assertIn("wrong_value", res["flags"])
 
+    def test_aa_thin_line_is_not_a_halftone(self):
+        def thin(ht):  # 2:1 one-pixel dark line on a light ground, a halftone continuing each step
+            a = np.full((14, 30, 4), (240, 220, 180, 255), np.uint8)
+            for i in range(10):
+                a[12 - i, 2 + 2 * i:4 + 2 * i] = (60, 30, 10, 255)
+                if i < 8:
+                    a[12 - i, 4 + 2 * i] = (*ht, 255)
+            return a
+        code, res = self.cli("aa", self.put(thin((150, 125, 95)), "tg.png"))
+        self.assertEqual((code, res["halftones"], res["wrong_value"]), (0, 8, 0))
+        code, res = self.cli("aa", self.put(thin((20, 10, 5)), "tb.png"))
+        self.assertEqual((code, res["wrong_value"]), (1, 8))
+        self.assertTrue(all(x == 4 + 2 * (12 - y) for x, y in res["first"]["wrong_value"]))  # the halftones, not the line
+
     def test_aa_on_one_to_one_diagonal(self):
         a = np.full((16, 16, 4), (200, 200, 200, 255), np.uint8)
         for i in range(16):
