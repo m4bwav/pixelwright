@@ -30,6 +30,9 @@
 # harvestwright: sg-pixel-unfake https://github.com/aldegad/sprite-gen/blob/main/docs/pixel-unfake.md tier - 2026-12-03 (snap --pitch-fallback runlen; Apache-2.0, clean room)
 # harvestwright: sg-loop-repair https://github.com/aldegad/sprite-gen/blob/main/docs/loop-repair.md tier - 2026-12-03 (loopcheck, fxcheck --loop, find-loop velocity; Apache-2.0, clean room)
 # harvestwright: sg-breathe-recolor https://github.com/aldegad/sprite-gen/blob/main/docs/breathing.md tier - 2026-12-03 (idle-breathe; Apache-2.0, clean room)
+# harvestwright: grimoire-antialias https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (aa; all rights reserved, written fresh from notes)
+# harvestwright: grimoire-color https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (tells --colour; written fresh from notes)
+# harvestwright: grimoire-lines https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (clean --square-lines; all rights reserved, written fresh from notes)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -47,7 +50,7 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              binary unless --ramp, spill clamped on kept pixels
   palette <in.png> <out.png> (--palette P | --colours N) [--dither bayer4] [--dither-space linear] [--max-step L]
           [--gpl OUT]                                        lock or extract colours
-  clean   <in.png> <out.png> [--alpha 128] [--orphans] [--thin] [--corners] [--outline auto|selective|R,G,B]
+  clean   <in.png> <out.png> [--alpha 128] [--orphans] [--thin] [--corners|--square-lines] [--outline auto|selective|R,G,B]
   swap    <in> <out> (--map map.json | --from a.gpl --to b.gpl)  recolour variants; every colour must be mapped
   crop    <in.png> <out.png> [--pad 0] [--size pow2|WxH] [--anchor bottom|centre]
   tile    <in.png> <out.png> [--band N]                     make a tile wrap, with no new colours
@@ -93,6 +96,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              mirrored, masked asymmetric parts kept unmirrored
   loopplan <n> <n>... [--spread 2] [--instances K] [--ms 100]  combined period of part loops, nearby lengths
                                                              with the longest period, start offsets for copies
+  aa      <sprite.png> [--min-step 2]                         halftone value between its colours, no AA on 1:1
+                                                             steps, concentric bands (exit 1 on a flag)
   lines   <sprite.png> [--color HEX] [--min-len 6]            line step rhythm at any angle (regular, repeating
                                                              pattern, curve or broken); 2x2 thick spots
   ysort   <prop.png> [--split] [--tol 2] [--float H] [--slices dir]  y-sort offset at the ground contact;
@@ -139,7 +144,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.14.1"
+VERSION = "1.15.0"
 
 try:
     import numpy as np
@@ -5137,10 +5142,200 @@ def tells_metrics(img, tile=8, keep=10):
                 thresholds=dict(speckle_share=TELLS_SPECKLE, detail_cv=TELLS_DETAIL_CV, mirror_lr=TELLS_MIRROR))
 
 
+# harvestwright: grimoire-color https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (tells --colour; written fresh from notes)
+COLOUR_SAT, COLOUR_VAL = 0.15, 0.15   # a pixel counts toward a hue family at or above both (HSV)
+LOUD_SAT, LOUD_VAL = 0.6, 0.5         # a loud pixel: saturated and bright
+
+
+def colour_metrics(img, loud=0.25, max_hues=3, min_share=0.01):
+    """Hue families (contiguous 10-degree hue bins holding at least min_share of opaque pixels, split every 60
+    degrees), loud share, and a scheme word (complementary: two families 100+ degrees apart): grey, mono, analogous, complementary or busy. Warnings only."""
+    op = img[..., 3] > 0
+    nop = int(op.sum())
+    rgb = img[..., :3][op].astype(np.float64) / 255.0
+    h, s, v = hsv(rgb) if nop else (np.zeros(0),) * 3
+    chrom = (s >= COLOUR_SAT) & (v >= COLOUR_VAL)
+    loudShare = round(float(((s >= LOUD_SAT) & (v >= LOUD_VAL)).sum()) / nop, 4) if nop else 0.0
+    bins = np.bincount((h[chrom] * 36).astype(int) % 36, minlength=36) if nop else np.zeros(36, int)
+    live = bins >= max(1, min_share * nop)
+    fams = []
+    if live.any() and not live.all():
+        start = int(np.argmin(live))  # begin the circular walk on an empty bin so no family wraps
+        run = []
+        for k in range(1, 37):
+            i = (start + k) % 36
+            if live[i] and len(run) < 6:
+                run.append(i)
+                continue
+            if run:
+                fams.append(run)
+            run = [i] if live[i] else []
+    elif live.all():
+        fams = [list(range(j, j + 6)) for j in range(0, 36, 6)]
+    families = []
+    for run in fams:
+        w = bins[run].astype(float)
+        ang = (np.array(run) + 0.5) * 10 * math.pi / 180
+        c = math.degrees(math.atan2((w * np.sin(ang)).sum(), (w * np.cos(ang)).sum())) % 360
+        families.append(dict(hue=round(c), share=round(float(w.sum()) / nop, 4)))
+    families.sort(key=lambda f: -f["share"])
+    n = len(families)
+    gap = lambda p, q: min(abs(p - q), 360 - abs(p - q))
+    if n == 0:
+        scheme = "grey"
+    elif n == 1:
+        scheme = "mono"
+    elif n > max_hues:
+        scheme = "busy"
+    elif any(gap(p["hue"], q["hue"]) >= 100 for p in families for q in families):
+        scheme = "complementary"
+    else:
+        scheme = "analogous"
+    warn = (["loud_area"] if loudShare > loud else []) + (["busy_hues"] if n > max_hues else [])
+    return dict(hue_families=families, loud_share=loudShare, scheme=scheme, colour_warn=warn,
+                colour_thresholds=dict(loud=loud, max_hues=max_hues, sat=COLOUR_SAT, loud_sat=LOUD_SAT, loud_val=LOUD_VAL))
+
+
 def cmd_tells(a):
     need_deps()
     img = load_u8(a.inp)
-    out(dict(ok=True, file=a.inp, tile=a.tile, **tells_metrics(img, a.tile)))
+    res = tells_metrics(img, a.tile)
+    if a.colour:
+        res.update(colour_metrics(img, a.loud, a.max_hues))
+    out(dict(ok=True, file=a.inp, tile=a.tile, **res))
+
+
+# harvestwright: grimoire-antialias https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (aa; written fresh from notes)
+AA_VALUE_TOL = 3.0   # L* units (OKLab L x 100) a halftone may sit outside its two neighbours
+AA_BAND_SHARE = 0.5  # bands flag above this share of colour-boundary pixels
+AA_BAND_RUN = 4      # parallel run, px
+
+
+def _edge_run(on, y, x, horizontal):
+    """Length of the edge run through (y, x) of mask `on`: same-row (or same-column) pixels of the mask that, like
+    (y, x), have a non-mask pixel on one side (above/below, or left/right)."""
+    h, w = on.shape
+    def edge(yy, xx):
+        if not on[yy, xx]:
+            return False
+        if horizontal:
+            return (yy == 0 or not on[yy - 1, xx]) or (yy == h - 1 or not on[yy + 1, xx])
+        return (xx == 0 or not on[yy, xx - 1]) or (xx == w - 1 or not on[yy, xx + 1])
+    if not edge(y, x):
+        return 0
+    n, (dy, dx) = 1, ((0, 1) if horizontal else (1, 0))
+    for sgn in (-1, 1):
+        yy, xx = y + sgn * dy, x + sgn * dx
+        while 0 <= yy < h and 0 <= xx < w and edge(yy, xx):
+            n += 1
+            yy, xx = yy + sgn * dy, xx + sgn * dx
+    return n
+
+
+def aa_metrics(img, min_step=2, keep=10):
+    """Halftone (anti-alias) strips and banding of a native-scale RGBA sprite (uint8 HxWx4)."""
+    h, w = img.shape[:2]
+    op = img[..., 3] > 0
+    key = (img[..., 0].astype(np.int64) << 16) | (img[..., 1].astype(np.int64) << 8) | img[..., 2]
+    key = np.where(op, key, -1)
+    cols = {int(k): img[..., :3][key == k][0] for k in np.unique(key[op])} if op.any() else {}
+    L = {k: float(oklab(np.array(c, np.float64))[0]) * 100 for k, c in cols.items()}
+    count = {k: int((key == k).sum()) for k in cols}
+    N4 = ((-1, 0), (1, 0), (0, -1), (0, 1))
+    seen = np.zeros((h, w), bool)
+    halftones, wrong, diag = 0, [], []
+    for y0 in range(h):
+        for x0 in range(w):
+            if not op[y0, x0] or seen[y0, x0]:
+                continue
+            k, comp, stack = key[y0, x0], [], [(y0, x0)]
+            seen[y0, x0] = True
+            while stack:
+                y, x = stack.pop()
+                comp.append((y, x))
+                for dy, dx in N4:
+                    yy, xx = y + dy, x + dx
+                    if 0 <= yy < h and 0 <= xx < w and not seen[yy, xx] and key[yy, xx] == k:
+                        seen[yy, xx] = True
+                        stack.append((yy, xx))
+            if len(comp) > 2 * max(min_step, 2):
+                continue  # a strip, not a region
+            nb = {}
+            for y, x in comp:
+                for dy, dx in N4:
+                    yy, xx = y + dy, x + dx
+                    if 0 <= yy < h and 0 <= xx < w and op[yy, xx] and key[yy, xx] != k:
+                        nb.setdefault(int(key[yy, xx]), []).append((yy, xx, dy, dx))
+            if len(nb) != 2:
+                continue
+            (ka, pa), (kb, pb) = nb.items()
+            # a strip of the line or fill colour itself is not a halftone: a halftone is rarer than both colours it
+            # joins, or lies strictly between them in value and is rarer than the commoner one
+            lo, hi = sorted((L[ka], L[kb]))
+            rare = count[int(k)] < min(count[ka], count[kb])
+            if not (rare or (lo < L[int(k)] < hi and count[int(k)] < max(count[ka], count[kb]))):
+                continue
+            # a step corner: each neighbour colour touches the strip from a horizontal and a vertical side
+            if not all({d[2] != 0 for d in p} == {True, False} for p in (pa, pb)):
+                continue
+            halftones += len(comp)
+            lo, hi = sorted((L[ka], L[kb]))
+            if not (lo - AA_VALUE_TOL <= L[int(k)] <= hi + AA_VALUE_TOL):
+                wrong += [[x, y] for y, x in comp]
+            # the step it softens: the longest edge run of either neighbour colour next to the strip
+            step = 0
+            for kk, p in ((ka, pa), (kb, pb)):
+                on = key == kk
+                for yy, xx, dy, dx in p:
+                    step = max(step, _edge_run(on, yy, xx, horizontal=dy != 0))
+            if step < min_step:
+                diag += [[x, y] for y, x in comp]
+    # bands: band width across each boundary pixel's own colour stays within 1 px along the boundary for 4+ px
+    width = {}
+    for y in range(h):
+        for x in range(w):
+            if not op[y, x]:
+                continue
+            k = key[y, x]
+            for dy, dx in N4:
+                yy, xx = y + dy, x + dx
+                if not (0 <= yy < h and 0 <= xx < w and op[yy, xx] and key[yy, xx] != k):
+                    continue
+                n, ty, tx = 0, y, x
+                while 0 <= ty < h and 0 <= tx < w and key[ty, tx] == k:
+                    n, ty, tx = n + 1, ty - dy, tx - dx
+                if 0 <= ty < h and 0 <= tx < w and op[ty, tx]:
+                    width[(y, x, dy, dx)] = n
+                else:
+                    width[(y, x, dy, dx)] = None
+    boundary = {(y, x) for (y, x, _, _) in width}
+    parallel = set()
+    for (y, x, dy, dx), wv in width.items():
+        if wv is None or (y, x) in parallel:
+            continue
+        run = 1
+        for sgn in (-1, 1):
+            t = 1
+            while True:
+                q = (y + sgn * t * dx, x + sgn * t * dy, dy, dx)  # step along the boundary
+                wq = width.get(q)
+                if wq is None or abs(wq - wv) > 1:
+                    break
+                run, t = run + 1, t + 1
+        if run >= AA_BAND_RUN:
+            parallel.add((y, x))
+    bands = round(len(parallel) / len(boundary), 4) if boundary else 0.0
+    flags = (["wrong_value"] if wrong else []) + (["aa_on_diagonal"] if diag else []) + \
+        (["bands"] if bands > AA_BAND_SHARE else [])
+    return dict(size=[w, h], halftones=halftones, wrong_value=len(wrong), aa_on_diagonal=len(diag),
+                bands=bands, flags=flags, first=dict(wrong_value=wrong[:keep], aa_on_diagonal=diag[:keep]),
+                thresholds=dict(value_tol=AA_VALUE_TOL, min_step=min_step, band_share=AA_BAND_SHARE, band_run=AA_BAND_RUN))
+
+
+def cmd_aa(a):
+    need_deps()
+    res = aa_metrics(load_u8(a.input), a.min_step)
+    out(dict(ok=not res["flags"], file=a.input, **res), 0 if not res["flags"] else 1)
 
 
 def cmd_doctor(a):
@@ -6013,6 +6208,43 @@ def fix_corners(a, colour=None):
     return b, n
 
 
+# harvestwright: grimoire-lines https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (clean --square-lines; written fresh from notes)
+def square_lines(a, colour=None):
+    """The mirror of fix_corners: every diagonal-only join in the line colour (two line pixels touching only at a
+    corner) gets one orthogonal cell filled, so the line is 4-connected. The cell taken is the transparent one, then
+    the one outside the silhouette (fewer opaque neighbours), then the lower one. colour None: the darkest colour."""
+    if colour is None:
+        cols = opaque_colours(a)
+        if not len(cols):
+            return a.copy(), 0
+        colour = list(cols[int(np.argmin(oklab(cols)[:, 0]))]) + [255]
+    b = a.copy()
+    h, w = a.shape[:2]
+    rgb = np.asarray(colour[:3], np.uint8)
+    on = (b[..., 3] > 0) & (b[..., :3] == rgb).all(-1)
+    inside = lambda y, x: 0 <= y < h and 0 <= x < w
+    def score(y, x):  # lower is better
+        opq = sum(1 for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)) if inside(y + dy, x + dx) and b[y + dy, x + dx, 3] > 0)
+        return (b[y, x, 3] > 0, opq, -y)
+    n = 0
+    for y in range(h):
+        for x in range(w):
+            if not on[y, x]:
+                continue
+            for dy, dx in ((1, -1), (1, 1)):  # pairs below; pairs above were met from their upper pixel
+                yy, xx = y + dy, x + dx
+                if not inside(yy, xx) or not on[yy, xx]:
+                    continue
+                c1, c2 = (y, xx), (yy, x)
+                if (inside(*c1) and on[c1]) or (inside(*c2) and on[c2]):
+                    continue
+                cy, cx = min((c for c in (c1, c2) if inside(*c)), key=lambda c: score(*c))
+                b[cy, cx, :3], b[cy, cx, 3] = rgb, 255
+                on[cy, cx] = True
+                n += 1
+    return b, n
+
+
 def _kernel(r, shape):
     """Offsets within radius r: diamond (4-neighbour steps), square (8-neighbour) or circle (Euclidean)."""
     rng = range(-r, r + 1)
@@ -6196,6 +6428,11 @@ def run_make(rec, root, outdir, use_aw=True):
         if cl.get("outline"):
             a, st["outlined"] = outline(a, cl["outline"], pal if pal is not None else opaque_colours(a),
                                         cl.get("light", "top-left"))
+        if cl.get("corners") and cl.get("square_lines"):
+            fail("recipe clean: corners and square_lines undo each other; give one")
+        if cl.get("square_lines"):
+            q = cl["square_lines"]
+            a, st["lines_squared"] = square_lines(a, None if q is True else parse_rgb(q) + [255])
         if cl.get("corners"):
             c = cl["corners"]
             a, st["corners_fixed"] = fix_corners(a, None if c is True else parse_rgb(c) + [255])
@@ -6343,6 +6580,8 @@ def cmd_palette(a):
 
 def cmd_clean(a):
     need_deps()
+    if a.corners and a.square_lines:
+        out(dict(ok=False, error="--corners and --square-lines undo each other; give one"), 2)
     img = binary_alpha(load_u8(a.input), a.alpha)
     info = {}
     if a.orphans:
@@ -6354,6 +6593,9 @@ def cmd_clean(a):
                                         a.outline_shape, a.inside)
     if a.corners:
         img, info["corners_fixed"] = fix_corners(img)
+    if a.square_lines:
+        sq = a.square_lines
+        img, info["added"] = square_lines(img, None if sq is True else parse_rgb(sq) + [255])
     save_u8(img, a.out)
     out(dict(ok=True, out=a.out, colours=int(len(opaque_colours(img))), **info))
 
@@ -9304,6 +9546,8 @@ def main(argv=None):
     c.add_argument("--outline", help="auto, selective or R,G,B")
     c.add_argument("--light", default="top-left", choices=["top-left", "top-right", "top", "none"])
     c.add_argument("--corners", action="store_true", help="pixel-perfect lines in the darkest colour")
+    c.add_argument("--square-lines", nargs="?", const=True, metavar="COLOR",
+                   help="fill diagonal-only joins so lines are 4-connected (default the darkest colour); not with --corners")
     c.add_argument("--outline-width", type=int, help="thick band of N px grown outside the sprite (default: 1 px on its edge)")
     c.add_argument("--outline-shape", default="diamond", choices=["diamond", "square", "circle"])
     c.add_argument("--inside", action="store_true", help="band on the sprite's own edge pixels (inline)")
@@ -9834,7 +10078,15 @@ def main(argv=None):
     c.add_argument("inp")
     c.add_argument("--tile", type=int, default=8)
     c.add_argument("--json", action="store_true", help="accepted for symmetry; output is always JSON")
+    c.add_argument("--colour", "--color", action="store_true", help="also hue families, loud share and scheme (warnings only)")
+    c.add_argument("--loud", type=float, default=0.25, help="with --colour: warn when the loud share is above this")
+    c.add_argument("--max-hues", type=int, default=3, help="with --colour: warn above this many hue families")
     c.set_defaults(fn=cmd_tells)
+    c = sub.add_parser("aa", help="anti-alias check: halftone value between its two colours, no AA on 1:1 or straight steps, concentric bands")
+    c.add_argument("input")
+    c.add_argument("--min-step", type=int, default=2, help="shortest step (px) worth anti-aliasing (default 2)")
+    c.add_argument("--json", action="store_true", help="accepted for symmetry; output is always JSON")
+    c.set_defaults(fn=cmd_aa)
     c = sub.add_parser("atlas", help="mixed-size sprites shelf-packed into pages + TexturePacker hash JSON, edges extruded")
     c.add_argument("out")
     c.add_argument("images", nargs="+")

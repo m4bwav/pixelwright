@@ -7,6 +7,7 @@ nothing is downloaded and no image is committed.
 Run from the repository root: python tests/test_make.py
 """
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -1693,6 +1694,167 @@ class TestYSort(unittest.TestCase):
         self.assertEqual(len(self.cli("ysort", "t.png", "--split")[1]["pieces"]), 3)
         code, res = self.cli("ysort", "t.png", "--split", "--overhang")
         self.assertEqual([(p["x"], p["w"], p["sort_y"]) for p in res["pieces"]], [(0, 7, 7)])
+
+
+def _slope(halftone, runs=7, run=3, bg=(200, 200, 200), ink=(20, 20, 20)):
+    """A dark fill under a run:1 staircase on a light ground, with one halftone pixel at each step corner."""
+    a = np.zeros((runs + 4, runs * run + 2, 4), np.uint8)
+    a[...] = (*bg, 255)
+    H = a.shape[0]
+    for i in range(runs):
+        top = H - 2 - i
+        a[top:, i * run:(i + 1) * run] = (*ink, 255)
+        if i < runs - 1:
+            a[top - 1, (i + 1) * run - 1] = (*halftone, 255)
+    a[H - 2 - runs:, runs * run:] = (*ink, 255)
+    return a
+
+
+def _rings(n=4, w=4):
+    s = 2 * n * w
+    a = np.zeros((s, s, 4), np.uint8)
+    for y in range(s):
+        for x in range(s):
+            d = max(abs(x - s // 2 + 0.5), abs(y - s // 2 + 0.5))
+            a[y, x] = (40 + 40 * min(n - 1, int(d) // w), 60, 120, 255)
+    return a
+
+
+def _sphere(r=14, dither=False):
+    s = 2 * r + 4
+    a = np.zeros((s, s, 4), np.uint8)
+    ramp = [(30, 20, 40), (70, 50, 90), (120, 90, 150), (180, 150, 210), (230, 215, 245)]
+    lx, ly, lz = -0.6, -0.6, 0.53
+    for y in range(s):
+        for x in range(s):
+            dx, dy = (x - s / 2 + 0.5) / r, (y - s / 2 + 0.5) / r
+            q = dx * dx + dy * dy
+            if q > 1:
+                continue
+            if q > 0.86:
+                a[y, x] = (*ramp[0], 255)
+                continue
+            dz = math.sqrt(1 - q)
+            lam = max(0.0, dx * lx + dy * ly + dz * lz) ** 1.6 * 3.99
+            if dither:
+                lam += 0.5 * (((x + y) % 2) - 0.5)
+            a[y, x] = (*ramp[1 + max(0, min(3, int(lam)))], 255)
+    return a
+
+
+class TestGrimoire(unittest.TestCase):
+    """aa, tells --colour and clean --square-lines (pixel-grimoire harvest); fixtures drawn here."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(PXW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def put(self, a, name):
+        Image.fromarray(a).save(self.dir / name)
+        return name
+
+    def test_aa_value_between_neighbours(self):
+        code, res = self.cli("aa", self.put(_slope((110, 110, 110)), "good.png"))
+        self.assertEqual((code, res["halftones"], res["flags"]), (0, 6, []))
+        code, res = self.cli("aa", self.put(_slope((240, 240, 240)), "bad.png"))
+        self.assertEqual((code, res["wrong_value"]), (1, 6))
+        self.assertIn("wrong_value", res["flags"])
+
+    def test_aa_thin_line_is_not_a_halftone(self):
+        def thin(ht):  # 2:1 one-pixel dark line on a light ground, a halftone continuing each step
+            a = np.full((14, 30, 4), (240, 220, 180, 255), np.uint8)
+            for i in range(10):
+                a[12 - i, 2 + 2 * i:4 + 2 * i] = (60, 30, 10, 255)
+                if i < 8:
+                    a[12 - i, 4 + 2 * i] = (*ht, 255)
+            return a
+        code, res = self.cli("aa", self.put(thin((150, 125, 95)), "tg.png"))
+        self.assertEqual((code, res["halftones"], res["wrong_value"]), (0, 8, 0))
+        code, res = self.cli("aa", self.put(thin((20, 10, 5)), "tb.png"))
+        self.assertEqual((code, res["wrong_value"]), (1, 8))
+        self.assertTrue(all(x == 4 + 2 * (12 - y) for x, y in res["first"]["wrong_value"]))  # the halftones, not the line
+
+    def test_aa_on_one_to_one_diagonal(self):
+        a = np.full((16, 16, 4), (200, 200, 200, 255), np.uint8)
+        for i in range(16):
+            a[i, i] = (20, 20, 20, 255)
+            if i < 15:
+                a[i, i + 1] = a[i + 1, i] = (110, 110, 110, 255)
+        code, res = self.cli("aa", self.put(a, "d.png"))
+        self.assertEqual(code, 1)
+        self.assertIn("aa_on_diagonal", res["flags"])
+        self.assertNotIn("aa_on_diagonal", self.cli("aa", self.put(_slope((110, 110, 110)), "s.png"))[1]["flags"])
+
+    def test_aa_bands(self):
+        code, res = self.cli("aa", self.put(_rings(), "r.png"))
+        self.assertGreater(res["bands"], 0.5)
+        self.assertIn("bands", res["flags"])
+        for d in (False, True):
+            res = self.cli("aa", self.put(_sphere(dither=d), "sp.png"))[1]
+            self.assertNotIn("bands", res["flags"], res["bands"])
+
+    def test_tells_colour(self):
+        loud = np.zeros((18, 18, 4), np.uint8)
+        for i in range(9):
+            rgb = Image.new("HSV", (1, 1), (int(i * 255 / 9), 255, 255)).convert("RGB").getpixel((0, 0))
+            loud[2 * i:2 * i + 2, :] = (*rgb, 255)
+        code, res = self.cli("tells", self.put(loud, "loud.png"), "--colour")
+        self.assertEqual((code, res["scheme"]), (0, "busy"))
+        self.assertEqual(set(res["colour_warn"]), {"loud_area", "busy_hues"})
+        g = np.zeros((20, 20, 4), np.uint8)
+        g[:, :] = (70, 110, 60, 255)
+        g[10:, :] = (50, 80, 45, 255)
+        g[0:4, 0:4] = (220, 30, 30, 255)  # 16 of 400 px: a 4 % red detail
+        res = self.cli("tells", self.put(g, "g.png"), "--colour")[1]
+        self.assertEqual((res["scheme"], res["colour_warn"]), ("complementary", []))
+        self.assertLess(res["loud_share"], 0.05)
+        m = np.zeros((8, 8, 4), np.uint8)
+        for i, rgb in enumerate([(30, 40, 90), (50, 70, 140), (80, 110, 190), (130, 160, 230)]):
+            m[2 * i:2 * i + 2] = (*rgb, 255)
+        self.assertEqual(self.cli("tells", self.put(m, "m.png"), "--colour")[1]["scheme"], "mono")
+        gr = np.zeros((8, 8, 4), np.uint8)
+        gr[:4], gr[4:] = (40, 40, 40, 255), (160, 160, 160, 255)
+        code, res = self.cli("tells", self.put(gr, "gr.png"), "--colour")
+        self.assertEqual((code, res["hue_families"], res["scheme"], res["colour_warn"]), (0, [], "grey", []))
+        self.assertNotIn("hue_families", self.cli("tells", "gr.png")[1])
+
+    @staticmethod
+    def joins(a, col=None):
+        on = a[..., 3] > 0
+        if col is not None:
+            on &= (a[..., :3] == col).all(-1)
+        h, w = on.shape
+        return sum(1 for y in range(h - 1) for x in range(w) for dx in (-1, 1)
+                   if 0 <= x + dx < w and on[y, x] and on[y + 1, x + dx] and not on[y, x + dx] and not on[y + 1, x])
+
+    def test_square_lines(self):
+        a = np.zeros((12, 12, 4), np.uint8)
+        for i in range(10):
+            a[1 + i, 1 + i] = (0, 0, 0, 255)
+        self.assertEqual(self.joins(a), 9)
+        code, res = self.cli("clean", self.put(a, "d.png"), "o.png", "--square-lines")
+        b = np.array(Image.open(self.dir / "o.png").convert("RGBA"))
+        self.assertEqual((code, res["added"], self.joins(b), int((b[..., 3] > 0).sum()), res["colours"]), (0, 9, 0, 19, 1))
+        c = np.zeros((24, 24, 4), np.uint8)
+        for y in range(24):
+            for x in range(24):
+                d = math.hypot(x - 11.5, y - 11.5)
+                if d <= 10:
+                    c[y, x] = (20, 20, 30, 255) if d > 9 else (200, 120, 60, 255)
+        self.assertGreater(self.joins(c, (20, 20, 30)), 0)
+        self.cli("clean", self.put(c, "c.png"), "co.png", "--square-lines")
+        e = np.array(Image.open(self.dir / "co.png").convert("RGBA"))
+        self.assertEqual(self.joins(e, (20, 20, 30)), 0)
+        fill = (c[..., :3] == (200, 120, 60)).all(-1)
+        self.assertTrue((e[fill] == c[fill]).all())
+        self.assertEqual(self.cli("clean", "d.png", "x.png", "--corners", "--square-lines")[0], 2)
 
 
 if __name__ == "__main__":
