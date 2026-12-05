@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
+# harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
 # harvestwright: retro-craft-email https://retrodiffusion.ai/retrocraft post - 2026-12-03 (cubenet, ladder; product idea from a marketing email, no code seen)
@@ -90,6 +91,7 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   isocircle <out.png> [--w 16] [--plane top|left|right]      symmetric iso ellipse or sheared side circle
   flash   <sprite> <outdir> (--to player.png | --red)        hit flash: palette swap and inverse, no new colours
   parallax <layers...> <outdir> --width W [--overlay S:N] [--plan]  pixel-perfect loop: W frames, whole speeds
+  tutorial <card.json> <outdir> [--name N] [--scale 2]  animated tutorial card GIF + still for a README or wiki
   strike  <frames|strip> --ms ... [--phases A,S,F,R] [--weight light]  attack timing flags
   screen  [--native WxH] [--display WxH]... [--sprite P]     integer scale, letterbox, tile box, screen share
   review  <dir> [--port 8765] [--extra items.json]           click page; every click saves <dir>/picks.json
@@ -113,7 +115,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 
 try:
     import numpy as np
@@ -8177,6 +8179,306 @@ def parallax_frame(layers, speeds, f, W, H):
     return np.array(canvas)
 
 
+# ---------- tutorial: an animated tutorial card (GIF) for a README or wiki page ----------
+# Layout conventions harvested from saint11's pixel art tutorial cards (https://saint11.art/blog/pixel-art-tutorials/,
+# item saint11-gif-tutorials): one square card at native pixel size, a title band, labelled panels each looping its
+# own example, short notes with highlighted key words, do/don't tags, a one-line credit footer. Written fresh; no
+# art, text, font or palette from the cards.
+
+# 5x7 bitmap font, one int per row (bit 4 = left column); lower case draws as upper case
+TUT_FONT = {
+    "A": (14, 17, 17, 31, 17, 17, 17), "B": (30, 17, 17, 30, 17, 17, 30), "C": (14, 17, 16, 16, 16, 17, 14),
+    "D": (30, 17, 17, 17, 17, 17, 30), "E": (31, 16, 16, 30, 16, 16, 31), "F": (31, 16, 16, 30, 16, 16, 16),
+    "G": (14, 17, 16, 23, 17, 17, 15), "H": (17, 17, 17, 31, 17, 17, 17), "I": (14, 4, 4, 4, 4, 4, 14),
+    "J": (7, 2, 2, 2, 2, 18, 12), "K": (17, 18, 20, 24, 20, 18, 17), "L": (16, 16, 16, 16, 16, 16, 31),
+    "M": (17, 27, 21, 21, 17, 17, 17), "N": (17, 17, 25, 21, 19, 17, 17), "O": (14, 17, 17, 17, 17, 17, 14),
+    "P": (30, 17, 17, 30, 16, 16, 16), "Q": (14, 17, 17, 17, 21, 18, 13), "R": (30, 17, 17, 30, 20, 18, 17),
+    "S": (15, 16, 16, 14, 1, 1, 30), "T": (31, 4, 4, 4, 4, 4, 4), "U": (17, 17, 17, 17, 17, 17, 14),
+    "V": (17, 17, 17, 17, 17, 10, 4), "W": (17, 17, 17, 21, 21, 21, 10), "X": (17, 17, 10, 4, 10, 17, 17),
+    "Y": (17, 17, 10, 4, 4, 4, 4), "Z": (31, 1, 2, 4, 8, 16, 31),
+    "0": (14, 17, 19, 21, 25, 17, 14), "1": (4, 12, 4, 4, 4, 4, 14), "2": (14, 17, 1, 2, 4, 8, 31),
+    "3": (31, 2, 4, 2, 1, 17, 14), "4": (2, 6, 10, 18, 31, 2, 2), "5": (31, 16, 30, 1, 1, 17, 14),
+    "6": (6, 8, 16, 30, 17, 17, 14), "7": (31, 1, 2, 4, 8, 8, 8), "8": (14, 17, 17, 14, 17, 17, 14),
+    "9": (14, 17, 17, 15, 1, 2, 12), " ": (0,) * 7, ".": (0, 0, 0, 0, 0, 12, 12), ",": (0, 0, 0, 0, 12, 4, 8),
+    ":": (0, 12, 12, 0, 12, 12, 0), ";": (0, 12, 12, 0, 12, 4, 8), "!": (4, 4, 4, 4, 4, 0, 4),
+    "?": (14, 17, 1, 2, 4, 0, 4), "-": (0, 0, 0, 31, 0, 0, 0), "+": (0, 4, 4, 31, 4, 4, 0),
+    "/": (0, 1, 2, 4, 8, 16, 0), "(": (2, 4, 8, 8, 8, 4, 2), ")": (8, 4, 2, 2, 2, 4, 8), "'": (4, 4, 8, 0, 0, 0, 0),
+    '"': (10, 10, 0, 0, 0, 0, 0), "%": (24, 25, 2, 4, 8, 19, 3), ">": (8, 4, 2, 1, 2, 4, 8),
+    "<": (2, 4, 8, 16, 8, 4, 2), "=": (0, 0, 31, 0, 31, 0, 0), "#": (10, 10, 31, 10, 31, 10, 10),
+    "_": (0, 0, 0, 0, 0, 0, 31), "*": (0, 4, 21, 14, 21, 4, 0),
+}
+TUT_ADV, TUT_LINE = 6, 9  # px per character, px per text line
+TUT_PALETTE = {"bg": "1b1f2a", "panel": "232838", "band": "2e3650", "ink": "eef0f4", "accent": "ffb000",
+               "muted": "8b93a7", "good": "57c27a", "bad": "e25c5c", "title_ink": "1b1f2a"}
+
+
+def _tut_hex(c):
+    c = str(c).lstrip("#")
+    return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) + (255,)
+
+
+def tut_glyph(ch):
+    return TUT_FONT.get(ch.upper(), TUT_FONT["?"])
+
+
+def tut_draw(im, x, y, text, ink, hi=None):
+    """Draw text at native pixels; *word* switches to the highlight colour. Returns the width drawn."""
+    px, cx, on = im.load(), x, False
+    for ch in text:
+        if ch == "*" and hi is not None:
+            on = not on
+            continue
+        rows = tut_glyph(ch)
+        col = hi if on else ink
+        for r, bits in enumerate(rows):
+            for b in range(5):
+                if bits >> (4 - b) & 1 and 0 <= cx + b < im.width and 0 <= y + r < im.height:
+                    px[cx + b, y + r] = col
+        cx += TUT_ADV
+    return cx - x
+
+
+def tut_len(text):
+    return len(text.replace("*", ""))
+
+
+def tut_wrap(text, width_px):
+    """Wrap to whole words in a width; a word longer than the line is split. Highlight marks carry over."""
+    cap = max(1, (width_px + 1) // TUT_ADV)
+    lines, cur, on = [], "", False
+    for word in str(text).split():
+        while tut_len(word) > cap:
+            word, rest = word[:cap], word[cap:]
+            if cur:
+                lines.append(cur)
+                cur = ""
+            lines.append(word)
+            word = rest
+        if not cur:
+            cur = word
+        elif tut_len(cur) + 1 + tut_len(word) <= cap:
+            cur += " " + word
+        else:
+            lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+    fixed = []  # an open *highlight* at a line end closes there and reopens on the next line
+    for ln in lines:
+        if on:
+            ln = "*" + ln
+        if ln.count("*") % 2:
+            ln += "*"
+            on = True
+        else:
+            on = False
+        fixed.append(ln)
+    return fixed
+
+
+def tut_frames(spec, base):
+    """The frames of one panel's art: a GIF/WebP, a PNG (one frame, or a strip with "cols"/"rows"), or a list."""
+    src = spec.get("art")
+    if src is None:
+        return []
+    paths = src if isinstance(src, list) else [src]
+    frames = []
+    for p in paths:
+        path = Path(p) if Path(p).is_absolute() else Path(base) / p
+        if not path.is_file():
+            fail(f"panel art not found: {path}")
+        im = Image.open(path)
+        if getattr(im, "n_frames", 1) > 1:
+            for k in range(im.n_frames):
+                im.seek(k)
+                frames.append(im.convert("RGBA"))
+            continue
+        im = im.convert("RGBA")
+        cols, rows = int(spec.get("cols", 1)), int(spec.get("rows", 1))
+        if cols * rows > 1:
+            fw, fh = im.width // cols, im.height // rows
+            frames += [im.crop((c * fw, r * fh, (c + 1) * fw, (r + 1) * fh)) for r in range(rows) for c in range(cols)]
+        else:
+            frames.append(im)
+    hold = spec.get("hold")  # {"frame index": extra repeats}, e.g. hold the contact frame
+    if isinstance(hold, dict):
+        out_ = []
+        for k, f in enumerate(frames):
+            out_ += [f] * (1 + int(hold.get(str(k), 0)))
+        frames = out_
+    return frames
+
+
+def cmd_tutorial(a):
+    """Render a tutorial card spec (JSON) to a looping GIF and a still PNG, with fit gates."""
+    import math
+    need_deps()
+    spec_path = Path(a.spec)
+    try:
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        out(dict(ok=False, error=f"cannot read spec {spec_path}: {e}"), 2)
+    W, H = (spec.get("size") or [256, 256])[:2]
+    if not (32 <= W <= 1024 and 32 <= H <= 1024):
+        fail(f"size {W}x{H} out of range (32 to 1024 px a side)")
+    pal = {k: _tut_hex(v) for k, v in dict(TUT_PALETTE, **(spec.get("palette") or {})).items()}
+    panels = spec.get("panels") or []
+    if not panels:
+        fail("spec has no panels")
+    layout = spec.get("layout") or ("cols" if len(panels) <= 3 else "rows")
+    if layout not in ("cols", "rows"):
+        fail(f"layout must be cols or rows, not {layout}")
+    base = spec_path.parent
+    arts = [tut_frames(p, base) for p in panels]
+    errors, warns = [], []
+
+    title = str(spec.get("title", "")).strip()
+    sub = str(spec.get("subtitle", "")).strip()
+    foot = str(spec.get("footer", "")).strip()
+    m = 4
+    top = 0
+    if title:
+        tl = tut_wrap(title, W - 2 * m)
+        if len(tl) > 1:
+            errors.append(f"title is {tut_len(title)} characters; {(W - 2 * m + 1) // TUT_ADV} fit on one line")
+        top = 3 + TUT_LINE + 3
+    sl = tut_wrap(sub, W - 2 * m) if sub else []
+    top_text = top + 2
+    top += (len(sl) * TUT_LINE + 3) if sl else 0
+    bottom = H - (TUT_LINE + 3 if foot else 0)
+    if foot and tut_len(foot) * TUT_ADV > W - 2 * m:
+        errors.append(f"footer does not fit on one line ({tut_len(foot)} characters)")
+    area = (m, top + m, W - m, bottom - m)
+    n = len(panels)
+    gap = 4
+    boxes = []  # per panel: (panel rect, label y, art rect, notes rect)
+    if layout == "cols":
+        pw = (area[2] - area[0] - gap * (n - 1)) // n
+        notes = [sum((tut_wrap(t, pw - 4) for t in p.get("notes", [])), []) for p in panels]
+        nh = max(len(x) for x in notes) * TUT_LINE + (2 if any(notes) else 0)
+        for i in range(n):
+            x0 = area[0] + i * (pw + gap)
+            pr = (x0, area[1], x0 + pw, area[3])
+            art = (x0 + 2, area[1] + TUT_LINE + 4, x0 + pw - 2, area[3] - nh - 2)
+            boxes.append((pr, art, (x0 + 2, area[3] - nh, x0 + pw - 2, area[3]), notes[i]))
+    else:
+        ph = (area[3] - area[1] - gap * (n - 1)) // n
+        aw = min(ph, (area[2] - area[0]) * 2 // 5)
+        for i in range(n):
+            y0 = area[1] + i * (ph + gap)
+            pr = (area[0], y0, area[2], y0 + ph)
+            art = (area[0] + 2, y0 + 2, area[0] + aw, y0 + ph - 2)
+            tx = (area[0] + aw + 4, y0 + TUT_LINE + 4, area[2] - 2, y0 + ph - 2)
+            boxes.append((pr, art, tx, sum((tut_wrap(t, tx[2] - tx[0]) for t in panels[i].get("notes", [])), [])))
+    scales = []
+    for i, (p, (pr, art, tx, lines)) in enumerate(zip(panels, boxes)):
+        label = str(p.get("label", "")).strip()
+        tag = {"do": "DO", "dont": "DON'T", "don't": "DON'T"}.get(str(p.get("tag", "")).lower(), "")
+        room = pr[2] - pr[0] - 4 - (tut_len(tag) * TUT_ADV + 6 if tag else 0)
+        if tut_len(label) * TUT_ADV > room:
+            errors.append(f"panel {i + 1} label '{label}' is wider than its panel ({room} px)")
+        if len(lines) * TUT_LINE > tx[3] - tx[1] + 1:
+            errors.append(f"panel {i + 1} notes need {len(lines)} lines; {(tx[3] - tx[1] + 1) // TUT_LINE} fit")
+        bw, bh = art[2] - art[0], art[3] - art[1]
+        fr = arts[i]
+        if not fr:
+            scales.append(0)
+            continue
+        fw, fh = max(f.width for f in fr), max(f.height for f in fr)
+        k = min(bw // fw, bh // fh) if bw > 0 and bh > 0 else 0
+        want = p.get("scale")
+        if want:
+            k = min(k, int(want))
+        if k < 1:
+            errors.append(f"panel {i + 1} art is {fw}x{fh}; its box is {max(bw, 0)}x{max(bh, 0)} (shorten notes, "
+                          "use fewer panels or a bigger size)")
+        scales.append(k)
+    if errors:
+        out(dict(ok=False, errors=errors, layout=layout, size=[W, H]), 1)
+
+    counts = [len(f) for f in arts if f] or [1]
+    total = 1
+    for c in counts:
+        total = total * c // math.gcd(total, c)
+    if total > a.max_frames:
+        warns.append(f"panels loop in {counts} frames; a common loop is {total} frames, cut to {max(counts)} "
+                     "(some panels restart early: make their frame counts divide each other)")
+        total = max(counts)
+
+    def frame(t):
+        im = Image.new("RGBA", (W, H), pal["bg"])
+        d = ImageDraw.Draw(im)
+        if title:
+            d.rectangle((0, 0, W - 1, 3 + TUT_LINE + 1), fill=pal["accent"])
+            tut_draw(im, (W - tut_len(title) * TUT_ADV) // 2, 3, title, pal["title_ink"])
+        for j, ln in enumerate(sl):
+            tut_draw(im, (W - tut_len(ln) * TUT_ADV) // 2, top_text + j * TUT_LINE, ln, pal["muted"], pal["accent"])
+        for i, (p, (pr, art, tx, lines)) in enumerate(zip(panels, boxes)):
+            d.rectangle((pr[0], pr[1], pr[2] - 1, pr[3] - 1), fill=pal["panel"])
+            label = str(p.get("label", "")).strip()
+            tag = {"do": "DO", "dont": "DON'T", "don't": "DON'T"}.get(str(p.get("tag", "")).lower(), "")
+            ly = pr[1] if layout == "cols" else pr[1]
+            lx = pr[0] if layout == "cols" else tx[0] - 2
+            d.rectangle((lx, ly, pr[2] - 1, ly + TUT_LINE + 1), fill=pal["band"])
+            tut_draw(im, lx + 2, ly + 2, label, pal["ink"], pal["accent"])
+            if tag:
+                tw = tut_len(tag) * TUT_ADV + 3
+                d.rectangle((pr[2] - 1 - tw, ly, pr[2] - 1, ly + TUT_LINE + 1),
+                            fill=pal["good"] if tag == "DO" else pal["bad"])
+                tut_draw(im, pr[2] - tw + 1, ly + 2, tag, pal["title_ink"])
+            fr = arts[i]
+            if fr:
+                f = fr[t % len(fr)]
+                k = scales[i]
+                big = f.resize((f.width * k, f.height * k), Image.NEAREST)
+                ox = art[0] + (art[2] - art[0] - big.width) // 2
+                oy = art[1] + (art[3] - art[1] - big.height) // 2
+                if layout == "rows":
+                    d.rectangle((art[0] - 2, art[1] - 2, art[2] - 1, art[3] + 1), fill=pal["bg"])
+                im.alpha_composite(big, (ox, oy))
+            for j, ln in enumerate(lines):
+                tut_draw(im, tx[0], tx[1] + j * TUT_LINE, ln, pal["ink"], pal["accent"])
+        if foot:
+            tut_draw(im, m, H - TUT_LINE - 1, foot, pal["muted"], pal["accent"])
+        return im.convert("RGB")
+
+    frames = [frame(t) for t in range(total)]
+    outdir = Path(a.outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    s = max(1, a.scale)
+    allc = set()
+    for f in frames:
+        allc.update(c for _, c in (f.getcolors(1 << 24) or []))
+    colours = len(allc)
+    if colours <= 256:  # one exact palette for every frame: no dither, no drift between frames
+        flat = [v for c in sorted(allc) for v in c]
+        pim = Image.new("P", (1, 1))
+        pim.putpalette(flat + flat[:3] * (256 - colours))
+        frames = [f.quantize(palette=pim, dither=Image.Dither.NONE) for f in frames]
+    else:
+        warns.append(f"{colours} colours across the frames: the GIF keeps 256 (a blurred or photo panel shifts)")
+    big = [f.resize((W * s, H * s), Image.NEAREST) for f in frames]
+    ms = int(spec.get("ms", a.ms))
+    gif = outdir / (a.name + ".gif")
+    if len(big) > 1:
+        big[0].save(gif, save_all=True, append_images=big[1:], duration=ms, loop=0, disposal=1, optimize=False)
+    else:
+        big[0].save(gif)
+    still = outdir / (a.name + ".png")
+    big[a.still % len(big)].save(still)
+    size = gif.stat().st_size
+    if size > 5 * 1024 * 1024:
+        warns.append(f"GIF is {size // 1024} KB; keep README and wiki GIFs under 5 MB (fewer frames, smaller --scale)")
+    if total * ms < 600 and total > 1:
+        warns.append(f"loop is {total * ms} ms: too short to read; hold key frames or raise ms")
+    res = dict(ok=True, gif=gif.as_posix(), still=still.as_posix(), size=[W * s, H * s], native=[W, H],
+               frames=total, ms=ms, loop_ms=total * ms, layout=layout, art_scales=scales, colours=colours,
+               bytes=size, warnings=warns,
+               markdown=f"![{title or a.name}]({gif.name})")
+    (outdir / (a.name + ".json")).write_text(json.dumps(res, indent=2), encoding="utf-8")
+    out(res)
+
+
 def cmd_parallax(a):
     """Pixel-perfect parallax loop: frames = canvas width W, layer speed = its width / W px per frame (whole), so
     every layer is home at frame W; gates wrap seams, overlay cycle length and far-to-near depth (contrast, L*)."""
@@ -8549,6 +8851,15 @@ def main(argv=None):
     c.add_argument("--color", default="000000")
     c.add_argument("--fill", help="hex fill inside the outline")
     c.set_defaults(fn=cmd_isocircle)
+    c = sub.add_parser("tutorial", help="animated tutorial card (GIF + still) from a JSON spec, for READMEs and wikis")
+    c.add_argument("spec", help="card JSON: title, subtitle, size, layout cols|rows, panels [{label, art, notes, tag}]")
+    c.add_argument("outdir")
+    c.add_argument("--name", default="tutorial", help="file stem for the .gif, .png and .json")
+    c.add_argument("--scale", type=int, default=2, help="integer upscale of the native card")
+    c.add_argument("--ms", type=int, default=100, help="ms per frame unless the spec sets ms")
+    c.add_argument("--max-frames", type=int, default=240, help="cap on the common loop of all panels")
+    c.add_argument("--still", type=int, default=0, help="frame saved as the still PNG")
+    c.set_defaults(fn=cmd_tutorial)
     c = sub.add_parser("parallax", help="pixel-perfect parallax loop from layers, back to front; gates and a GIF")
     c.add_argument("items", nargs="*", help="layer PNGs back to front, then the output folder")
     c.add_argument("--width", type=int, required=True, help="canvas width W = loop length in frames")

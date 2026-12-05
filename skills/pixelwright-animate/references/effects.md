@@ -132,6 +132,21 @@ What reviewers and failed gates taught. Read before writing tracks.
 - **Frames you generate**: start from a copy of the still and clear only its opaque pixels. Transparent pixels carry
   colour bytes, and a canvas of zeros fails `rest_frame_identical` with nothing visibly wrong (L-053).
 
+<!-- method: saint11 pixel art tutorials (saint11.art), harvested 2026-12-05 as GIF cards, written fresh -->
+### From saint11's tutorial cards (2026-12-05)
+
+- **Impacts and magic**: open with a one-frame contrast frame (dark or inverted), then a white flash, then the
+  effect. Electricity alternates shapes and puts blank frames between bolts; `fxcheck` treats an empty frame as a
+  fault, so read that flag as intended on such sheets.
+- **Squash and stretch keep the mass**: a squashed frame's opaque area stays within about 15 % of the rest frame;
+  rigid parts (a helmet, a sword) do not squash.
+- **Slow motion under 1 px**: move the light, not the silhouette; fade edge colours and slide line breaks instead
+  of shifting the whole sprite. Water and idles move no cluster more than 1 px a frame.
+- **Loops of different lengths** (water, crowds, torches): give each part its own loop with lengths that share no
+  factor, and start repeated copies on random frames, so the whole scene repeats far less often.
+- **Easing**: linear motion reads dull; ease in and out, and for attacks skip the middle frame (anticipation, then
+  the strike already past its middle).
+
 ## Natural construction
 
 Beyond SKILL.md step 2. The gates pass all of these; judge the 1x and 3x rows.
