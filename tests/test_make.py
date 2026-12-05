@@ -1369,5 +1369,170 @@ class TestRunLength(Base):
         self.assertEqual((i1["pitch_source"], i1["scale"]), ("coherence", [6.0, 6.0]))
 
 
+# method: SLYNYRD Pixelblog (slynyrd.com), harvested 2026-12-05, written fresh from the harvest notes
+class TestSlynyrdMake(Base):
+    """ramp --check shape flags and --wheel, isolines, isocircle, fit --target nes --sprite/--scene, screen."""
+
+    def test_ramp_check_burn_fails(self):
+        (self.dir / "burn.hex").write_text("400000\nff0000\nff8080\nffe0e0\n", encoding="utf-8")
+        code, res = self.run_pxw("ramp", "--check", "burn.hex")
+        self.assertEqual(code, 1, res)
+        self.assertTrue(res["ramp_burn"])
+        self.assertEqual(res["burn_steps"], [1])
+
+    def test_ramp_check_built_ramp_passes_and_reversed_fails(self):
+        self.run_pxw("ramp", "--base", "2a9d8f", "--steps", 9, "--shift", 20, "--gpl", "r.gpl")
+        code, res = self.run_pxw("ramp", "--check", "r.gpl")
+        self.assertEqual(code, 0, res)
+        self.assertTrue(res["lightness_monotonic"])
+        self.assertGreaterEqual(abs(res["hue_shift_deg"]), 8)
+        rev = list(reversed(res["steps"]))
+        (self.dir / "rev.hex").write_text("\n".join(rev) + "\n", encoding="utf-8")
+        code, res = self.run_pxw("ramp", "--check", "rev.hex")
+        self.assertEqual(code, 1)
+        self.assertFalse(res["lightness_monotonic"])
+
+    def test_ramp_wheel_desat_grid(self):
+        code, res = self.run_pxw("ramp", "--base", "2a9d8f", "--steps", 9, "--shift", 20, "--wheel", 8,
+                                 "--desat", 0.25, "--gpl", "w.gpl", "--png", "w.png")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["colours"], 128)
+        self.assertTrue((self.dir / "w.png").exists())
+        rows = np.array([[pxw.parse_rgb(h) for h in r] for r in res["rows"]], np.float64)
+        lab = pxw.oklab(rows)
+        hue = np.degrees(np.arctan2(lab[..., 2], lab[..., 1]))
+        d = (hue[1, 4] - hue[0, 4]) % 360
+        self.assertLess(abs(d - 45), 2)
+        self.assertLess(float(np.ptp(lab[..., 0], axis=0).max()), 0.01)
+
+    def diamond(self, perturb=False):
+        pts = set()
+        for y in range(8):
+            for x in (16 + 2 * y, 17 + 2 * y, 15 - 2 * y, 14 - 2 * y):
+                pts.add((x, y))
+                pts.add((x, 15 - y))
+        if perturb:  # top-right edge: row 3 gets a run of 3, row 4 a run of 1
+            pts.add((24, 3))
+            pts.discard((24, 4))
+        a = np.zeros((16, 32, 4), np.uint8)
+        for x, y in pts:
+            a[y, x] = [0, 0, 0, 255]
+        Image.fromarray(a, "RGBA").save(self.dir / "d.png")
+
+    def test_isolines_clean_diamond(self):
+        self.diamond()
+        code, res = self.run_pxw("isolines", "d.png")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["segments"], 4)
+        self.assertEqual(res["fails"], 0)
+
+    def test_isolines_one_bad_run(self):
+        self.diamond(perturb=True)
+        code, res = self.run_pxw("isolines", "d.png")
+        self.assertEqual(code, 1)
+        self.assertEqual(res["fails"], 1)
+        self.assertIn(3, res["failed"][0]["runs"])
+
+    def test_isolines_ratio1_and_irregular(self):
+        a = np.zeros((16, 16, 4), np.uint8)
+        for i in range(12):
+            a[i, i] = [0, 0, 0, 255]
+        Image.fromarray(a, "RGBA").save(self.dir / "l1.png")
+        code, res = self.run_pxw("isolines", "l1.png", "--ratio", 1)
+        self.assertEqual((code, res["fails"]), (0, 0), res)
+        self.assertEqual(res["segments"], 1)
+        a = np.zeros((8, 16, 4), np.uint8)
+        x = 0
+        for y, n in enumerate([2, 1, 2, 2, 1]):
+            a[y, x:x + n] = [0, 0, 0, 255]
+            x += n
+        Image.fromarray(a, "RGBA").save(self.dir / "l2.png")
+        code, res = self.run_pxw("isolines", "l2.png", "--min-len", 4)
+        self.assertEqual(code, 1, res)
+        self.assertEqual(res["failed"][0]["runs"], [2, 1, 2, 2, 1])
+
+    def test_isolines_tile_lattice(self):
+        a = np.zeros((16, 32, 4), np.uint8)
+        for y in range(16):
+            k = y if y < 8 else 15 - y
+            a[y, 16 - 2 * (k + 1):16 + 2 * (k + 1)] = [90, 160, 60, 255]
+        Image.fromarray(a, "RGBA").save(self.dir / "t.png")
+        code, res = self.run_pxw("isolines", "t.png", "--tile", "32x16")
+        self.assertEqual(code, 0, res)
+        self.assertEqual((res["misaligned_px"], res["mirror_mismatch_px"]), (0, 0))
+        a[3, 9] = 0
+        Image.fromarray(a, "RGBA").save(self.dir / "t.png")
+        code, res = self.run_pxw("isolines", "t.png", "--tile", "32x16")
+        self.assertEqual(code, 1)
+        self.assertEqual(res["misaligned_px"], 1)
+
+    def test_isocircle_symmetric(self):
+        code, res = self.run_pxw("isocircle", "c.png", "--w", 16)
+        self.assertEqual(code, 0, res)
+        self.assertEqual((res["width"], res["height"]), (16, 8))
+        self.assertTrue(res["symmetry"]["h_flip"] and res["symmetry"]["v_flip"])
+        m = np.array(Image.open(self.dir / "c.png"))[..., 3] > 0
+        self.assertTrue((m == m[::-1]).all() and (m == m[:, ::-1]).all())
+        code, res = self.run_pxw("isocircle", "r.png", "--w", 16, "--plane", "right")
+        self.assertTrue(res["symmetry"]["rot180"])
+
+    def nes_img(self, cols, size=16):
+        a = np.zeros((size, size, 4), np.uint8)
+        for i, c in enumerate(cols):
+            a[:, i] = pxw.parse_rgb(c) + [255]
+        Image.fromarray(a, "RGBA").save(self.dir / "n.png")
+
+    def test_fit_nes_sprite(self):
+        self.nes_img(["000000", "f83800", "fca044", "fcfcfc"])
+        code, res = self.run_pxw("fit", "n.png", "--target", "nes", "--sprite")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["sprite_colours"], 4)
+        self.nes_img(["000000", "f83800", "fca044", "fcfcfc", "0078f8"])
+        code, res = self.run_pxw("fit", "n.png", "--target", "nes", "--sprite")
+        self.assertEqual(code, 1)
+
+    def test_fit_nes_scene_and_off_palette(self):
+        cols = pxw.NES_PALETTE[:14]
+        self.assertIn("000000", cols)
+        self.nes_img(cols, 32)
+        code, res = self.run_pxw("fit", "n.png", "--target", "nes", "--scene")
+        self.assertEqual(code, 1)
+        self.assertEqual((res["scene_colours"], res["scene_budget"]), (14, 13))
+        self.nes_img(["000000", "123456"])
+        code, res = self.run_pxw("fit", "n.png", "--target", "nes", "--sprite")
+        self.assertEqual(code, 1)
+        self.assertEqual([o["colour"] for o in res["nes_palette_off"]], ["123456"])
+
+    def test_screen_native(self):
+        code, res = self.run_pxw("screen", "--native", "470x240")
+        d = res["displays"][0]
+        self.assertEqual((d["exact"], d["scale"], d["bars"]), (False, 4, [20, 60]))
+        code, res = self.run_pxw("screen", "--native", "480x270")
+        self.assertEqual([(d["exact"], d["scale"]) for d in res["displays"]], [(True, 4), (False, 5), (True, 8)])
+        code, res = self.run_pxw("screen", "--native", "320x180")
+        self.assertTrue(all(d["exact"] for d in res["displays"]))
+        code, res = self.run_pxw("screen")
+        names = [n["native"] for n in res["natives"]]
+        for n in ("320x180", "384x216", "480x270", "640x360"):
+            self.assertIn(n, names)
+        self.assertNotIn("426x240", names)
+
+    def test_screen_sprite(self):
+        a = np.zeros((32, 16, 4), np.uint8)
+        a[2:32, 2:14] = [200, 80, 60, 255]
+        Image.fromarray(a, "RGBA").save(self.dir / "s.png")
+        code, res = self.run_pxw("screen", "--native", "480x270", "--sprite", "s.png")
+        self.assertEqual(code, 0, res)
+        sp = res["sprite"]
+        self.assertEqual((sp["tiles"], sp["margins"], sp["margins_pct"]), ([1, 2], [2, 2], [12.5, 12.5]))
+        self.assertEqual(sp["screen_pct"], 11.1)
+        self.assertEqual(sp["warnings"], [])
+        b = np.zeros((32, 20, 4), np.uint8)
+        b[2:32, 4:16] = [200, 80, 60, 255]
+        Image.fromarray(b, "RGBA").save(self.dir / "s2.png")
+        code, res = self.run_pxw("screen", "--native", "480x270", "--sprite", "s2.png")
+        self.assertTrue(any("whole number" in w for w in res["sprite"]["warnings"]))
+
+
 if __name__ == "__main__":
     unittest.main()

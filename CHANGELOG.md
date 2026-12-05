@@ -4,6 +4,29 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-1 · 2026-12-05 · 1.3.0: SLYNYRD harvest (ramp shape, wheel palettes, iso lines, NES budgets, flash, parallax, strike, screen)
+- because: technique harvest of the SLYNYRD Pixelblog (slynyrd.com; all rights reserved, so every rule is
+  paraphrased and every line written fresh from the harvest notes). Gaps it found: no ramp-shape check beyond
+  chalky lights, no hue-wheel palette, no 2:1 line-rhythm gate, no NES colour rules per sprite and scene, no hit
+  flash, no parallax loop maker, no attack timing gate, no native-resolution or tile-fit check.
+- what: `ramp --check` adds HSB per step, `lightness_monotonic`, `ramp_burn` (fail), `ramp_sat_peak_edge`,
+  `ramp_heavy_dark`, `hue_shift_deg`, `ramp_flat_hue`, `ramp_cool_lights` (warnings); a non-monotonic or burnt
+  ramp now exits 1 (output gains keys; chalky behaviour unchanged). `ramp --wheel N [--desat D] [--png]`.
+  New `isolines`, `isocircle`, `flash`, `parallax`, `strike`, `screen`. `fit --target nes --sprite|--scene
+  [--shared]` (NES table membership within dE76 6; plain `fit` is byte-identical).
+- decisions: the NES table is the usual emulated 2C02 one with blacks folded (55 entries; the note says 54);
+  with `--sprite` the background-cell budgets are reported but do not fail; `screen` without `--native` lists
+  natives exact on at least one display (the plan's own test needs 480x270, not exact on 1440p); strike tests
+  live in tests/test_pxw.py (repo layout), not a new test_strike.py; `follow_moves_far` measures how far the F
+  box reaches outside the last smear's box.
+- held-out fixes: `isolines --tile` accepts both diamond lattices (4 px or 2 px tips; `pxw.py iso` makes the
+  2 px kind, which first read as 32 misaligned px); the parallax seam rule uses the mean column step when flat
+  areas make the median 0.
+- files: pxw.py (`ramp_shape`, `wheel_palette`, `cmd_isolines`, `cmd_isocircle`, `nes_budget`, `cmd_flash`,
+  `cmd_parallax`, `cmd_strike`, `cmd_screen`, `VERSION`), tests/test_make.py (TestSlynyrdMake, 12 tests),
+  tests/test_pxw.py (SlynyrdAnimTest, 6 tests), pixelwright SKILL.md, pixelwright-make references/recipe.md,
+  pixelwright-animate references/timing-and-gates.md, README.md, plugin.json.
+
 ### C-20261204-1 · 2026-12-04 · 1.2.0: `legible`
 - because: technique harvest of LucasJRamos/spritekiln (MIT; idea credited, written fresh from the harvest notes, no
   code copied). Nothing checked whether a sprite stays readable on its floor under the scene's tint, or whether a

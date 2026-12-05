@@ -38,6 +38,13 @@ opaque area and colours; a brief's `regions` (frame-relative `rects`, palette `c
 against `keep: {region: min_px}` so a sword or face that shrinks away in one frame is named. Misses are warnings
 (exit 0): fix the art or the light, not the threshold.
 
+## Craft checks (SLYNYRD harvest)
+
+Colour: `ramp --check` (shape flags) and `ramp --wheel N --desat D` (palette grid); NES look: `fit --target nes
+--sprite|--scene`. Iso: `isolines`, `isocircle`. Scenes: `parallax`, `screen`. Motion: `strike`, `flash`. Rules
+behind them: make's [recipe.md](../pixelwright-make/references/recipe.md) and animate's
+[timing-and-gates.md](../pixelwright-animate/references/timing-and-gates.md).
+
 ## Sfxwright, when installed
 
 Pixelwright makes no sound. If the sfxwright plugin is present, hand it the actions that need one; `synth retro` suits a pixel game and needs no model. Read its `sounds.json` for the picked files to pair with each strip. Without it, every step here still works.
