@@ -36,7 +36,7 @@ Output: `out/<name>.gif` (the loop), `out/<name>.png` (a still, `--still N` pick
   are relative to the spec. `hold` repeats a frame (`{"0": 3}` shows frame 0 four times): hold the key pose.
 - `layout`: `cols` puts panels side by side (art over notes; default for 3 or fewer), `rows` stacks them (art
   left, label and notes right). `scale` on a panel caps its art's integer scale.
-- `*word*` draws a word in the accent colour, in titles, labels and notes. `tag`: `do` or `dont`.
+- `*word*` draws a word in a highlight colour (the panel colour in the title band, the accent elsewhere). `tag`: `do` or `dont`.
 - Palette keys: bg, panel, band, ink, accent, muted, good, bad, title_ink (hex).
 
 ## Gates (exit 1 with every error listed)

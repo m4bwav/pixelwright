@@ -8410,7 +8410,7 @@ def cmd_tutorial(a):
         d = ImageDraw.Draw(im)
         if title:
             d.rectangle((0, 0, W - 1, 3 + TUT_LINE + 1), fill=pal["accent"])
-            tut_draw(im, (W - tut_len(title) * TUT_ADV) // 2, 3, title, pal["title_ink"])
+            tut_draw(im, (W - tut_len(title) * TUT_ADV) // 2, 3, title, pal["title_ink"], pal["panel"])
         for j, ln in enumerate(sl):
             tut_draw(im, (W - tut_len(ln) * TUT_ADV) // 2, top_text + j * TUT_LINE, ln, pal["muted"], pal["accent"])
         for i, (p, (pr, art, tx, lines)) in enumerate(zip(panels, boxes)):
@@ -8425,7 +8425,7 @@ def cmd_tutorial(a):
                 tw = tut_len(tag) * TUT_ADV + 3
                 d.rectangle((pr[2] - 1 - tw, ly, pr[2] - 1, ly + TUT_LINE + 1),
                             fill=pal["good"] if tag == "DO" else pal["bad"])
-                tut_draw(im, pr[2] - tw + 1, ly + 2, tag, pal["title_ink"])
+                tut_draw(im, pr[2] - tw + 1, ly + 2, tag, pal["title_ink"], pal["title_ink"])
             fr = arts[i]
             if fr:
                 f = fr[t % len(fr)]

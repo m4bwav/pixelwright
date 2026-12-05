@@ -2714,7 +2714,7 @@ class TestTutorial(Base):
         Image.fromarray(still, "RGBA").save(self.dir / "still.png")
 
     def spec(self, **kw):
-        s = {"title": "DOTS", "size": [192, 128], "footer": "test",
+        s = {"title": "*DOTS*", "size": [192, 128], "footer": "test",
              "panels": [{"label": "WALK", "art": "strip.png", "cols": 4, "notes": ["A *dot* walks."]},
                         {"label": "STILL", "tag": "dont", "art": "still.png", "hold": {"0": 2}}]}
         s.update(kw)
@@ -2738,7 +2738,14 @@ class TestTutorial(Base):
         self.assertIn((40, 200, 90), cols)
         self.assertLessEqual(len(cols), res["colours"])
         self.assertTrue((self.dir / "out" / "tutorial.png").is_file())
-        self.assertIn("![DOTS](tutorial.gif)", res["markdown"])
+        self.assertIn("tutorial.gif)", res["markdown"])
+        top = np.array(Image.open(self.dir / "out" / "tutorial.png").convert("RGB"))[:24]
+        accent = (top == (255, 176, 0)).all(-1).sum()
+        self.assertGreater(accent, 0)  # title band drawn
+        # "*DOTS*" draws 4 glyphs, not 6: asterisks are markup in the title too
+        ink = (top != (255, 176, 0)).any(-1) & (top[..., 0] < 60)
+        cols = np.where(ink.any(0))[0]
+        self.assertLessEqual(cols.max() - cols.min() + 1, 2 * (4 * 6))
 
     def test_fit_gates(self):
         self.art()
