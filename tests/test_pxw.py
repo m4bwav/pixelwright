@@ -2808,5 +2808,37 @@ class TestSquash(unittest.TestCase):
         self.assertEqual(self.cli("squash", self.sheet([(10, 10)]), "--rest", "3")[0], 1)
 
 
+class TestShine(unittest.TestCase):
+    """shine: the band adds only its colour, touches only opaque pixels, loops, and sweeps every column."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def test_sweep(self):
+        a = np.zeros((12, 20, 4), np.uint8)
+        a[3:9, 2:18] = (90, 60, 160, 255)
+        a[4:8, 3:17] = (140, 110, 210, 255)
+        Image.fromarray(a).save(self.dir / "bar.png")
+        code, res = self.cli("shine", "bar.png", "o", "--frames", "5", "--flash")
+        self.assertEqual(code, 0, res)
+        self.assertEqual((res["frames"], res["new_colours"], res["changed_outside"]), (8, [], 0))
+        self.assertTrue(res["loops"])
+        self.assertEqual(res["lit_px"][0], 0)
+        self.assertEqual(res["lit_px"][1], 6 * 16)
+        self.assertTrue(all(n > 0 for n in res["lit_px"][2:-1]))
+        sheet = np.array(Image.open(self.dir / "o" / "shine.png"))
+        self.assertEqual(sheet.shape[1], 8 * 20)
+        code, res = self.cli("fxcheck", "o/shine.json", "--loop")
+        self.assertIn("loop_seam_ok", res)
+        Image.fromarray(np.zeros((4, 4, 4), np.uint8)).save(self.dir / "e.png")
+        self.assertEqual(self.cli("shine", "e.png", "o2")[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
