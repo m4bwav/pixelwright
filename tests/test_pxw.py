@@ -2872,5 +2872,46 @@ class TestGlitch(unittest.TestCase):
         self.assertEqual(self.cli("glitch", "h.png", "o4", "--frames", "3")[0], 2)
 
 
+class TestCycleMirror(unittest.TestCase):
+    """cycle-mirror: second half is the mirror; --keep parts stay where they were, unmirrored."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def test_mirror_and_keep(self):
+        frames = []
+        for i in range(2):
+            f = np.zeros((10, 10, 4), np.uint8)
+            f[2:8, 3:7] = (100, 100, 200, 255)  # body, symmetric
+            f[8:10, 3 + i] = (50, 50, 50, 255)  # a leg off centre
+            f[1, 7:9] = (250, 200, 0, 255)  # hair tuft on the right: asymmetric
+            frames.append(f)
+        Image.fromarray(np.concatenate(frames, axis=1)).save(self.dir / "h.png")
+        (self.dir / "h.json").write_text(json.dumps({"image": "h.png", "frames": [dict(x=10 * i, y=0, w=10, h=10) for i in range(2)]}))
+        km = np.zeros((10, 10, 4), np.uint8)
+        km[0:2, 7:10] = 255
+        Image.fromarray(km).save(self.dir / "k.png")
+        code, res = self.cli("cycle-mirror", "h.json", "o")
+        self.assertEqual((code, res["frames"]), (0, 4))
+        out = np.array(Image.open(self.dir / "o" / "cycle.png"))
+        self.assertTrue(np.array_equal(out[:, 20:30], frames[0][:, ::-1]))
+        code, res = self.cli("cycle-mirror", "h.json", "o", "--keep", "k.png")
+        self.assertEqual((code, res["keep_exact"]), (0, True))
+        out = np.array(Image.open(self.dir / "o" / "cycle.png"))
+        f2 = out[:, 20:30]
+        self.assertTrue(np.array_equal(f2[1, 7:9], frames[0][1, 7:9]))  # tuft kept on the right
+        self.assertEqual(int(f2[1, 1:3, 3].sum()), 0)  # its mirror image removed
+        self.assertTrue(np.array_equal(f2[8:10], frames[0][8:10, ::-1]))  # legs swapped
+        bad = np.zeros((5, 5, 4), np.uint8); bad[0, 0] = 255
+        Image.fromarray(bad).save(self.dir / "b.png")
+        self.assertEqual(self.cli("cycle-mirror", "h.json", "o", "--keep", "b.png")[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

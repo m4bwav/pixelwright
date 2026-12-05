@@ -3,6 +3,7 @@
 # harvestwright: saint11-squash https://saint11.art/blog/pixel-art-tutorials/#Squash blog - 2026-12-05 (squash; written fresh)
 # harvestwright: saint11-shine https://saint11.art/blog/pixel-art-tutorials/#Shine blog - 2026-12-05 (shine, _save_strip; written fresh)
 # harvestwright: saint11-glitch https://saint11.art/blog/pixel-art-tutorials/#Glitch blog - 2026-12-05 (glitch; written fresh)
+# harvestwright: saint11-cycle-mirror https://saint11.art/blog/pixel-art-tutorials/#TopDownRun blog - 2026-12-05 (cycle-mirror; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
@@ -82,6 +83,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              the opaque pixels; palette plus one colour, loops
   glitch  <sprite.png> <outdir> [--frames 10] [--amount 3] [--seed 0] [--no-noise] [--no-blank]  glitch loop in
                                                              the sprite's own colours, seeded
+  cycle-mirror <half.json> <outdir> [--keep mask.png]         half a run/walk cycle to the whole: second half
+                                                             mirrored, masked asymmetric parts kept unmirrored
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
                                                              first/last-frame stills on a floor strip for a
                                                              character action from an image-to-video model
@@ -124,7 +127,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 
 try:
     import numpy as np
@@ -8339,6 +8342,44 @@ def cmd_glitch(a):
              new_colours=new, seed=a.seed), 0 if ok else 1)
 
 
+def cmd_cycle_mirror(a):
+    """Half a run or walk cycle to the whole cycle: the second half is each frame of the first mirrored left to right
+    (the legs and arms swap), with the pixels under --keep (hair, a sword, a scarf: the asymmetric parts) put back
+    unmirrored from the source frame (saint11's TopDownRun and Walk cards)."""
+    # harvestwright: saint11-cycle-mirror https://saint11.art/blog/pixel-art-tutorials/#TopDownRun blog - 2026-12-05 (written fresh from notes)
+    need_deps()
+    frames, _ = _sheet_frames(a.sheet)
+    if not frames:
+        fail("the sheet has no frames")
+    h, w = frames[0].shape[:2]
+    keep = None
+    if a.keep:
+        km = load_u8(a.keep)
+        if km.shape[:2] != (h, w):
+            fail(f"--keep is {km.shape[1]}x{km.shape[0]}, frames are {w}x{h}")
+        keep = km[..., 3] > 0
+    second, restored, kept_ok = [], 0, True
+    for f in frames:
+        m = f[:, ::-1].copy()
+        if keep is not None:
+            # the asymmetric part: clear where it lands mirrored, then put it back where it was
+            mk = keep[:, ::-1] & ~keep
+            m[mk] = 0
+            m[keep] = f[keep]
+            restored += int((keep & (f[..., 3] > 0)).sum())
+            kept_ok = kept_ok and np.array_equal(m[keep], f[keep])
+        second.append(m)
+    full = list(frames) + second
+    same = sum(1 for f, m in zip(frames, second) if np.array_equal(f, m))
+    j = _save_strip(full, a.outdir, a.name, a.ms)
+    res = dict(sheet=j.as_posix(), half=len(frames), frames=len(full), keep_px=restored, keep_exact=bool(kept_ok),
+               symmetric_frames=same)
+    if same == len(frames):
+        res["warn"] = "every frame is its own mirror: the second half repeats the first"
+    res["ok"] = bool(kept_ok)
+    out(res, 0 if kept_ok else 1)
+
+
 def _divisors(n):
     return [d for d in range(1, n + 1) if n % d == 0]
 
@@ -9380,6 +9421,13 @@ def main(argv=None):
     c.add_argument("--name", default="glitch")
     c.add_argument("--ms", type=int, default=60, help="frame duration written to the sheet JSON (default 60)")
     c.set_defaults(fn=cmd_glitch)
+    c = sub.add_parser("cycle-mirror", help="half a run/walk cycle to the whole: second half mirrored, --keep parts unmirrored")
+    c.add_argument("sheet", help="the half cycle's sheet JSON (pxw or TexturePacker); image beside it")
+    c.add_argument("outdir")
+    c.add_argument("--keep", help="mask PNG (frame size, opaque = keep): asymmetric parts restored unmirrored")
+    c.add_argument("--name", default="cycle")
+    c.add_argument("--ms", type=int, default=100, help="frame duration written to the sheet JSON (default 100)")
+    c.set_defaults(fn=cmd_cycle_mirror)
     c = sub.add_parser("nineslice", help="9-slice gate: margins whose middle strips repeat exactly, stretched preview")
     c.add_argument("input", help="the panel, button or frame PNG")
     c.add_argument("--margins", help="L,T,R,B to check (default: the smallest margins that repeat exactly)")

@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-7 · 2026-12-05 · 1.8.0: `cycle-mirror` (saint11 harvest)
+- because: saint11 TopDownRun and Walk cards: the second half of a run is a mirror of the first except hair and other asymmetric parts; pixelwright had no such generator.
+- what: `pxw.py cycle-mirror half.json out [--keep mask.png]` appends each frame mirrored left to right; pixels under --keep are restored unmirrored and their mirror image cleared; gate: kept pixels exact, warns when every frame is its own mirror.
+- files: pxw.py (cmd_cycle_mirror, header, VERSION), tests/test_pxw.py (TestCycleMirror), SKILL.md, plugin.json
+
 ### C-20261205-6 · 2026-12-05 · 1.7.0: `glitch` loop (saint11 harvest)
 - because: saint11 Glitch and Holograms cards: strip displacement, bad V-sync with bars, scanlines, one noise and one blank frame per loop; pixelwright had no glitch effect.
 - what: `pxw.py glitch sprite.png out [--frames 10] [--amount 3] [--seed 0] [--no-noise] [--no-blank]` writes a seeded looping strip in the sprite's own colours; gates: no new colours, every non-noise middle frame differs from the still.
