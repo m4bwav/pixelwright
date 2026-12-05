@@ -2913,5 +2913,53 @@ class TestCycleMirror(unittest.TestCase):
         self.assertEqual(self.cli("cycle-mirror", "h.json", "o", "--keep", "b.png")[0], 1)
 
 
+class TestLoopPlan(unittest.TestCase):
+    """loopplan: LCM period, a longer nearby set, spread offsets."""
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def test_plan(self):
+        code, res = self.cli("loopplan", "8", "12", "16", "--ms", "100")
+        self.assertEqual((code, res["period"], res["coprime"]), (0, 48, False))
+        p = 1
+        for n in res["suggest"]:
+            p = p * n // math.gcd(p, n)
+        self.assertEqual(p, res["suggest_period"])
+        self.assertGreater(res["suggest_period"], 48 * 10)
+        self.assertTrue(all(abs(x - y) <= 2 for x, y in zip(res["suggest"], (8, 12, 16))))
+        self.assertEqual(res["period_s"], 4.8)
+        code, res = self.cli("loopplan", "7", "9", "--spread", "0", "--instances", "4")
+        self.assertEqual((res["suggest"], res["period"]), ([7, 9], 63))
+        self.assertEqual(sorted(res["instance_offsets"]["offsets"]), [0, 2, 4, 5])
+        self.assertEqual(self.cli("loopplan", "0", "4")[0], 2)
+
+
+class TestGlitchEdges(unittest.TestCase):
+    """glitch edge cases from the independent check: 1 px and 2x2 sprites pass, --amount 0 is a usage error."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def test_edges(self):
+        for w, h in ((1, 1), (2, 2), (1, 6)):
+            a = np.zeros((h, w, 4), np.uint8)
+            a[..., :3] = (200, 40, 40)
+            a[..., 3] = 255
+            a[0, 0, :3] = (20, 20, 90)
+            Image.fromarray(a).save(self.dir / "s.png")
+            for seed in range(4):
+                code, res = self.cli("glitch", "s.png", "o", "--seed", str(seed))
+                self.assertEqual(code, 0, (w, h, seed, res))
+        self.assertEqual(self.cli("glitch", "s.png", "o", "--amount", "0")[0], 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

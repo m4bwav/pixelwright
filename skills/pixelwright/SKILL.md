@@ -49,8 +49,8 @@ behind them: make's [recipe.md](../pixelwright-make/references/recipe.md) and an
 
 Motion: `squash` (each frame's opaque area against the rest frame; one-axis squash flagged). Effects: `shine`
 (slanted band sweep, palette plus one colour), `glitch` (seeded strip, V-sync, scanline, noise and blank frames,
-no new colours). Cycles: `cycle-mirror` (half a run or walk to the whole, `--keep` parts unmirrored). Rules
-behind them:
+no new colours). Cycles: `cycle-mirror` (half a run or walk to the whole, `--keep` parts unmirrored), `loopplan` (combined period of part
+loops, longer nearby lengths, start offsets for copies). Rules behind them:
 animate's [effects.md](../pixelwright-animate/references/effects.md).
 
 ## Tutorial cards

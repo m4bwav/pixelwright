@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-8 · 2026-12-05 · 1.9.0: `loopplan`; glitch edge fixes (saint11 harvest)
+- because: saint11 loop, indoors and Water cards: overlap part loops of different lengths so the repeat hides, and start copies at different phases; independent check of glitch 1.7.0 found crashes on 1 px sprites and --amount 0 and a 2x2 sprite that never passed.
+- what: `pxw.py loopplan 8 12 16 [--spread 2] [--instances K] [--ms 100]` prints the combined period (LCM), the lengths within --spread of each with the longest period, and spread start offsets. glitch: --amount under 1 is a usage error, the corrupt block fits 1 px sprites, the V-sync jump fits short sprites, and a frame that comes out unchanged is redrawn with another kind.
+- files: pxw.py (cmd_loopplan, _lcm_all, cmd_glitch, _glitch_frame, header, VERSION), tests/test_pxw.py (TestLoopPlan, TestGlitchEdges), SKILL.md, plugin.json
+
 ### C-20261205-7 · 2026-12-05 · 1.8.0: `cycle-mirror` (saint11 harvest)
 - because: saint11 TopDownRun and Walk cards: the second half of a run is a mirror of the first except hair and other asymmetric parts; pixelwright had no such generator.
 - what: `pxw.py cycle-mirror half.json out [--keep mask.png]` appends each frame mirrored left to right; pixels under --keep are restored unmirrored and their mirror image cleared; gate: kept pixels exact, warns when every frame is its own mirror.
