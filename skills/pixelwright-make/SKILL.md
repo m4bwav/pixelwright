@@ -69,7 +69,7 @@ Choosing:
 - **Outline**: `selective` (a darker shade of each edge pixel's own colour, lighter on the lit side) suits dark or
   neutral backgrounds; on light or busy ones it breaks up, so use `auto` (the darkest palette colour all round); a
   colour forces one; `selective` with `"light": "none"` gives a coloured outline. A render that already has an
-  outline: `thin` first, and no new outline. `"corners": true` makes its lines pixel-perfect.
+  outline: `thin` first, and no new outline. `"corners": true` (pixel-perfect) or `"square_lines": true` (4-connected).
 - **Background with holes**: a ring, a handle or a gap between arm and body keeps the background colour inside;
   `{"background": {"holes": 4}}` clears those too (a window meant to show sky: leave it off).
 - **Render on a key colour** (green or magenta screen): `{"background": {"key": "green"}}` or `pxw.py bg in out

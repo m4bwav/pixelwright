@@ -54,7 +54,7 @@ loops, longer nearby lengths, start offsets for copies), `gait --quad LH LF RH R
 behind them:
 animate's [effects.md](../pixelwright-animate/references/effects.md).
 Colour: `ramp --check pal --material metal|ice|slime` (material rules: metal lights cool and grey, darks warm; ice six cool steps to snow; slime four tones with a hard highlight).
-Lines: `lines` (step rhythm at any angle: regular, repeating pattern, curve or broken; `--color` flags 2x2 thick spots).
+Lines: `lines` (step rhythm at any angle: regular, repeating pattern, curve or broken; `--color` flags 2x2 thick spots); `aa` (halftone values, no anti-alias on 1:1 steps, concentric bands); `tells --colour` (hue families, loud share).
 Top-down: `ysort` (sort offset where a prop meets the ground; `--split` cuts tall or L-shaped props into pieces, `--span` caps a slope's drift, `--overhang` joins arms and canopies to their post, `--float` for hovering ones).
 
 ## Tutorial cards

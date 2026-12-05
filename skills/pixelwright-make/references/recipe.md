@@ -1,6 +1,7 @@
 # Make recipe and commands
 
 <!-- Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh -->
+<!-- harvestwright: grimoire-antialias, grimoire-color, grimoire-lines, grimoire-shading, grimoire-export https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (the pixel-grimoire rules below; written fresh) -->
 
 Back to [SKILL.md](../SKILL.md).
 
@@ -161,6 +162,21 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
 - Lines: keep a regular step pattern (1-1-2-1-1-2, not 1-3-1-2); on a curve the steps shrink toward the
   flattest part. No 2x2 block of one colour inside a line.
 - Backgrounds: the sky takes 2 colours or fewer, a far layer 3; far layers carry less contrast than near ones.
+
+## Anti-alias, colour, shading and export (pixel-grimoire posts, 2026-12-05)
+
+- Anti-alias only steps of 2 px or longer, its value between the two colours it joins, strip as long as the step;
+  look for parallel bands after shading and turn the gradient to follow the slope. `aa` flags a halftone outside
+  its two colours' values, anti-alias on 1:1 steps, and concentric bands.
+- Keep big areas muted with saturation in small details, and at most about 3 hue families; `tells --colour`
+  reports both (warnings only).
+- Shade from one chosen light: each flat face gets one colour, curved faces ramp only along the light, and
+  `aw_pixel.pillow: true` in the make report means the shading follows the outline; repaint it.
+- Coloured inner lines, black silhouette: keep the outer outline black (double it from 64 px up) and give inner
+  lines a darker shade of the darker neighbouring fill; keep lines dark between very different shapes.
+  `clean --square-lines` fills diagonal-only joins (the mirror of `--corners`).
+- Export: engine files stay 1x PNG (the engine scales, sequences or sheets, never video or JPEG); previews scale by
+  a whole number only, and to fit a slot use the largest whole scale below and pad the canvas.
 
 ## Built-in palettes
 
