@@ -49,7 +49,8 @@ behind them: make's [recipe.md](../pixelwright-make/references/recipe.md) and an
 
 Motion: `squash` (each frame's opaque area against the rest frame; one-axis squash flagged). Effects: `shine`
 (slanted band sweep, palette plus one colour), `glitch` (seeded strip, V-sync, scanline, noise and blank frames,
-no new colours). Cycles: `cycle-mirror` (half a run or walk to the whole, `--keep` parts unmirrored), `loopplan` (combined period of part
+no new colours), `rain` (transparent loop of held, phase-offset streaks in faint shades with a rogue drop; `--bg`
+gates contrast). Cycles: `cycle-mirror` (half a run or walk to the whole, `--keep` parts unmirrored), `loopplan` (combined period of part
 loops, longer nearby lengths, start offsets for copies), `gait --quad LH LF RH RF` (four leg layers: walk footfall order). Rules
 behind them:
 animate's [effects.md](../pixelwright-animate/references/effects.md).

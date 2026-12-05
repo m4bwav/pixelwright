@@ -9,6 +9,7 @@
 # harvestwright: saint11-gait-quad https://saint11.art/blog/pixel-art-tutorials/#4LegsWalk blog - 2026-12-05 (gait --quad; written fresh)
 # harvestwright: saint11-ramp-material https://saint11.art/blog/pixel-art-tutorials/#Metal blog - 2026-12-05 (ramp --material; written fresh)
 # harvestwright: saint11-line-rhythm https://saint11.art/blog/pixel-art-tutorials/#Fundamentals2 blog - 2026-12-05 (lines; written fresh)
+# harvestwright: sadfacerl-rain https://www.deviantart.com/sadfacerl/art/Animation-Tutorial---Rain-794696393 blog - 2026-12-05 (rain, rain_frames; written fresh)
 # harvestwright: saint11-ysort https://saint11.art/blog/pixel-art-tutorials/#TopDownTricks blog - 2026-12-05 (ysort; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
@@ -145,7 +146,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.16.0"
+VERSION = "1.17.0"
 
 try:
     import numpy as np
@@ -8855,6 +8856,120 @@ def _glitch_frame(k, img, op, pal, dark, light, ys, rng, amount):
     return f
 
 
+def _rain_shades(base, n, lift, rogue_lift):
+    """n colours from just above base up to base + lift in OKLab lightness, plus a brighter rogue colour."""
+    lab = oklab(np.asarray(base, np.float64))
+    cols = []
+    for k in list(range(1, n + 1)) + [None]:
+        l2 = lab.copy()
+        l2[0] = min(1.0, lab[0] + (lift * k / n if k else rogue_lift))
+        cols.append(np.clip(np.round(oklab_to_rgb(l2)), 0, 255).astype(np.uint8))
+    return cols[:-1], cols[-1]
+
+
+def rain_frames(w, h, drops, shades, length, positions, hold, step, slant, rogue, seed, extra=0):
+    """Transparent rain overlay frames (positions*hold of them) that tile on both axes and loop. Each drop is one
+    diagonal streak that crosses `positions` spots, `step` rows apart, holding each for `hold` frames; copies of the
+    same drop start on different frames. Rogue drops show for one frame only. Returns frames and a log."""
+    rng = np.random.default_rng(seed)
+    cyc = positions * hold
+    x0 = rng.integers(0, w, drops)
+    y0 = rng.integers(0, h, drops)
+    ph = rng.integers(0, cyc, drops)
+    sh = rng.integers(0, len(shades), drops)
+    rg = [(int(rng.integers(0, w)), int(rng.integers(0, h)), int(rng.integers(0, cyc))) for _ in range(rogue)]
+    frames = []
+    for f in range(cyc + extra):
+        a = np.zeros((h, w, 4), np.uint8)
+        for d in range(drops):
+            p = ((f + ph[d]) // hold) % positions
+            for j in range(length):
+                y = (y0[d] + p * step + j) % h
+                x = (x0[d] - slant * (p * step + j)) % w
+                a[y, x] = (*shades[sh[d]], 255)
+        frames.append(a)
+    return frames, rg
+
+
+def cmd_rain(a):
+    """Rain overlay loop (SadfaceRL's rain card, written fresh): one short diagonal streak moved through a few spots,
+    each held several frames, copied with phase offsets in 2-3 shades only just lighter than the scene, plus rogue
+    one-frame drops. Writes rain.png + rain.json (transparent strip that tiles); with --bg also loop.gif and contrast."""
+    # harvestwright: sadfacerl-rain https://www.deviantart.com/sadfacerl/art/Animation-Tutorial---Rain-794696393 blog - 2026-12-05 (rain; written fresh)
+    need_deps()
+    bg = load_u8(a.bg) if a.bg else None
+    if bg is not None:
+        h, w = bg.shape[:2]
+    else:
+        try:
+            w, h = (int(v) for v in a.size.lower().split("x"))
+        except ValueError:
+            out(dict(ok=False, error="--size must be WxH"), 2)
+    if min(a.drops, a.shades, a.len, a.positions, a.hold) < 1 or a.rogue < 0 or w < 2 or h < 2:
+        out(dict(ok=False, error="drops, shades, len, positions, hold must be >= 1; rogue >= 0"), 2)
+    step = a.step or 2 * a.len
+    if a.base:
+        base = parse_rgb(a.base)
+    elif bg is not None:
+        base = np.median(bg[..., :3].reshape(-1, 3), axis=0)
+    else:
+        base = parse_rgb("2E3A4E")
+    shades, rogue_col = _rain_shades(base, a.shades, a.lift, a.rogue_lift)
+    frames, rg = rain_frames(w, h, a.drops, shades, a.len, a.positions, a.hold, step, a.slant, a.rogue, a.seed)
+    for x, y, f in rg:
+        for j in range(a.len):
+            frames[f][(y + j) % h, (x - a.slant * j) % w] = (*rogue_col, 255)
+    cyc = a.positions * a.hold
+    clean, _ = rain_frames(w, h, a.drops, shades, a.len, a.positions, a.hold, step, a.slant, 0, a.seed, extra=1)
+    loops = bool(np.array_equal(clean[cyc], clean[0]))  # the frame after the last one is the first again
+    o = Path(a.outdir)
+    res = dict(ok=True, out=[(o / f"{a.name}.png").as_posix(), (o / f"{a.name}.json").as_posix()], size=[w, h],
+               frames=cyc, positions=a.positions, hold=a.hold, step=step, drops=a.drops,
+               shades=[_hex(c) for c in shades], rogue_colour=_hex(rogue_col), rogue_frames=sorted(f for _, _, f in rg),
+               loops=loops)
+    if bg is not None and a.adapt:  # each drop pixel lifts the scene pixel under it by its shade's step
+        lab = oklab(bg[..., :3].astype(np.float64))
+        steps = {tuple(int(v) for v in c): a.lift * (k + 1) / len(shades) for k, c in enumerate(shades)}
+        steps[tuple(int(v) for v in rogue_col)] = a.rogue_lift
+        for fr in frames:
+            for c, dl0 in steps.items():
+                m = (fr[..., 3] > 0) & (fr[..., :3] == c).all(-1)
+                if m.any():
+                    l2 = lab[m].copy()
+                    l2[:, 0] = np.minimum(1.0, l2[:, 0] + dl0)
+                    fr[m, :3] = np.clip(np.round(oklab_to_rgb(l2)), 0, 255).astype(np.uint8)
+        res["adapt"] = True
+    if bg is not None:
+        L = oklab(bg[..., :3].astype(np.float64))[..., 0]
+        dl = []
+        ims = []
+        for fr in frames:
+            m = fr[..., 3] > 0
+            dl.append(oklab(fr[m][:, :3].astype(np.float64))[:, 0] - L[m])
+            c = bg.copy()
+            c[m] = fr[m]
+            ims.append(Image.fromarray(c[..., :3]).resize((w * a.scale, h * a.scale), Image.NEAREST))
+        dl = np.concatenate(dl) if dl else np.zeros(1)
+        _save_strip(frames, o, a.name, a.ms)
+        ims[0].save(o / "loop.gif", save_all=True, append_images=ims[1:], duration=a.ms, loop=0)
+        mean = float(dl.mean())
+        darker = float((dl <= 0).mean())
+        warn = []
+        if mean > a.max_lift:
+            warn.append(f"drops too bright (mean lift {mean:.3f} > {a.max_lift}): reads as scratches")
+        if darker > 0.25:
+            warn.append(f"{darker:.0%} of drop pixels are darker than the scene under them: lower --lift or set --base")
+        res.update(gif=(o / "loop.gif").as_posix(), contrast=dict(mean_lift=round(mean, 4),
+                   max_lift=round(float(dl.max()), 4), darker_share=round(darker, 4)), warnings=warn)
+        res["ok"] = loops and not warn
+    else:
+        if a.adapt:
+            out(dict(ok=False, error="--adapt needs --bg"), 2)
+        _save_strip(frames, o, a.name, a.ms)
+        res["ok"] = loops
+    out(res, 0 if res["ok"] else 1)
+
+
 def cmd_glitch(a):
     """Glitch loop with no new colours: horizontal strip shifts, a V-sync jump with a bar in the darkest or lightest
     colour, scanline shift, one noise frame (the sprite's own colours shuffled) and one blank frame per loop. Seeded;
@@ -10012,6 +10127,28 @@ def main(argv=None):
     c.add_argument("--rest", type=int, default=0, help="index of the rest (undeformed) frame (default 0)")
     c.add_argument("--tol", type=float, default=0.15, help="largest allowed area drift and one-axis change (default 0.15)")
     c.set_defaults(fn=cmd_squash)
+    c = sub.add_parser("rain", help="rain overlay loop: streaks held per spot, phase-offset copies, 2-3 faint shades, rogue drops")
+    c.add_argument("outdir")
+    c.add_argument("--bg", help="scene PNG: sets the size and base colour, adds loop.gif and a contrast check")
+    c.add_argument("--size", default="64x64", help="WxH when no --bg (default 64x64)")
+    c.add_argument("--drops", type=int, default=40)
+    c.add_argument("--shades", type=int, default=3, help="drop shades (default 3)")
+    c.add_argument("--len", type=int, default=3, help="streak length in px (default 3)")
+    c.add_argument("--positions", type=int, default=4, help="spots one drop crosses (default 4)")
+    c.add_argument("--hold", type=int, default=3, help="frames each spot is held (default 3; cycle = positions x hold)")
+    c.add_argument("--step", type=int, help="rows between spots (default 2 x len)")
+    c.add_argument("--slant", type=int, default=1, help="x shift left per row; 0 = straight down (default 1)")
+    c.add_argument("--rogue", type=int, default=1, help="one-frame drops in a brighter colour (default 1)")
+    c.add_argument("--base", help="colour the shades lift from (hex; default the scene median, else 2E3A4E)")
+    c.add_argument("--lift", type=float, default=0.08, help="OKLab lightness of the lightest shade over base (default 0.08)")
+    c.add_argument("--rogue-lift", type=float, default=0.2)
+    c.add_argument("--adapt", action="store_true", help="with --bg: each drop lifts the scene pixel under it (gradients, bright spots)")
+    c.add_argument("--max-lift", type=float, default=0.15, help="warn when drops average more lift than this over the scene")
+    c.add_argument("--seed", type=int, default=0)
+    c.add_argument("--name", default="rain")
+    c.add_argument("--ms", type=int, default=100, help="frame duration (default 100)")
+    c.add_argument("--scale", type=int, default=4, help="loop.gif scale")
+    c.set_defaults(fn=cmd_rain)
     c = sub.add_parser("shine", help="slanted white band sweeping across a sprite's opaque pixels; palette plus one colour")
     c.add_argument("input")
     c.add_argument("outdir")

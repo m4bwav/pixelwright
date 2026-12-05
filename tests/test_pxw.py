@@ -2840,6 +2840,59 @@ class TestShine(unittest.TestCase):
         self.assertEqual(self.cli("shine", "e.png", "o2")[0], 1)
 
 
+class TestRain(unittest.TestCase):
+    """rain: held positions, phase offsets, faint shades, one-frame rogue drops, a real loop, a contrast gate."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def test_overlay(self):
+        code, res = self.cli("rain", "o", "--size", "32x24", "--drops", "1", "--rogue", "0", "--len", "3")
+        self.assertEqual(code, 0, res)
+        self.assertEqual((res["frames"], res["step"], res["loops"]), (12, 6, True))
+        sheet = np.array(Image.open(self.dir / "o" / "rain.png"))
+        fr = [sheet[:, 32 * i:32 * (i + 1), 3] > 0 for i in range(12)]
+        self.assertTrue(all(f.sum() == 3 for f in fr))
+        spots = [tuple(map(tuple, np.argwhere(f))) for f in fr]
+        self.assertEqual(len(set(spots)), 4)  # four positions
+        runs = sum(1 for i in range(12) if spots[i] != spots[i - 1])
+        self.assertEqual(runs, 4)  # each held for three frames, wrapping cleanly
+        code, res = self.cli("rain", "o2", "--size", "32x24", "--drops", "20", "--rogue", "2", "--seed", "3")
+        self.assertEqual(len(res["shades"]), 3)
+        sheet = np.array(Image.open(self.dir / "o2" / "rain.png"))
+        rog = tuple(int(res["rogue_colour"][i:i + 2], 16) for i in (0, 2, 4))
+        hits = [int((sheet[:, 32 * i:32 * (i + 1), :3] == rog).all(-1).sum() > 0) for i in range(12)]
+        self.assertEqual(sum(hits), len(set(res["rogue_frames"])))
+        self.assertEqual(self.cli("rain", "o3", "--size", "32x24", "--seed", "3", "--drops", "20", "--rogue", "2")[1]["shades"],
+                         res["shades"])
+
+    def test_contrast_gate(self):
+        a = np.zeros((24, 32, 4), np.uint8)
+        a[..., :3], a[..., 3] = (40, 50, 70), 255
+        Image.fromarray(a).save(self.dir / "s.png")
+        code, res = self.cli("rain", "o", "--bg", "s.png")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["contrast"]["darker_share"], 0.0)
+        self.assertTrue((self.dir / "o" / "loop.gif").exists())
+        self.assertEqual(self.cli("rain", "o", "--bg", "s.png", "--lift", "0.4")[0], 1)
+        a[:12, :, :3] = (220, 200, 160)  # bright half: drops lifted from the median vanish there
+        Image.fromarray(a).save(self.dir / "s2.png")
+        code, res = self.cli("rain", "o", "--bg", "s2.png", "--base", "282E3C")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("darker" in w for w in res["warnings"]))
+        code, res = self.cli("rain", "o", "--bg", "s2.png", "--adapt")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["contrast"]["darker_share"], 0.0)
+        self.assertEqual(self.cli("rain", "o", "--adapt")[0], 2)
+        self.assertEqual(self.cli("rain", "o", "--size", "nope")[0], 2)
+
+
 class TestGlitch(unittest.TestCase):
     """glitch: no new colours, still ends, one noise and one blank frame, every middle frame differs, seeded."""
 
