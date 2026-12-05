@@ -2694,5 +2694,11 @@ class SlynyrdAnimTest(Base):
         self.assertEqual((code, res["new_colours"]), (0, []))
 
 
+class SlynyrdFixTest(Base):
+    def test_parallax_zero_width_rejected(self):
+        code, res = self.run_sw("parallax", "--width", 0, "--plan")
+        self.assertEqual(code, 2, res)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

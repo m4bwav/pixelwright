@@ -4,6 +4,16 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-2 · 2026-12-05 · 1.3.1: fixes from an independent check of 1.3.0
+- because: a verifier found six faults in the SLYNYRD commands.
+- what: `isocircle --w` under 2 and `screen` with a zero or negative size (or tile) are usage errors (exit 2), not
+  tracebacks; `parallax --width` under 1 is a usage error; `screen` adds `no_exact_scale` (warning and error, exit
+  1) when the native size scales exactly onto none of the displays; `isolines` fails the line next to a 1 px
+  wobble that the walk cut out as a tiny off-rhythm piece (`jags`), and no longer counts a flat run with a corner
+  pixel as a 5th diagonal on odd-height diamonds (32x16 and 32x17 diamonds give 4 segments, 0 fails).
+- files: pxw.py (`isoline_report`, `_run_segments`, `cmd_isocircle`, `cmd_screen`, `cmd_parallax`, `VERSION`),
+  tests/test_make.py (TestSlynyrdFixes, 5 tests), tests/test_pxw.py (SlynyrdFixTest), plugin.json.
+
 ### C-20261205-1 · 2026-12-05 · 1.3.0: SLYNYRD harvest (ramp shape, wheel palettes, iso lines, NES budgets, flash, parallax, strike, screen)
 - because: technique harvest of the SLYNYRD Pixelblog (slynyrd.com; all rights reserved, so every rule is
   paraphrased and every line written fresh from the harvest notes). Gaps it found: no ramp-shape check beyond
