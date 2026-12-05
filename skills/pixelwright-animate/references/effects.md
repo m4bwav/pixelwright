@@ -1,4 +1,5 @@
 # Effects
+<!-- harvestwright: sadfacerl-rain https://www.deviantart.com/sadfacerl/art/Animation-Tutorial---Rain-794696393 blog - 2026-12-05 (TestRain / Weather; written fresh) -->
 
 Checked 2026-10-23 against `sw.py` 0.5.0 (`pxw.py` since 0.6.0). Every track: `effect`, `region`, optional `curve` (one value per frame;
 missing = 1.0 every frame). Tracks run in order on a copy of the still, so a later track sees an earlier one's
@@ -146,6 +147,16 @@ What reviewers and failed gates taught. Read before writing tracks.
   factor, and start repeated copies on random frames, so the whole scene repeats far less often.
 - **Easing**: linear motion reads dull; ease in and out, and for attacks skip the middle frame (anticipation, then
   the strike already past its middle).
+
+## Weather
+
+- **Rain** (`pxw.py rain OUTDIR [--bg scene.png]`): one 3 to 4 px diagonal streak crosses about 4 spots, each held
+  3 frames (12 frames at 100 ms). Fill the sky by starting copies of that one drop on different frames, not by
+  animating new drops. Keep drops only just lighter than the scene and in 2 or 3 shades; one rogue drop that
+  shows for a single frame in a brighter colour adds life. The strip is transparent and tiles, so it overlays any
+  scene; `--bg` warns when drops are too bright or vanish against light parts of the scene (then set `--base`,
+  or `--adapt` to lift the scene pixel under each drop, for gradients and bright spots; the strip then fits that scene only).
+  Method after SadfaceRL's rain card (CC BY-NC-ND 3.0), written fresh.
 
 ## Natural construction
 
