@@ -100,6 +100,7 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              steps, concentric bands (exit 1 on a flag)
   lines   <sprite.png> [--color HEX] [--min-len 6]            line step rhythm at any angle (regular, repeating
                                                              pattern, curve or broken); 2x2 thick spots
+  clusters <sprite.png> [--small 2] [--max-orphans 0]       cluster noise: orphans, small clusters, weak links
   ysort   <prop.png> [--split] [--tol 2] [--float H] [--slices dir]  y-sort offset at the ground contact;
                                                              tall or L-shaped props split into pieces
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
@@ -144,7 +145,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.15.0"
+VERSION = "1.16.0"
 
 try:
     import numpy as np
@@ -8479,6 +8480,63 @@ def cmd_lines(a):
     out(res, 0 if ok else 1)
 
 
+def cmd_clusters(a):
+    """Cluster noise report (Pixel Grimoire part 2): a cluster is a run of same-colour pixels joined on any of the 8
+    sides. Counts clusters per colour and per 100 opaque px, orphans (one-pixel clusters, positions listed),
+    small clusters (up to --small px) and weak links: two same-colour pixels touching only at a corner, with
+    neither shared side neighbour in that colour. Fails on more orphans than --max-orphans (keep the ones that
+    are meant, like eyes or stars, by raising it)."""
+    # harvestwright: grimoire-clusters https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-2-bcd705cb04d7 blog - 2026-12-05 (written fresh from notes)
+    need_deps()
+    img = load_u8(a.input)
+    if img.shape[2] == 3:
+        img = np.dstack([img, np.full(img.shape[:2], 255, np.uint8)])
+    k = _key(img)
+    op = img[..., 3] > 0
+    h, w = k.shape
+    lab = np.full((h, w), -1, np.int64)
+    sizes, colours, firsts = [], [], []
+    for y0, x0 in zip(*np.nonzero(op)):
+        if lab[y0, x0] >= 0:
+            continue
+        n, c, st = len(sizes), k[y0, x0], [(y0, x0)]
+        lab[y0, x0] = n
+        cnt = 0
+        while st:
+            y, x = st.pop()
+            cnt += 1
+            for dy, dx in N8:
+                yy, xx = y + dy, x + dx
+                if 0 <= yy < h and 0 <= xx < w and lab[yy, xx] < 0 and op[yy, xx] and k[yy, xx] == c:
+                    lab[yy, xx] = n
+                    st.append((yy, xx))
+        sizes.append(cnt); colours.append(int(c)); firsts.append([int(x0), int(y0)])
+    def hexc(c):  # alpha shown when not opaque: a different alpha is a different cluster colour
+        h_ = "#%02x%02x%02x" % ((c >> 24) & 255, (c >> 16) & 255, (c >> 8) & 255)
+        return h_ if c & 255 == 255 else h_ + "%02x" % (c & 255)
+    weak = []
+    for y in range(h - 1):
+        for x in range(w):
+            for dx in (1, -1):
+                xx = x + dx
+                if (0 <= xx < w and op[y, x] and op[y + 1, xx] and k[y, x] == k[y + 1, xx]
+                        and k[y, xx] != k[y, x] and k[y + 1, x] != k[y, x]):
+                    weak.append([x, y, xx, y + 1])
+    per = {}
+    for s_, c in zip(sizes, colours):
+        e = per.setdefault(hexc(c), {"clusters": 0, "orphans": 0})
+        e["clusters"] += 1
+        e["orphans"] += s_ == 1
+    orph = [dict(at=f, colour=hexc(c)) for s_, c, f in zip(sizes, colours, firsts) if s_ == 1]
+    nop = int(op.sum())
+    res = dict(file=a.input, opaque=nop, clusters=len(sizes),
+               per_100px=round(100 * len(sizes) / nop, 1) if nop else 0,
+               orphans=len(orph), small=sum(1 for s_ in sizes if 1 < s_ <= a.small), weak_links=len(weak),
+               colours=per, orphan_at=orph[:50], weak_at=weak[:50])
+    res["ok"] = len(orph) <= a.max_orphans
+    out(res, 0 if res["ok"] else 1)
+
+
 def cmd_ysort(a):
     """Y-sort offsets for a top-down prop (saint11's TopDownTricks card): draw order = y + offset, the offset at
     the row where the object meets the ground. Each column's lowest opaque row is its ground contact; neighbouring
@@ -9995,6 +10053,11 @@ def main(argv=None):
     c.add_argument("--color", help="check only lines of this colour (hex or R,G,B); also flags 2x2 thick spots")
     c.add_argument("--min-len", type=int, default=6, help="shortest segment checked, in px (default 6)")
     c.set_defaults(fn=cmd_lines)
+    c = sub.add_parser("clusters", help="cluster noise: clusters per colour, orphans, small clusters, weak corner links")
+    c.add_argument("input")
+    c.add_argument("--small", type=int, default=2, help="largest cluster counted as small (default 2)")
+    c.add_argument("--max-orphans", type=int, default=0, help="orphans allowed before failing (default 0)")
+    c.set_defaults(fn=cmd_clusters)
     c = sub.add_parser("ysort", help="y-sort offset where a prop meets the ground; tall or L-shaped props split into pieces")
     c.add_argument("input")
     c.add_argument("--split", action="store_true", help="split where the ground contact row jumps by more than --tol")
