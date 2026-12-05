@@ -8,6 +8,7 @@
 # harvestwright: saint11-fx-blank https://saint11.art/blog/pixel-art-tutorials/#Electric blog - 2026-12-05 (fxcheck --allow-blank, inner_blank; written fresh)
 # harvestwright: saint11-gait-quad https://saint11.art/blog/pixel-art-tutorials/#4LegsWalk blog - 2026-12-05 (gait --quad; written fresh)
 # harvestwright: saint11-ramp-material https://saint11.art/blog/pixel-art-tutorials/#Metal blog - 2026-12-05 (ramp --material; written fresh)
+# harvestwright: saint11-line-rhythm https://saint11.art/blog/pixel-art-tutorials/#Fundamentals2 blog - 2026-12-05 (lines; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
@@ -91,6 +92,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              mirrored, masked asymmetric parts kept unmirrored
   loopplan <n> <n>... [--spread 2] [--instances K] [--ms 100]  combined period of part loops, nearby lengths
                                                              with the longest period, start offsets for copies
+  lines   <sprite.png> [--color HEX] [--min-len 6]            line step rhythm at any angle (regular, repeating
+                                                             pattern, curve or broken); 2x2 thick spots
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
                                                              first/last-frame stills on a floor strip for a
                                                              character action from an image-to-video model
@@ -133,7 +136,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.12.0"
+VERSION = "1.13.0"
 
 try:
     import numpy as np
@@ -8166,6 +8169,61 @@ def isoline_report(img, ratio=2, min_len=6, colour=None):
     return rows
 
 
+def _rhythm(inner):
+    """Kind of a line's inner step runs: regular (all equal), pattern (repeats with period 2 or 3, e.g. 2,2,3),
+    curve (steps only shrink, only grow, or shrink to a corner then grow), else broken."""
+    if len(inner) < 2 or len(set(inner)) == 1:
+        return "regular"
+    for per in (2, 3):
+        if len(inner) > per and all(inner[i] == inner[i + per] for i in range(len(inner) - per)):
+            return "pattern"
+    d = [b - a for a, b in zip(inner, inner[1:])]
+    k = 0
+    while k < len(d) and d[k] <= 0:
+        k += 1
+    if all(v >= 0 for v in d[k:]):
+        return "curve"
+    k = 0
+    while k < len(d) and d[k] >= 0:
+        k += 1
+    if all(v <= 0 for v in d[k:]) and all(v >= 0 for v in d[:k]) and not any(d[:k]):
+        return "curve"
+    return "broken"
+
+
+def cmd_lines(a):
+    """Line step rhythm for any angle (saint11's Fundamentals2 card): every edge (or every --color line) cut into
+    step segments; a segment whose inner steps are neither regular, a short repeating pattern nor a curve's
+    shrink-then-grow is broken. With --color, 2x2 blocks of the line colour (doubled lines, L-corners) are
+    thick spots."""
+    # harvestwright: saint11-line-rhythm https://saint11.art/blog/pixel-art-tutorials/#Fundamentals2 blog - 2026-12-05 (written fresh from notes)
+    need_deps()
+    img = load_u8(a.input)
+    m = _edge_mask(img, a.color)
+    rows, seen = [], set()
+    for chain in _walk_chains(m):
+        segs = _run_segments(chain)
+        if all(max(rr) == 1 for _, rr, _ in segs):
+            segs = _run_segments(chain, steep=True)
+        for st, rr, _ in segs:
+            if len(rr) < 3 or sum(rr) < a.min_len or max(rr) == 1 or (st, tuple(rr)) in seen:
+                continue
+            seen.add((st, tuple(rr)))
+            kind = _rhythm(rr[1:-1])
+            rows.append(dict(start=list(st), runs=rr, kind=kind, ok=kind != "broken"))
+    res = dict(file=a.input, segments=len(rows), broken=sum(1 for r in rows if not r["ok"]),
+               kinds={k: sum(1 for r in rows if r["kind"] == k) for k in ("regular", "pattern", "curve", "broken")})
+    res["failed"] = [r for r in rows if not r["ok"]]
+    thick = []
+    if a.color:
+        q = m[:-1, :-1] & m[1:, :-1] & m[:-1, 1:] & m[1:, 1:]
+        thick = [[int(x), int(y)] for y, x in zip(*np.nonzero(q))]
+        res["thick_spots"] = thick
+    ok = not res["failed"] and not thick
+    res["ok"] = ok
+    out(res, 0 if ok else 1)
+
+
 def cmd_isolines(a):
     """Diagonal edges keep a whole step rhythm (2:1 iso lines: every inner run exactly --ratio px); --tile checks
     a 2:1 diamond tile against the lattice and its own mirror images."""
@@ -9606,6 +9664,11 @@ def main(argv=None):
     c.add_argument("--seed", type=int, default=0)
     c.add_argument("--ms", type=int, default=0, help="frame duration, to report periods in seconds")
     c.set_defaults(fn=cmd_loopplan)
+    c = sub.add_parser("lines", help="line step rhythm at any angle: regular, repeating, curve or broken; thick spots")
+    c.add_argument("input")
+    c.add_argument("--color", help="check only lines of this colour (hex or R,G,B); also flags 2x2 thick spots")
+    c.add_argument("--min-len", type=int, default=6, help="shortest segment checked, in px (default 6)")
+    c.set_defaults(fn=cmd_lines)
     c = sub.add_parser("nineslice", help="9-slice gate: margins whose middle strips repeat exactly, stretched preview")
     c.add_argument("input", help="the panel, button or frame PNG")
     c.add_argument("--margins", help="L,T,R,B to check (default: the smallest margins that repeat exactly)")

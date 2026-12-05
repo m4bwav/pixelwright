@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-12 · 2026-12-05 · 1.13.0: `lines` step rhythm (saint11 harvest)
+- because: saint11 Fundamentals2 card: regular lines keep one step length, irregular ones repeat a pattern (2,2,3), curves shorten to the corner then lengthen, L-corners make thick spots; only iso diagonals were checked (isolines).
+- what: `pxw.py lines sprite.png [--color HEX] [--min-len 6]` cuts edges (or one line colour) into step segments and labels each regular, pattern, curve or broken; broken segments and, with --color, 2x2 thick spots fail.
+- files: pxw.py (cmd_lines, _rhythm, parser, header, VERSION), tests/test_make.py (TestLines), SKILL.md, plugin.json
+
 ### C-20261205-11 · 2026-12-05 · 1.12.0: `ramp --material` (saint11 harvest)
 - because: saint11 Metal, Ice and Goo cards: metal lights cooler and greyer than its darks with a strong backlight, a six-step ice ramp topped by snow white, four slime tones with a hard specular; ramp --check knew no materials.
 - what: `ramp --check pal --material metal|ice|slime` gates the material rules instead of the chalky/burn flags (those stay in the JSON as info) and lists each failed rule; plain --check is unchanged.

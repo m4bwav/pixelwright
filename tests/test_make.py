@@ -1606,5 +1606,47 @@ class TestRampMaterial(unittest.TestCase):
         self.assertEqual(self.check(["104020", "208840", "50d060", "60e070"], "slime")[0], 1)
 
 
+class TestLines(unittest.TestCase):
+    """lines: regular, 2-2-3 pattern and curve pass; a broken rhythm and a thick spot fail; _rhythm kinds."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(PXW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def line(self, runs, name, extra=None):
+        a = np.zeros((40, 60, 4), np.uint8)
+        x, y = 1, 1
+        for r in runs:
+            a[y, x:x + r] = (0, 0, 0, 255)
+            x += r
+            y += 1
+        for ex, ey in extra or []:
+            a[ey, ex] = (0, 0, 0, 255)
+        Image.fromarray(a).save(self.dir / name)
+        return name
+
+    def test_kinds(self):
+        self.assertEqual(pxw._rhythm([3, 3, 3]), "regular")
+        self.assertEqual(pxw._rhythm([2, 2, 3, 2, 2, 3]), "pattern")
+        self.assertEqual(pxw._rhythm([5, 4, 2, 1]), "curve")
+        self.assertEqual(pxw._rhythm([2, 4, 1, 3, 2]), "broken")
+
+    def test_cli(self):
+        code, res = self.cli("lines", self.line([3, 3, 3, 3, 3, 3], "r.png"), "--color", "000000")
+        self.assertEqual((code, res["kinds"]["regular"]), (0, 1))
+        code, res = self.cli("lines", self.line([2, 2, 2, 3, 2, 2, 3, 2, 2], "p.png"), "--color", "000000")
+        self.assertEqual((code, res["kinds"]["pattern"]), (0, 1))
+        code, res = self.cli("lines", self.line([2, 2, 4, 1, 3, 2, 2], "b.png"), "--color", "000000")
+        self.assertEqual((code, res["broken"]), (1, 1))
+        code, res = self.cli("lines", self.line([3, 3, 3, 3, 3], "t.png", extra=[(1, 2), (2, 2)]), "--color", "000000")
+        self.assertEqual(code, 1)
+        self.assertTrue(res["thick_spots"])
+
+
 if __name__ == "__main__":
     unittest.main()
