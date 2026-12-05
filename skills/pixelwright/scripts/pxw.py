@@ -30,9 +30,9 @@
 # harvestwright: sg-pixel-unfake https://github.com/aldegad/sprite-gen/blob/main/docs/pixel-unfake.md tier - 2026-12-03 (snap --pitch-fallback runlen; Apache-2.0, clean room)
 # harvestwright: sg-loop-repair https://github.com/aldegad/sprite-gen/blob/main/docs/loop-repair.md tier - 2026-12-03 (loopcheck, fxcheck --loop, find-loop velocity; Apache-2.0, clean room)
 # harvestwright: sg-breathe-recolor https://github.com/aldegad/sprite-gen/blob/main/docs/breathing.md tier - 2026-12-03 (idle-breathe; Apache-2.0, clean room)
-# harvestwright: grimoire-antialias https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (aa; all rights reserved, written fresh from notes)
-# harvestwright: grimoire-color https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (tells --colour; written fresh from notes)
-# harvestwright: grimoire-lines https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (clean --square-lines; all rights reserved, written fresh from notes)
+# harvestwright: grimoire-antialias https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-4-ff4bfcd2d085 blog - 2026-12-05 (aa; all rights reserved, written fresh from notes)
+# harvestwright: grimoire-color https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-6-a74f562a4056 blog - 2026-12-05 (tells --colour; written fresh from notes)
+# harvestwright: grimoire-lines https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-7-e504bfa4ddf2 blog - 2026-12-05 (clean --square-lines; all rights reserved, written fresh from notes)
 """pxw.py (pixelwright): real pixel art made from a render, and sprite animation made in code from a still.
 
 Make: a render or drawing is snapped to its true pixel grid, its background removed, its colours locked to a
@@ -5142,7 +5142,7 @@ def tells_metrics(img, tile=8, keep=10):
                 thresholds=dict(speckle_share=TELLS_SPECKLE, detail_cv=TELLS_DETAIL_CV, mirror_lr=TELLS_MIRROR))
 
 
-# harvestwright: grimoire-color https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (tells --colour; written fresh from notes)
+# harvestwright: grimoire-color https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-6-a74f562a4056 blog - 2026-12-05 (tells --colour; written fresh from notes)
 COLOUR_SAT, COLOUR_VAL = 0.15, 0.15   # a pixel counts toward a hue family at or above both (HSV)
 LOUD_SAT, LOUD_VAL = 0.6, 0.5         # a loud pixel: saturated and bright
 
@@ -5205,7 +5205,7 @@ def cmd_tells(a):
     out(dict(ok=True, file=a.inp, tile=a.tile, **res))
 
 
-# harvestwright: grimoire-antialias https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (aa; written fresh from notes)
+# harvestwright: grimoire-antialias https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-4-ff4bfcd2d085 blog - 2026-12-05 (aa; written fresh from notes)
 AA_VALUE_TOL = 3.0   # L* units (OKLab L x 100) a halftone may sit outside its two neighbours
 AA_BAND_SHARE = 0.5  # bands flag above this share of colour-boundary pixels
 AA_BAND_RUN = 4      # parallel run, px
@@ -6208,7 +6208,7 @@ def fix_corners(a, colour=None):
     return b, n
 
 
-# harvestwright: grimoire-lines https://medium.com/ (full URL in the harvest notes) blog - 2026-12-05 (clean --square-lines; written fresh from notes)
+# harvestwright: grimoire-lines https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-7-e504bfa4ddf2 blog - 2026-12-05 (clean --square-lines; written fresh from notes)
 def square_lines(a, colour=None):
     """The mirror of fix_corners: every diagonal-only join in the line colour (two line pixels touching only at a
     corner) gets one orthogonal cell filled, so the line is 4-connected. The cell taken is the transparent one, then
