@@ -2,6 +2,7 @@
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
 # harvestwright: saint11-squash https://saint11.art/blog/pixel-art-tutorials/#Squash blog - 2026-12-05 (squash; written fresh)
 # harvestwright: saint11-shine https://saint11.art/blog/pixel-art-tutorials/#Shine blog - 2026-12-05 (shine, _save_strip; written fresh)
+# harvestwright: saint11-glitch https://saint11.art/blog/pixel-art-tutorials/#Glitch blog - 2026-12-05 (glitch; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
@@ -79,6 +80,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              vs the rest frame; one-axis squash flagged
   shine   <sprite.png> <outdir> [--frames 4] [--width 2] [--slant 1] [--flash]  slanted white band sweep over
                                                              the opaque pixels; palette plus one colour, loops
+  glitch  <sprite.png> <outdir> [--frames 10] [--amount 3] [--seed 0] [--no-noise] [--no-blank]  glitch loop in
+                                                             the sprite's own colours, seeded
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
                                                              first/last-frame stills on a floor strip for a
                                                              character action from an image-to-video model
@@ -121,7 +124,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 
 try:
     import numpy as np
@@ -8257,6 +8260,85 @@ def cmd_shine(a):
              loops=bool(np.array_equal(frames[0], frames[-1]))), 0 if ok else 1)
 
 
+def _glitch_frame(k, img, op, pal, dark, light, ys, rng, amount):
+    h, w = op.shape
+    f = img.copy()
+    if k == "blank":
+        f[:] = 0
+    elif k == "noise":
+        idx = rng.integers(len(pal), size=int(op.sum()))
+        f[op, :3] = pal[idx]
+    elif k == "strips":
+        for _ in range(int(rng.integers(1, 4))):
+            y0 = int(rng.integers(ys.min(), ys.max() + 1))
+            y1 = min(h, y0 + int(rng.integers(1, max(2, len(ys) // 4) + 1)))
+            d = int(rng.choice([-1, 1]) * rng.integers(1, amount + 1))
+            f[y0:y1] = np.roll(img[y0:y1], d, axis=1)
+            if d > 0:
+                f[y0:y1, :d] = 0
+            else:
+                f[y0:y1, w + d:] = 0
+    elif k == "vsync":
+        d = int(rng.integers(1, amount + 1))
+        f[:] = 0
+        f[:h - d] = img[d:]
+        y = int(rng.integers(ys.min(), ys.max() + 1))
+        row = f[y, :, 3] > 0
+        f[y, row, :3] = dark if rng.random() < 0.5 else light
+    elif k == "scanlines":
+        f[::2] = np.roll(img[::2], 1, axis=1)
+        f[::2, 0] = 0
+    elif k == "corrupt":
+        bs = max(2, min(h, w) // 6)
+        y0, x0 = int(rng.integers(0, h - bs + 1)), int(rng.integers(0, w - bs + 1))
+        y1, x1 = int(rng.integers(0, h - bs + 1)), int(rng.integers(0, w - bs + 1))
+        f[y1:y1 + bs, x1:x1 + bs] = img[y0:y0 + bs, x0:x0 + bs]
+    return f
+
+
+def cmd_glitch(a):
+    """Glitch loop with no new colours: horizontal strip shifts, a V-sync jump with a bar in the darkest or lightest
+    colour, scanline shift, one noise frame (the sprite's own colours shuffled) and one blank frame per loop. Seeded;
+    the first and last frames equal the still (saint11's Glitch and Holograms cards)."""
+    # harvestwright: saint11-glitch https://saint11.art/blog/pixel-art-tutorials/#Glitch blog - 2026-12-05 (written fresh from notes)
+    need_deps()
+    if a.frames < 4:
+        out(dict(ok=False, error="--frames must be at least 4"), 2)
+    img = load_u8(a.input)
+    op = img[..., 3] > 0
+    if not op.any():
+        fail("the sprite has no opaque pixels")
+    rng = np.random.default_rng(a.seed)
+    pal = opaque_colours(img)
+    L = oklab(pal.astype(np.float64))[:, 0]
+    dark, light = pal[int(L.argmin())], pal[int(L.argmax())]
+    h, w = op.shape
+    ys = np.flatnonzero(op.any(1))
+    kinds = ["strips", "vsync", "scanlines", "strips", "corrupt"]
+    mids = a.frames - 2
+    plan = [kinds[int(rng.integers(len(kinds)))] for _ in range(mids)]
+    if not a.no_noise:
+        plan[int(rng.integers(mids))] = "noise"
+    if not a.no_blank:
+        free = [i for i, k in enumerate(plan) if k != "noise"]
+        plan[free[int(rng.integers(len(free)))]] = "blank"
+    frames = [img.copy()]
+    for k in plan:
+        for _try in range(20):  # a random move can land on identical pixels; draw again
+            f = _glitch_frame(k, img, op, pal, dark, light, ys, rng, a.amount)
+            if (f != img).any():
+                break
+        frames.append(f)
+    frames.append(img.copy())
+    allowed = {_hex(c) for c in pal}
+    new = sorted({_hex(c) for f in frames for c in opaque_colours(f)} - allowed)
+    j = _save_strip(frames, a.outdir, a.name, a.ms)
+    changed = [int((f != img).any(-1).sum()) for f in frames]
+    ok = not new and all(n > 0 for n, k in zip(changed[1:-1], plan) if k != "noise")  # one colour: noise is a no-op
+    out(dict(ok=ok, sheet=j.as_posix(), frames=len(frames), plan=["still"] + plan + ["still"], changed_px=changed,
+             new_colours=new, seed=a.seed), 0 if ok else 1)
+
+
 def _divisors(n):
     return [d for d in range(1, n + 1) if n % d == 0]
 
@@ -9287,6 +9369,17 @@ def main(argv=None):
     c.add_argument("--name", default="shine")
     c.add_argument("--ms", type=int, default=80, help="frame duration written to the sheet JSON (default 80)")
     c.set_defaults(fn=cmd_shine)
+    c = sub.add_parser("glitch", help="glitch loop: strip shifts, V-sync bar, scanlines, noise and blank frames; no new colours")
+    c.add_argument("input")
+    c.add_argument("outdir")
+    c.add_argument("--frames", type=int, default=10, help="frames in the loop, the two still ends included (default 10)")
+    c.add_argument("--amount", type=int, default=3, help="largest shift in px (default 3)")
+    c.add_argument("--seed", type=int, default=0)
+    c.add_argument("--no-noise", action="store_true", help="leave out the noise frame")
+    c.add_argument("--no-blank", action="store_true", help="leave out the blank frame")
+    c.add_argument("--name", default="glitch")
+    c.add_argument("--ms", type=int, default=60, help="frame duration written to the sheet JSON (default 60)")
+    c.set_defaults(fn=cmd_glitch)
     c = sub.add_parser("nineslice", help="9-slice gate: margins whose middle strips repeat exactly, stretched preview")
     c.add_argument("input", help="the panel, button or frame PNG")
     c.add_argument("--margins", help="L,T,R,B to check (default: the smallest margins that repeat exactly)")

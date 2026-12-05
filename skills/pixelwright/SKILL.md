@@ -48,7 +48,8 @@ behind them: make's [recipe.md](../pixelwright-make/references/recipe.md) and an
 ## Craft checks (saint11 harvest)
 
 Motion: `squash` (each frame's opaque area against the rest frame; one-axis squash flagged). Effects: `shine`
-(slanted band sweep, palette plus one colour). Rules behind them:
+(slanted band sweep, palette plus one colour), `glitch` (seeded strip, V-sync, scanline, noise and blank frames,
+no new colours). Rules behind them:
 animate's [effects.md](../pixelwright-animate/references/effects.md).
 
 ## Tutorial cards
