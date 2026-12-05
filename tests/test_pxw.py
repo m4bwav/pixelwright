@@ -2840,5 +2840,37 @@ class TestShine(unittest.TestCase):
         self.assertEqual(self.cli("shine", "e.png", "o2")[0], 1)
 
 
+class TestGlitch(unittest.TestCase):
+    """glitch: no new colours, still ends, one noise and one blank frame, every middle frame differs, seeded."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def test_glitch(self):
+        a = np.zeros((16, 16, 4), np.uint8)
+        a[2:14, 4:12] = (40, 200, 220, 255)
+        a[5:8, 5:11] = (10, 30, 60, 255)
+        a[10, 4:12] = (230, 250, 255, 255)
+        Image.fromarray(a).save(self.dir / "h.png")
+        code, res = self.cli("glitch", "h.png", "o", "--seed", "3")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["new_colours"], [])
+        self.assertEqual((res["plan"].count("noise"), res["plan"].count("blank")), (1, 1))
+        self.assertEqual((res["changed_px"][0], res["changed_px"][-1]), (0, 0))
+        again = self.cli("glitch", "h.png", "o2", "--seed", "3")[1]
+        self.assertEqual(again["plan"], res["plan"])
+        self.assertEqual(Image.open(self.dir / "o" / "glitch.png").tobytes(), Image.open(self.dir / "o2" / "glitch.png").tobytes())
+        code, res = self.cli("glitch", "h.png", "o3", "--no-noise", "--no-blank", "--frames", "6")
+        self.assertEqual((code, len(res["plan"])), (0, 6))
+        self.assertNotIn("blank", res["plan"])
+        self.assertEqual(self.cli("glitch", "h.png", "o4", "--frames", "3")[0], 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

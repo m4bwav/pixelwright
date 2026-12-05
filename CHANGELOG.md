@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-6 · 2026-12-05 · 1.7.0: `glitch` loop (saint11 harvest)
+- because: saint11 Glitch and Holograms cards: strip displacement, bad V-sync with bars, scanlines, one noise and one blank frame per loop; pixelwright had no glitch effect.
+- what: `pxw.py glitch sprite.png out [--frames 10] [--amount 3] [--seed 0] [--no-noise] [--no-blank]` writes a seeded looping strip in the sprite's own colours; gates: no new colours, every non-noise middle frame differs from the still.
+- files: pxw.py (cmd_glitch, _glitch_frame, header, VERSION), tests/test_pxw.py (TestGlitch), SKILL.md, plugin.json
+
 ### C-20261205-5 · 2026-12-05 · 1.6.0: `shine` band sweep (saint11 harvest)
 - because: saint11 Shine card: a white slanted band sweeps across the sprite; pixelwright mentioned shine but had no generator.
 - what: `pxw.py shine sprite.png out [--frames 4] [--width 2] [--slant 1] [--flash]` writes a looping strip and sheet JSON; gates: only the band colour is new, nothing outside the opaque pixels changes. New `_save_strip` helper. Provenance headers for saint11-squash and saint11-shine.
