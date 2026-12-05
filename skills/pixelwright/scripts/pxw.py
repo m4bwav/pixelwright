@@ -4,6 +4,7 @@
 # harvestwright: saint11-shine https://saint11.art/blog/pixel-art-tutorials/#Shine blog - 2026-12-05 (shine, _save_strip; written fresh)
 # harvestwright: saint11-glitch https://saint11.art/blog/pixel-art-tutorials/#Glitch blog - 2026-12-05 (glitch; written fresh)
 # harvestwright: saint11-cycle-mirror https://saint11.art/blog/pixel-art-tutorials/#TopDownRun blog - 2026-12-05 (cycle-mirror; written fresh)
+# harvestwright: saint11-loopplan https://saint11.art/blog/pixel-art-tutorials/#loop blog - 2026-12-05 (loopplan; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
@@ -85,6 +86,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              the sprite's own colours, seeded
   cycle-mirror <half.json> <outdir> [--keep mask.png]         half a run/walk cycle to the whole: second half
                                                              mirrored, masked asymmetric parts kept unmirrored
+  loopplan <n> <n>... [--spread 2] [--instances K] [--ms 100]  combined period of part loops, nearby lengths
+                                                             with the longest period, start offsets for copies
   action-inputs <stance.png> <outdir> [--last pose.png] [--size h3-608|WxH] [--fill 0.5] [--bg ff00ff]
                                                              first/last-frame stills on a floor strip for a
                                                              character action from an image-to-video model
@@ -127,7 +130,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 
 try:
     import numpy as np
@@ -8282,7 +8285,7 @@ def _glitch_frame(k, img, op, pal, dark, light, ys, rng, amount):
             else:
                 f[y0:y1, w + d:] = 0
     elif k == "vsync":
-        d = int(rng.integers(1, amount + 1))
+        d = min(int(rng.integers(1, amount + 1)), h - 1)  # a 1-row sprite has no room to jump
         f[:] = 0
         f[:h - d] = img[d:]
         y = int(rng.integers(ys.min(), ys.max() + 1))
@@ -8292,7 +8295,7 @@ def _glitch_frame(k, img, op, pal, dark, light, ys, rng, amount):
         f[::2] = np.roll(img[::2], 1, axis=1)
         f[::2, 0] = 0
     elif k == "corrupt":
-        bs = max(2, min(h, w) // 6)
+        bs = max(1, min(h, w) // 6)
         y0, x0 = int(rng.integers(0, h - bs + 1)), int(rng.integers(0, w - bs + 1))
         y1, x1 = int(rng.integers(0, h - bs + 1)), int(rng.integers(0, w - bs + 1))
         f[y1:y1 + bs, x1:x1 + bs] = img[y0:y0 + bs, x0:x0 + bs]
@@ -8305,8 +8308,8 @@ def cmd_glitch(a):
     the first and last frames equal the still (saint11's Glitch and Holograms cards)."""
     # harvestwright: saint11-glitch https://saint11.art/blog/pixel-art-tutorials/#Glitch blog - 2026-12-05 (written fresh from notes)
     need_deps()
-    if a.frames < 4:
-        out(dict(ok=False, error="--frames must be at least 4"), 2)
+    if a.frames < 4 or a.amount < 1:
+        out(dict(ok=False, error="--frames must be at least 4 and --amount at least 1"), 2)
     img = load_u8(a.input)
     op = img[..., 3] > 0
     if not op.any():
@@ -8327,8 +8330,9 @@ def cmd_glitch(a):
         plan[free[int(rng.integers(len(free)))]] = "blank"
     frames = [img.copy()]
     for k in plan:
-        for _try in range(20):  # a random move can land on identical pixels; draw again
-            f = _glitch_frame(k, img, op, pal, dark, light, ys, rng, a.amount)
+        for _try in range(30):  # a random move can land on identical pixels; draw again, then another kind
+            kk = k if _try < 10 else ("strips", "vsync", "scanlines")[_try % 3]
+            f = _glitch_frame(kk, img, op, pal, dark, light, ys, rng, a.amount)
             if (f != img).any():
                 break
         frames.append(f)
@@ -8378,6 +8382,51 @@ def cmd_cycle_mirror(a):
         res["warn"] = "every frame is its own mirror: the second half repeats the first"
     res["ok"] = bool(kept_ok)
     out(res, 0 if kept_ok else 1)
+
+
+def _lcm_all(ns):
+    r = 1
+    for n in ns:
+        r = r * n // math.gcd(r, n)
+    return r
+
+
+def cmd_loopplan(a):
+    """Plan overlapping part loops so the repeat is hard to see (saint11's loop card): the combined period of the part
+    loop lengths now, the lengths within --spread frames of each that give the longest combined period (coprime
+    where possible), and phase offsets for --instances copies of one loop spread over its length, seeded."""
+    # harvestwright: saint11-loopplan https://saint11.art/blog/pixel-art-tutorials/#loop blog - 2026-12-05 (written fresh from notes)
+    ns = a.lengths
+    if any(n < 1 for n in ns) or a.spread < 0 or a.instances < 0:
+        out(dict(ok=False, error="lengths must be at least 1, --spread and --instances not negative"), 2)
+    now = _lcm_all(ns)
+    best, best_p = list(ns), now
+    if len(ns) > 1 and a.spread:
+        import itertools
+        opts = [range(max(1, n - a.spread), n + a.spread + 1) for n in ns]
+        combos = 1
+        for o in opts:
+            combos *= len(o)
+        if combos > 200000:
+            out(dict(ok=False, error="too many combinations: lower --spread or give fewer lengths"), 2)
+        for c in itertools.product(*opts):
+            p = _lcm_all(c)
+            moved = sum(abs(x - y) for x, y in zip(c, ns))
+            if p > best_p or (p == best_p and moved < sum(abs(x - y) for x, y in zip(best, ns))):
+                best, best_p = list(c), p
+    res = dict(lengths=ns, period=now, coprime=all(math.gcd(x, y) == 1 for i, x in enumerate(ns) for y in ns[i + 1:]),
+               suggest=best, suggest_period=best_p, gain=round(best_p / now, 2))
+    if a.instances:
+        L = ns[0]
+        rng = random.Random(a.seed)
+        offs = [round(k * L / a.instances) % L for k in range(a.instances)]
+        rng.shuffle(offs)
+        res["instance_offsets"] = dict(loop=L, offsets=offs)
+    if a.ms:
+        res["period_s"] = round(now * a.ms / 1000, 2)
+        res["suggest_period_s"] = round(best_p * a.ms / 1000, 2)
+    res["ok"] = True
+    out(res)
 
 
 def _divisors(n):
@@ -9428,6 +9477,13 @@ def main(argv=None):
     c.add_argument("--name", default="cycle")
     c.add_argument("--ms", type=int, default=100, help="frame duration written to the sheet JSON (default 100)")
     c.set_defaults(fn=cmd_cycle_mirror)
+    c = sub.add_parser("loopplan", help="combined period of part loops, longer coprime lengths nearby, phase offsets for copies")
+    c.add_argument("lengths", type=int, nargs="+", help="frame count of each part loop")
+    c.add_argument("--spread", type=int, default=2, help="how far each suggested length may move (default 2)")
+    c.add_argument("--instances", type=int, default=0, help="copies of the first loop: spread start offsets")
+    c.add_argument("--seed", type=int, default=0)
+    c.add_argument("--ms", type=int, default=0, help="frame duration, to report periods in seconds")
+    c.set_defaults(fn=cmd_loopplan)
     c = sub.add_parser("nineslice", help="9-slice gate: margins whose middle strips repeat exactly, stretched preview")
     c.add_argument("input", help="the panel, button or frame PNG")
     c.add_argument("--margins", help="L,T,R,B to check (default: the smallest margins that repeat exactly)")
