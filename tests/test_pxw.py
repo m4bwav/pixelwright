@@ -3034,5 +3034,25 @@ class TestGaitQuad(unittest.TestCase):
         self.assertIn("note", res)
 
 
+class ClustersTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+
+    def test_clusters(self):
+        a = np.zeros((8, 8, 4), np.uint8)
+        a[1:4, 1:4] = (200, 50, 50, 255)      # one 9 px cluster
+        a[6, 6] = (200, 50, 50, 255)          # orphan
+        a[5, 1] = a[6, 2] = (20, 20, 90, 255)  # two px joined only at a corner: one cluster, one weak link
+        Image.fromarray(a).save(self.dir / "c.png")
+        r = subprocess.run([sys.executable, str(SW), "clusters", "c.png"], capture_output=True, text=True, cwd=self.dir)
+        res = json.loads(r.stdout)
+        self.assertEqual((r.returncode, res["clusters"], res["orphans"], res["small"], res["weak_links"]),
+                         (1, 3, 1, 1, 1))
+        self.assertEqual(res["orphan_at"][0]["at"], [6, 6])
+        r = subprocess.run([sys.executable, str(SW), "clusters", "c.png", "--max-orphans", "1"],
+                           capture_output=True, text=True, cwd=self.dir)
+        self.assertEqual(r.returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
