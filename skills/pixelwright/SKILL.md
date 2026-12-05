@@ -54,6 +54,7 @@ loops, longer nearby lengths, start offsets for copies), `gait --quad LH LF RH R
 behind them:
 animate's [effects.md](../pixelwright-animate/references/effects.md).
 Colour: `ramp --check pal --material metal|ice|slime` (material rules: metal lights cool and grey, darks warm; ice six cool steps to snow; slime four tones with a hard highlight).
+Lines: `lines` (step rhythm at any angle: regular, repeating pattern, curve or broken; `--color` flags 2x2 thick spots).
 
 ## Tutorial cards
 
