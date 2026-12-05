@@ -1534,5 +1534,49 @@ class TestSlynyrdMake(Base):
         self.assertTrue(any("whole number" in w for w in res["sprite"]["warnings"]))
 
 
+class TestSlynyrdFixes(Base):
+    """1.3.1: verifier bugs in isocircle, screen and isolines."""
+
+    def test_isocircle_tiny_width_is_usage_error(self):
+        for w in (0, 1):
+            code, res = self.run_pxw("isocircle", "c.png", "--w", w)
+            self.assertEqual(code, 2, res)
+            self.assertIn("--w", res["error"])
+
+    def test_screen_zero_native_is_usage_error(self):
+        code, res = self.run_pxw("screen", "--native", "0x0")
+        self.assertEqual(code, 2, res)
+
+    def test_screen_no_exact_scale_fails(self):
+        code, res = self.run_pxw("screen", "--native", "470x240")
+        self.assertEqual(code, 1)
+        self.assertIn("no_exact_scale", res["errors"])
+        code, res = self.run_pxw("screen", "--native", "480x270")
+        self.assertEqual(code, 0, res)
+
+    def test_isolines_one_pixel_jag_fails(self):
+        a = np.zeros((12, 30, 4), np.uint8)
+        x = 0
+        for y in range(10):
+            a[y, x:x + 2] = [0, 0, 0, 255]
+            x += 2
+        a[4, 8] = 0
+        a[5, 8] = [0, 0, 0, 255]
+        Image.fromarray(a, "RGBA").save(self.dir / "jag.png")
+        code, res = self.run_pxw("isolines", "jag.png")
+        self.assertEqual(code, 1, res)
+        self.assertGreaterEqual(res["fails"], 1)
+
+    def test_isolines_diamond_apex_16_and_17(self):
+        for h in (16, 17):
+            a = np.zeros((h, 32, 4), np.uint8)
+            for y in range(h):
+                k = min(y, h - 1 - y)
+                a[y, 16 - 2 * k - 1:16 + 2 * k + 1] = [90, 160, 60, 255]
+            Image.fromarray(a, "RGBA").save(self.dir / "d.png")
+            code, res = self.run_pxw("isolines", "d.png")
+            self.assertEqual((code, res["segments"], res["fails"]), (0, 4, 0), (h, res))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -112,7 +112,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 
 try:
     import numpy as np
@@ -7924,13 +7924,15 @@ def _run_segments(chain, steep=False):
     """Split a chain into diagonal segments of same-row runs (same-column when steep): runs that step by one row
     and keep one sideways direction. Returns [(start_xy, [run lengths])]."""
     pts = [(p[1], p[0]) for p in chain] if steep else chain
-    runs = []  # [x0, x1, y, length]
+    runs = []  # [x0, x1, y, length, pixels]
     for x, y in pts:
+        px = (y, x) if steep else (x, y)
         if runs and runs[-1][2] == y and abs(x - runs[-1][1]) == 1:
             runs[-1][1] = x
             runs[-1][3] += 1
+            runs[-1][4].append(px)
         else:
-            runs.append([x, x, y, 1])
+            runs.append([x, x, y, 1, [px]])
     segs, cur, sdir = [], [], None
     for r in runs:
         if cur:
@@ -7948,31 +7950,45 @@ def _run_segments(chain, steep=False):
     res = []
     for s in segs:
         start = (s[0][2], s[0][0]) if steep else (s[0][0], s[0][2])
-        res.append((start, [r[3] for r in s]))
+        res.append((start, [r[3] for r in s], {q for r in s for q in r[4]}))
     return res
 
 
 def isoline_report(img, ratio=2, min_len=6, colour=None):
     """Diagonal edge segments of at least min_len px and their run lengths; a segment is ok when every inner run
     (first and last may be partial caps) equals ratio. Shallow lines use row runs, steep lines column runs."""
-    segs = []
+    # 1.3.1: a two-run piece whose first run is over twice the ratio is a flat line with a corner pixel, not a
+    # diagonal (it made a 5th segment on odd-height diamonds); tiny off-rhythm pieces touching a segment are jags.
+    segs, bits = [], []
+    def diagonal(rr):
+        return len(rr) >= 3 or (len(rr) == 2 and max(rr) <= 2 * max(ratio, 1))
     for chain in _walk_chains(_edge_mask(img, colour)):
-        for start, runs in _run_segments(chain):
-            if len(runs) < 2:
-                continue  # a pure horizontal or vertical line
-            if max(runs) == 1 and ratio != 1:  # one pixel a row: a steep line, measure its column runs
-                for st, rr in _run_segments(chain, steep=True):
-                    if len(rr) >= 2 and max(rr) > 1 and sum(rr) >= min_len:
-                        segs.append((st, rr))
+        for start, runs, pix in _run_segments(chain):
+            if max(runs) == 1 and ratio != 1 and len(runs) >= 2 and sum(runs) >= min_len:
+                for st, rr, pp in _run_segments(chain, steep=True):  # one pixel a row: a steep line, column runs
+                    if diagonal(rr) and max(rr) > 1 and sum(rr) >= min_len:
+                        segs.append((st, rr, pp))
                 continue
-            if sum(runs) >= min_len:
-                segs.append((start, runs))
-    seen, rows = set(), []
-    for st, rr in segs:
+            if diagonal(runs) and sum(runs) >= min_len:
+                segs.append((start, runs, pix))
+            elif ratio > 1 and sum(runs) <= ratio + 1 and max(runs) < ratio:
+                bits.append((start, pix))
+    seen, rows, owned = set(), [], []
+    for st, rr, pp in segs:
         if (st, tuple(rr)) in seen:
             continue
         seen.add((st, tuple(rr)))
         rows.append(dict(start=list(st), runs=rr, ok=all(r == ratio for r in rr[1:-1])))
+        owned.append(pp)
+    allpix = set().union(*owned) if owned else set()
+    for st, pix in bits:  # a 1 px wobble the walk cut out of a line: the line it touches fails
+        if pix & allpix:
+            continue
+        near = {(x + dx, y + dy) for x, y in pix for dx, dy in NB8}
+        for row, pp in zip(rows, owned):
+            if near & pp:
+                row["ok"] = False
+                row.setdefault("jags", []).append(list(st))
     return rows
 
 
@@ -8040,6 +8056,8 @@ def isocircle(w, plane="top"):
 
 def cmd_isocircle(a):
     need_deps()
+    if a.w < 2:
+        out(dict(ok=False, error=f"--w must be 2 or more, not {a.w}"), 2)
     m = isocircle(a.w, a.plane)
     p = np.pad(m, 1)
     edge = m & ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:])
@@ -8163,6 +8181,8 @@ def cmd_parallax(a):
     every layer is home at frame W; gates wrap seams, overlay cycle length and far-to-near depth (contrast, L*)."""
     need_deps()
     W = a.width
+    if W < 1:
+        out(dict(ok=False, error=f"--width must be 1 or more, not {W}"), 2)
     if a.plan:
         best = sorted(range(64, 161), key=lambda w: (-len(_divisors(w)), w % 16 != 0, w))[:3]
         out(dict(ok=True, width=W, frames=W, speeds=_divisors(W), overlay_cycles=_divisors(W),
@@ -8349,9 +8369,14 @@ def cmd_screen(a):
     res, warns, errors = {}, [], []
     tile = a.tile
     nat = _wh(a.native) if a.native else None
+    if (nat and min(nat) < 1) or any(min(d) < 1 for d in displays) or tile < 1:
+        out(dict(ok=False, error="--native, --display and --tile must be positive"), 2)
     if nat:
         res["native"] = f"{nat[0]}x{nat[1]}"
         res["displays"] = [screen_fit(nat, d) for d in displays]
+        if not any(d["exact"] for d in res["displays"]):
+            warns.append("no_exact_scale: the native size scales by a whole number onto none of the displays")
+            errors.append("no_exact_scale")
         res["tile_ok"] = nat[0] % tile == 0 and nat[1] % tile == 0
         if not res["tile_ok"]:
             warns.append(f"native {nat[0]}x{nat[1]} is not a whole number of {tile} px tiles (partial tiles on screen)")
