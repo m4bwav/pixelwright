@@ -45,6 +45,12 @@ Colour: `ramp --check` (shape flags) and `ramp --wheel N --desat D` (palette gri
 behind them: make's [recipe.md](../pixelwright-make/references/recipe.md) and animate's
 [timing-and-gates.md](../pixelwright-animate/references/timing-and-gates.md).
 
+## Tutorial cards
+
+`pxw.py tutorial card.json out --name X` renders an animated tutorial card (title band, labelled panels that
+loop their own art, highlighted notes, do/don't tags) to a GIF and a still for a README or wiki page, with fit
+and palette gates. Spec and craft: [tutorial-cards.md](../pixelwright-animate/references/tutorial-cards.md).
+
 ## Sfxwright, when installed
 
 Pixelwright makes no sound. If the sfxwright plugin is present, hand it the actions that need one; `synth retro` suits a pixel game and needs no model. Read its `sounds.json` for the picked files to pair with each strip. Without it, every step here still works.

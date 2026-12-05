@@ -2701,5 +2701,74 @@ class SlynyrdFixTest(Base):
         self.assertEqual(code, 2, res)
 
 
+class TestTutorial(Base):
+    """pxw.py tutorial: an animated tutorial card from a JSON spec (saint11 card layout conventions)."""
+
+    def art(self):
+        strip = np.zeros((8, 32, 4), np.uint8)
+        for k in range(4):
+            strip[3:5, k * 8 + k:k * 8 + k + 2] = (255, 80, 40, 255)
+        Image.fromarray(strip, "RGBA").save(self.dir / "strip.png")
+        still = np.zeros((8, 8, 4), np.uint8)
+        still[2:6, 2:6] = (40, 200, 90, 255)
+        Image.fromarray(still, "RGBA").save(self.dir / "still.png")
+
+    def spec(self, **kw):
+        s = {"title": "*DOTS*", "size": [192, 128], "footer": "test",
+             "panels": [{"label": "WALK", "art": "strip.png", "cols": 4, "notes": ["A *dot* walks."]},
+                        {"label": "STILL", "tag": "dont", "art": "still.png", "hold": {"0": 2}}]}
+        s.update(kw)
+        (self.dir / "card.json").write_text(json.dumps(s))
+
+    def test_card_renders_common_loop_with_exact_palette(self):
+        self.art()
+        self.spec()
+        code, res = self.run_sw("tutorial", "card.json", "out", "--scale", 2)
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["frames"], 12)  # lcm(4 walk frames, 3 held still frames)
+        self.assertEqual(res["size"], [384, 256])
+        self.assertEqual(res["warnings"], [])
+        g = Image.open(self.dir / "out" / "tutorial.gif")
+        self.assertEqual(g.n_frames, 12)
+        cols = set()
+        for k in range(g.n_frames):
+            g.seek(k)
+            cols.update(c for _, c in g.convert("RGB").getcolors(1 << 16))
+        self.assertIn((255, 80, 40), cols)  # art colours survive the GIF exactly
+        self.assertIn((40, 200, 90), cols)
+        self.assertLessEqual(len(cols), res["colours"])
+        self.assertTrue((self.dir / "out" / "tutorial.png").is_file())
+        self.assertIn("tutorial.gif)", res["markdown"])
+        top = np.array(Image.open(self.dir / "out" / "tutorial.png").convert("RGB"))[:24]
+        accent = (top == (255, 176, 0)).all(-1).sum()
+        self.assertGreater(accent, 0)  # title band drawn
+        # "*DOTS*" draws 4 glyphs, not 6: asterisks are markup in the title too
+        ink = (top != (255, 176, 0)).any(-1) & (top[..., 0] < 60)
+        cols = np.where(ink.any(0))[0]
+        self.assertLessEqual(cols.max() - cols.min() + 1, 2 * (4 * 6))
+
+    def test_fit_gates(self):
+        self.art()
+        self.spec(title="A TITLE FAR TOO LONG TO FIT ON ONE LINE")
+        code, res = self.run_sw("tutorial", "card.json", "out")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("title" in e for e in res["errors"]))
+        big = np.zeros((200, 200, 4), np.uint8)
+        Image.fromarray(big, "RGBA").save(self.dir / "big.png")
+        self.spec(panels=[{"label": "X", "art": "big.png"}])
+        code, res = self.run_sw("tutorial", "card.json", "out")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("art is 200x200" in e for e in res["errors"]))
+        self.spec(panels=[])
+        code, res = self.run_sw("tutorial", "card.json", "out")
+        self.assertEqual(code, 1)
+
+    def test_wrap_keeps_highlight_across_lines(self):
+        lines = sw.tut_wrap("one *two three four* five", 6 * 9)
+        self.assertEqual([l.replace("*", "") for l in lines], ["one two", "three", "four five"])
+        self.assertTrue(all(l.count("*") % 2 == 0 for l in lines))
+        self.assertEqual(sw.tut_wrap("abcdefghijk", 6 * 4), ["abcd", "efgh", "ijk"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

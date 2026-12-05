@@ -153,6 +153,15 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   for 16:9) and is a whole number of tiles; a hero about 10-20 % of the screen height leaves room to see ahead.
   `screen` reports the scale or the letterbox bars, the sprite's tile box, margins and share of the screen.
 
+<!-- method: saint11 pixel art tutorials (saint11.art), harvested 2026-12-05 as GIF cards, written fresh -->
+## Materials and lines (saint11 tutorial cards, 2026-12-05)
+
+- Metal: cool, less saturated lights and warm, more saturated darks, with a hard jump between them; ice is a
+  pale cool ramp with white glints; slime and goo need only about 4 tones plus a highlight.
+- Lines: keep a regular step pattern (1-1-2-1-1-2, not 1-3-1-2); on a curve the steps shrink toward the
+  flattest part. No 2x2 block of one colour inside a line.
+- Backgrounds: the sky takes 2 colours or fewer, a far layer 3; far layers carry less contrast than near ones.
+
 ## Built-in palettes
 
 Only `pico-8` (CC0) ships. Lospec palettes have their own licences; download the `.hex` from the palette's page

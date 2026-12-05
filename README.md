@@ -39,15 +39,23 @@ Every picture here is drawn in code and run through `pxw.py`; nothing is hand-to
 |:---:|:---:|:---:|:---:|
 | ![seams](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/tile-before-3x3.png) | ![wrapped](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/tile-after-3x3.png) | ![iso](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/iso-4x.png) | ![ramp](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/ramp-blue.png) |
 
+## Teach it in a card
+
+`pxw.py tutorial` turns a JSON spec into an animated tutorial card like the one below, for a README or wiki page.
+See [Tutorial cards](https://github.com/m4bwav/pixelwright/wiki/Tutorial-Cards).
+
+![One still, three animations](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/tutorials/one-still-three-animations.gif)
+
 ## Commands by job
 
-`pxw.py` has 55 commands; each prints one JSON object and exits 1 when a gate fails.
+`pxw.py` has 56 commands; each prints one JSON object and exits 1 when a gate fails.
 
 | Job | Commands |
 |---|---|
 | Turn a render into pixel art | `make` (all steps from a recipe), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells` |
 | Colour | `palette`, `palettes`, `swap`, `ramp`, `fit` (Game Boy and NES budgets; `--sprite`/`--scene` NES colour rules), `ladder` (one item at 16/24/32 px); `ramp --check` shape flags, `ramp --wheel` palette grids |
 | Tiles and UI | `tile`, `tileset`, `cubenet` (fold a cross sheet into a block), `iso`, `isolines` (2:1 line rhythm), `isocircle`, `nineslice`, `font`, `parallax` (pixel-perfect loop), `screen` (native resolution and tile fit) |
+| Docs | `tutorial` (an animated tutorial card GIF from a JSON spec, for a README or wiki page) |
 | Animate a still in code | `frames`, `grid`, `mask`, `buildup`, `assemble`, `collapse`, `breathe`, `idle-breathe` |
 | Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact` |
 | Edit models and poses | `pad`, `unpad`, `locality`, `action-inputs` |

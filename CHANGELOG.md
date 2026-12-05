@@ -4,6 +4,15 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-3 · 2026-12-05 · 1.4.0: `tutorial` cards and saint11 craft rules
+- because: user request: make animated tutorial GIFs, like pixel artists' tutorial cards, for the wiki and README;
+  a harvest of saint11's 79 tutorial cards (https://saint11.art/blog/pixel-art-tutorials/).
+- what: `pxw.py tutorial card.json out` renders a card (title band, labelled panels looping their own art, `*word*`
+  highlights, do/don't tags, footer) to a GIF, a still and a JSON report; gates fail a title, label, note or art
+  that does not fit and keep one exact palette across frames; the loop is the panels' common multiple. New
+  references/tutorial-cards.md; effects.md and recipe.md gain the cards' craft rules (contrast and blank frames,
+  squash keeps mass, sub-pixel motion, loop lengths, metal and line rules).
+
 ### C-20261205-2 · 2026-12-05 · 1.3.1: fixes from an independent check of 1.3.0
 - because: a verifier found six faults in the SLYNYRD commands.
 - what: `isocircle --w` under 2 and `screen` with a zero or negative size (or tile) are usage errors (exit 2), not
