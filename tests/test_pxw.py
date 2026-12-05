@@ -2770,5 +2770,43 @@ class TestTutorial(Base):
         self.assertEqual(sw.tut_wrap("abcdefghijk", 6 * 4), ["abcd", "efgh", "ijk"])
 
 
+class TestSquash(unittest.TestCase):
+    """squash: a squash that keeps the mass passes; one that loses area or squashes one axis fails."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def sheet(self, boxes, name="s"):
+        frames = []
+        for w, h in boxes:
+            f = np.zeros((24, 24, 4), np.uint8)
+            f[23 - h + 1:24, 12 - w // 2:12 - w // 2 + w] = (200, 80, 40, 255)
+            frames.append(f)
+        Image.fromarray(np.concatenate(frames, axis=1)).save(self.dir / f"{name}.png")
+        rects = [dict(x=24 * i, y=0, w=24, h=24) for i in range(len(frames))]
+        (self.dir / f"{name}.json").write_text(json.dumps({"image": f"{name}.png", "frames": rects}))
+        return f"{name}.json"
+
+    def test_mass_kept_passes(self):
+        code, res = self.cli("squash", self.sheet([(10, 10), (12, 8), (8, 12), (10, 10)]))
+        self.assertEqual((code, res["flagged"]), (0, []))
+        self.assertEqual(res["rest_area"], 100)
+
+    def test_one_axis_and_area_loss_fail(self):
+        code, res = self.cli("squash", self.sheet([(10, 10), (14, 10), (10, 6)]))
+        self.assertEqual(code, 1)
+        self.assertEqual(res["flagged"], [1, 2])
+        self.assertIn("one_axis", res["per_frame"][1]["flag"])
+        self.assertIn("area", res["per_frame"][2]["flag"])
+        self.assertEqual(self.cli("squash", self.sheet([(10, 10), (14, 10)]), "--tol", "0.5")[0], 0)
+        self.assertEqual(self.cli("squash", self.sheet([(10, 10)]), "--rest", "3")[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
