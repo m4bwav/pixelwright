@@ -6,6 +6,7 @@
 # harvestwright: saint11-cycle-mirror https://saint11.art/blog/pixel-art-tutorials/#TopDownRun blog - 2026-12-05 (cycle-mirror; written fresh)
 # harvestwright: saint11-loopplan https://saint11.art/blog/pixel-art-tutorials/#loop blog - 2026-12-05 (loopplan; written fresh)
 # harvestwright: saint11-fx-blank https://saint11.art/blog/pixel-art-tutorials/#Electric blog - 2026-12-05 (fxcheck --allow-blank, inner_blank; written fresh)
+# harvestwright: saint11-gait-quad https://saint11.art/blog/pixel-art-tutorials/#4LegsWalk blog - 2026-12-05 (gait --quad; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
@@ -131,7 +132,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 
 try:
     import numpy as np
@@ -4297,6 +4298,10 @@ def gait_measure(frames, fps=12.0, feet_row=None, facing="auto", pole_width=2, m
 def cmd_gait(a):
     """Ground speed of a walk-in-place strip or folder of frames (JSON for the game's move speed)."""
     need_deps()
+    if a.quad:
+        return _gait_quad(a)
+    if not a.input:
+        out(dict(ok=False, error="give a folder or strip, or --quad with four leg strips"), 2)
     src = Path(a.input)
     if src.is_dir():
         frames = [load_u8(str(f)) for f in sorted(src.glob("*.png"))]
@@ -4306,6 +4311,55 @@ def cmd_gait(a):
         frames = [img[:, x:x + fw] for x in range(0, img.shape[1] - fw + 1, fw)]
     r = gait_measure(frames, a.fps, a.feet_row, a.facing, a.pole_width)
     out(dict(r, input=src.as_posix()), 0 if r.get("ok") else 1)
+
+
+QUAD_LEGS = ("LH", "LF", "RH", "RF")
+
+
+def _gait_quad(a):
+    """Quadruped footfall order from four leg layers (strips of the same frame width): a leg lands on the frame its
+    lowest pixel first reaches the ground row. A walk lands hind then fore on one side, then the other side
+    (LH, LF, RH, RF in a cycle; saint11's 4LegsWalk card numbers this 4-2-3-1). Reports the landing frames, the
+    gaps between landings and whether the order is that walk sequence."""
+    # harvestwright: saint11-gait-quad https://saint11.art/blog/pixel-art-tutorials/#4LegsWalk blog - 2026-12-05 (written fresh from notes)
+    strips = [load_u8(p) for p in a.quad]
+    fw = int(a.frame_width or strips[0].shape[0])
+    if any(s_.shape != strips[0].shape for s_ in strips):
+        fail("the four leg strips must be the same size")
+    n = strips[0].shape[1] // fw
+    if n < 4:
+        fail(f"{n} frames: a quadruped cycle needs at least 4")
+    low = []  # lowest opaque row per leg per frame (-1 = not drawn)
+    for st in strips:
+        row = []
+        for i in range(n):
+            m = st[:, i * fw:(i + 1) * fw, 3] > 0
+            ys = np.flatnonzero(m.any(1))
+            row.append(int(ys.max()) if len(ys) else -1)
+        low.append(row)
+    ground = a.feet_row if a.feet_row is not None else max(max(r) for r in low)
+    down = [[v >= ground for v in r] for r in low]
+    lands = {}
+    for leg, d in zip(QUAD_LEGS, down):
+        lands[leg] = [i for i in range(n) if d[i] and not d[i - 1]]  # i-1 wraps: the cycle loops
+    res = dict(frames=n, ground_row=int(ground), landings=lands,
+               down_share={leg: round(sum(d) / n, 3) for leg, d in zip(QUAD_LEGS, down)})
+    missing = [leg for leg in QUAD_LEGS if len(lands[leg]) != 1]
+    if missing:
+        res.update(ok=False, error=f"each leg must land once a cycle; not so for {', '.join(missing)}")
+        out(res, 1)
+    seq = sorted(QUAD_LEGS, key=lambda leg: lands[leg][0])
+    k = seq.index("LH")
+    cyc = seq[k:] + seq[:k]
+    t = [lands[leg][0] for leg in cyc]
+    res["order"] = cyc
+    res["gaps"] = [(t[(i + 1) % 4] - t[i]) % n for i in range(4)]
+    res["walk_order"] = cyc == list(QUAD_LEGS)
+    same = len({lands[leg][0] for leg in QUAD_LEGS}) < 4
+    if same:
+        res["note"] = "two legs land on one frame (a trot or pace pairs them); the walk order needs four landings"
+    res["ok"] = bool(res["walk_order"] and not same)
+    out(res, 0 if res["ok"] else 1)
 
 
 def _anim_slots(a, frames, durs):
@@ -9440,8 +9494,11 @@ def main(argv=None):
     c.add_argument("--loop-min", type=int, default=8, help="shortest window for --find-loop")
     c.set_defaults(fn=cmd_loopcheck)
     c = sub.add_parser("gait", help="ground speed of a walk-in-place cycle from its contact foot")
-    c.add_argument("input", help="folder of frames or a horizontal strip")
+    c.add_argument("input", nargs="?", help="folder of frames or a horizontal strip")
     c.add_argument("--frame-width", type=int, help="strip input: frame width (default: square frames)")
+    c.add_argument("--quad", nargs=4, metavar=("LH", "LF", "RH", "RF"),
+                   help="quadruped: four leg-layer strips (left hind, left fore, right hind, right fore); checks the "
+                        "walk footfall order")
     c.add_argument("--fps", type=float, default=12)
     c.add_argument("--feet-row", type=int, help="ground row (default: median lowest opaque row)")
     c.add_argument("--facing", default="auto", choices=["auto", "left", "right"])

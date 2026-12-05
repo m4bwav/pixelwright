@@ -2998,5 +2998,41 @@ class TestFxBlank(unittest.TestCase):
         self.assertEqual((code, res["inner_blank"]), (0, []))
 
 
+class TestGaitQuad(unittest.TestCase):
+    """gait --quad: walk order LH, LF, RH, RF passes from any start; a wrong order or a paired trot fails."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def legs(self, land, n=8, tag="a"):
+        paths = []
+        for leg, t in zip(("LH", "LF", "RH", "RF"), land):
+            st = np.zeros((16, 16 * n, 4), np.uint8)
+            for i in range(n):
+                ph = (i - t) % n
+                foot = 15 if ph < n // 2 else 12  # down for half the cycle from its landing frame
+                st[6:foot + 1, 16 * i + 6:16 * i + 8] = (120, 90, 60, 255)
+            p = f"{tag}{leg}.png"
+            Image.fromarray(st).save(self.dir / p)
+            paths.append(p)
+        return paths
+
+    def test_quad(self):
+        code, res = self.cli("gait", "--quad", *self.legs((6, 0, 2, 4)))
+        self.assertEqual(code, 0, res)
+        self.assertEqual((res["order"], res["gaps"]), (["LH", "LF", "RH", "RF"], [2, 2, 2, 2]))
+        code, res = self.cli("gait", "--quad", *self.legs((0, 4, 2, 6), tag="b"))
+        self.assertEqual((code, res["walk_order"]), (1, False))
+        code, res = self.cli("gait", "--quad", *self.legs((0, 4, 4, 0), tag="c"))
+        self.assertEqual(code, 1)
+        self.assertIn("note", res)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

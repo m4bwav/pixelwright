@@ -136,8 +136,8 @@ What reviewers and failed gates taught. Read before writing tracks.
 ### From saint11's tutorial cards (2026-12-05)
 
 - **Impacts and magic**: open with a one-frame contrast frame (dark or inverted), then a white flash, then the
-  effect. Electricity alternates shapes and puts blank frames between bolts; `fxcheck` treats an empty frame as a
-  fault, so read that flag as intended on such sheets.
+  effect. Electricity alternates shapes and puts blank frames between bolts; `fxcheck` warns on blank frames
+  between drawn ones; pass `--allow-blank` on such sheets (two blanks in a row still fail).
 - **Squash and stretch keep the mass**: a squashed frame's opaque area stays within about 15 % of the rest frame;
   rigid parts (a helmet, a sword) do not squash. `pxw.py squash sheet.json --rest 0` checks it per frame.
 - **Slow motion under 1 px**: move the light, not the silhouette; fade edge colours and slide line breaks instead
