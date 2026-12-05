@@ -32,7 +32,12 @@ pxw.py bg <in> <out> --key green|magenta|blue|R,G,B [--ramp 35,90]
 pxw.py palette <in> <out> (--palette P | --colours N) [--dither bayer4|fs|atkinson] [--dither-strength 0.5] [--dither-space linear] [--max-step 0.12] [--gpl pal.gpl] [--sort luma|hue|sat|val]
 pxw.py clean <in> <out> [--alpha 128] [--orphans] [--thin] [--corners] [--outline auto|selective|R,G,B] [--light top-left] [--outline-width N] [--outline-shape diamond|square|circle] [--inside]
 pxw.py swap <in.png|frames/> <out.png|out/> (--map map.json | --from a.gpl --to b.gpl | --ramp ramp.hex | --step +1|-1 [--mask m.png] [--palette P])
-pxw.py ramp (--base HEX [--steps 5] [--shift 25] [--top 0.85] [--gpl g.gpl] | --check ramp.hex [--ratio 0.8])
+pxw.py ramp (--base HEX [--steps 5] [--shift 25] [--top 0.85] [--gpl g.gpl] [--wheel 8 [--desat 0.25] [--png grid.png]] | --check ramp.hex [--ratio 0.8])
+pxw.py isolines <img> [--ratio 2] [--min-len 6] [--color HEX] [--tile 32x16] [--json r.json]
+pxw.py isocircle <out> [--w 16] [--plane top|left|right] [--fill HEX]
+pxw.py fit <img> --target nes [--sprite | --scene] [--shared 000000]
+pxw.py parallax <far.png> ... <near.png> <outdir> --width W [--speeds 0,1,2] [--overlay sheet.png:N] [--delay 80] [--scale 4] | --width W --plan
+pxw.py screen [--native WxH] [--display WxH]... [--tile 16] [--sprite s.png]
 pxw.py rotate <in> <out> --deg D [--pivot X,Y] [--method rotsprite|nearest]
 pxw.py stack <slices.png|dir> <out> [--angles 16] [--shift 0,-1] [--method nearest|rotsprite] [--count N] [--gif G] [--ms 80]
 pxw.py tileset <in> <outdir> [--cell 8] [--flip] [--columns 16]
@@ -126,6 +131,25 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   appear along the edge (Gambetta, Computer Graphics from Scratch, "Filled Triangles").
 - Dither only between neighbouring, low-contrast ramp steps; never between far-apart colours, on small sprites or
   on parts that will animate (Azzi, Pixel Logic, pp. 111-120).
+
+<!-- method: SLYNYRD Pixelblog (slynyrd.com), harvested 2026-12-05, written fresh -->
+## Ramps, iso lines, parallax and screen size (SLYNYRD Pixelblog, 2026-12-05)
+
+- A ramp rises in lightness on every step; saturation peaks in the middle, not at an end; no step below the top
+  is both near-full saturation and near-full brightness (it burns); the darkest two steps should not be fully
+  saturated; hue drifts at least about 8 degrees from dark to light. `ramp --check` reports each (only burn and
+  a lightness reversal fail). `ramp --wheel 8 --desat 0.25` turns one good ramp round the hue wheel, rows of the
+  same lightness per column, plus a muted block from the middle steps: a whole palette from one ramp.
+- Iso lines are 2:1: every inner run along a diagonal edge is exactly 2 px (first and last may be partial).
+  `isolines` names each segment that breaks the rhythm; `--tile 32x16` also checks a diamond against the lattice
+  and its mirror images. `isocircle` draws a 4-way symmetric top-plane ellipse (w x w/2) or a sheared side circle.
+- Parallax: make the canvas width W the loop length; a layer k screens wide moves k px a frame, so all layers are
+  home at frame W. Pick W with many divisors (96, 120, 144) for more speeds and overlay cycles. Depth only sells
+  when the still already has atmospheric perspective: far layers lighter, flatter in contrast and bluer.
+  `parallax` renders the loop and warns on seams, slower-near layers and far layers with more contrast.
+- Native resolution: pick one that scales by a whole number onto the target displays (320x180, 480x270, 640x360
+  for 16:9) and is a whole number of tiles; a hero about 10-20 % of the screen height leaves room to see ahead.
+  `screen` reports the scale or the letterbox bars, the sprite's tile box, margins and share of the screen.
 
 ## Built-in palettes
 

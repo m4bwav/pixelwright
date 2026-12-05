@@ -2597,5 +2597,102 @@ class BlockTest(Base):
         self.assertEqual(res["sizes"][0]["foreign_colours"], 1)
 
 
+# method: SLYNYRD Pixelblog (slynyrd.com), harvested 2026-12-05, written fresh from the harvest notes
+class SlynyrdAnimTest(Base):
+    """strike timing flags, parallax loop and gates, flash frames with no new colours."""
+
+    def strip(self):
+        fr = [np.zeros((32, 32, 4), np.uint8) for _ in range(6)]
+        fr[0][4:28, 4:7] = 255        # wind-up bar
+        fr[1][4:28, 8:24] = 255       # smear
+        fr[2][4:28, 18:30] = 255      # smear
+        fr[3][4:28, 28:31] = 255      # follow-through, 1 px past the smear
+        fr[4][4:28, 20:23] = 255      # recover
+        fr[5][4:28, 12:15] = 255
+        Image.fromarray(np.concatenate(fr, 1), "RGBA").save(self.dir / "strike.png")
+
+    def test_strike_clean(self):
+        self.strip()
+        code, res = self.run_sw("strike", "strike.png", "--ms", "80,40,40,120,80,80", "--phases",
+                                "A,S,S,F,R,R", "--weight", "light")
+        self.assertEqual(code, 0, res)
+        self.assertEqual((res["flags"], res["startup_ms"]), ([], 80))
+
+    def test_strike_lag_and_unheld_follow(self):
+        self.strip()
+        code, res = self.run_sw("strike", "strike.png", "--ms", "300,40,40,40,80,80", "--phases",
+                                "A,S,S,F,R,R", "--weight", "light")
+        self.assertEqual(sorted(res["flags"]), ["follow_not_held", "input_lag"])
+
+    def test_strike_infers_phases(self):
+        self.strip()
+        code, res = self.run_sw("strike", "strike.png", "--ms", "80,40,40,120,80,80")
+        self.assertEqual(res["phases"], "ASSFRR")
+        self.assertTrue(res["phases_inferred"])
+
+    def layers(self, far_contrast=None):
+        rng = np.random.default_rng(3)
+        names = []
+        for i, w in enumerate((96, 192, 384)):
+            lo, hi = (0, 256) if far_contrast and i == 0 else (60, 200)
+            a = np.zeros((16, w, 4), np.uint8)
+            a[..., :3] = rng.integers(lo, hi, (16, w, 3))
+            a[..., 3] = 255
+            Image.fromarray(a, "RGBA").save(self.dir / f"l{i}.png")
+            names.append(f"l{i}.png")
+        return names
+
+    def test_parallax_loops_with_whole_speeds(self):
+        names = self.layers()
+        code, res = self.run_sw("parallax", *names, "px", "--width", 96, "--scale", 1)
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["frames"], 96)
+        self.assertTrue(res["loops"])
+        self.assertEqual([l["speed"] for l in res["layers"]], [1, 2, 4])
+        self.assertEqual(len(list((self.dir / "px" / "frames").glob("*.png"))), 96)
+        for n, sp in zip(names, (1, 2, 4)):
+            lay = np.array(Image.open(self.dir / n).convert("RGBA"))
+            f0 = sw.parallax_frame([lay], [sp], 0, 96, 16)
+            f1 = sw.parallax_frame([lay], [sp], 1, 96, 16)
+            self.assertTrue((f1[:, :96 - sp] == f0[:, sp:]).all())
+
+    def test_parallax_errors_and_depth_warning(self):
+        names = self.layers()
+        Image.fromarray(np.zeros((16, 100, 4), np.uint8), "RGBA").save(self.dir / "bad.png")
+        code, res = self.run_sw("parallax", "bad.png", "px", "--width", 96)
+        self.assertEqual(code, 1)
+        Image.fromarray(np.zeros((8, 40, 4), np.uint8), "RGBA").save(self.dir / "ov.png")
+        code, res = self.run_sw("parallax", *names, "px", "--width", 96, "--overlay", "ov.png:5")
+        self.assertEqual(code, 1)
+        for d in ("4", "6", "8"):
+            self.assertIn(d, res["error"])
+        names = self.layers(far_contrast=True)
+        code, res = self.run_sw("parallax", *names, "px", "--width", 96, "--scale", 1)
+        self.assertTrue(any(w.startswith("depth: layer 0 has more contrast") for w in res["warnings"]), res)
+        code, res = self.run_sw("parallax", "--width", 96, "--plan")
+        self.assertEqual(res["suggested_widths"], [96, 120, 144])
+
+    def test_flash_no_new_colours(self):
+        a = np.zeros((8, 8, 4), np.uint8)
+        for i, c in enumerate(([20, 20, 30], [90, 40, 40], [160, 90, 60], [230, 200, 150])):
+            a[i * 2:i * 2 + 2, 1:7] = c + [255]
+        Image.fromarray(a, "RGBA").save(self.dir / "enemy.png")
+        b = np.zeros((8, 8, 4), np.uint8)
+        pcols = ([0, 0, 0], [0, 88, 248], [60, 188, 252], [252, 252, 252])
+        for i, c in enumerate(pcols):
+            b[i, :] = list(c) + [255]
+        Image.fromarray(b, "RGBA").save(self.dir / "player.png")
+        code, res = self.run_sw("flash", "enemy.png", "fl", "--to", "player.png")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["new_colours"], [])
+        want = {tuple(c) for c in pcols}
+        for f in ("flash_swap.png", "flash_invert.png"):
+            im = np.array(Image.open(self.dir / "fl" / f).convert("RGBA"))
+            got = {tuple(int(v) for v in p[:3]) for p in im[im[..., 3] > 0]}
+            self.assertEqual(got, want)
+        code, res = self.run_sw("flash", "enemy.png", "fr", "--red")
+        self.assertEqual((code, res["new_colours"]), (0, []))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

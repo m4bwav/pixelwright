@@ -41,15 +41,15 @@ Every picture here is drawn in code and run through `pxw.py`; nothing is hand-to
 
 ## Commands by job
 
-`pxw.py` has 49 commands; each prints one JSON object and exits 1 when a gate fails.
+`pxw.py` has 55 commands; each prints one JSON object and exits 1 when a gate fails.
 
 | Job | Commands |
 |---|---|
 | Turn a render into pixel art | `make` (all steps from a recipe), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells` |
-| Colour | `palette`, `palettes`, `swap`, `ramp`, `fit` (Game Boy and NES budgets), `ladder` (one item at 16/24/32 px) |
-| Tiles and UI | `tile`, `tileset`, `cubenet` (fold a cross sheet into a block), `iso`, `nineslice`, `font` |
+| Colour | `palette`, `palettes`, `swap`, `ramp`, `fit` (Game Boy and NES budgets; `--sprite`/`--scene` NES colour rules), `ladder` (one item at 16/24/32 px); `ramp --check` shape flags, `ramp --wheel` palette grids |
+| Tiles and UI | `tile`, `tileset`, `cubenet` (fold a cross sheet into a block), `iso`, `isolines` (2:1 line rhythm), `isocircle`, `nineslice`, `font`, `parallax` (pixel-perfect loop), `screen` (native resolution and tile fit) |
 | Animate a still in code | `frames`, `grid`, `mask`, `buildup`, `assemble`, `collapse`, `breathe`, `idle-breathe` |
-| Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `overlap`, `contact` |
+| Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact` |
 | Edit models and poses | `pad`, `unpad`, `locality`, `action-inputs` |
 | 3D-ish | `rotate`, `stack`, `carve`, `normals`, `shadow` |
 | Ship it | `pack`, `atlas`, `aseprite`, `review`, `doctor` |

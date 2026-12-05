@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
 # harvestwright: retro-craft-email https://retrodiffusion.ai/retrocraft post - 2026-12-03 (cubenet, ladder; product idea from a marketing email, no code seen)
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas)
@@ -84,6 +85,12 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              pages + TexturePacker hash JSON (Phaser, PixiJS)
   aseprite <out.aseprite> [frame.png...] [--sheet W] [--duration ms] [--tag name:A-B[:dir]]  layered file; no frames = summary
   iso     <tex.png> <out.png> [--scale 1|2]                  square texture to a 2:1 isometric tile, no new colours
+  isolines <img> [--ratio 2] [--tile WxH]                    diagonal edges keep whole 2:1 runs; diamond lattice
+  isocircle <out.png> [--w 16] [--plane top|left|right]      symmetric iso ellipse or sheared side circle
+  flash   <sprite> <outdir> (--to player.png | --red)        hit flash: palette swap and inverse, no new colours
+  parallax <layers...> <outdir> --width W [--overlay S:N] [--plan]  pixel-perfect loop: W frames, whole speeds
+  strike  <frames|strip> --ms ... [--phases A,S,F,R] [--weight light]  attack timing flags
+  screen  [--native WxH] [--display WxH]... [--sprite P]     integer scale, letterbox, tile box, screen share
   review  <dir> [--port 8765] [--extra items.json]           click page; every click saves <dir>/picks.json
   doctor                                                     versions, dependencies, artwright's aw.py
 
@@ -105,7 +112,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 try:
     import numpy as np
@@ -5108,9 +5115,14 @@ def cmd_ramp(a):
     if bool(a.base) == bool(a.check):
         out(dict(ok=False, error="give exactly one of --base and --check"), 2)
     if a.check:
-        r = ramp_report(load_palette(a.check, ordered=True), a.ratio)
-        out(dict(ok=not r["ramp_chalky"], **r), 1 if r["ramp_chalky"] else 0)
+        pal = load_palette(a.check, ordered=True)
+        r = ramp_report(pal, a.ratio)
+        r.update(ramp_shape(pal))  # method: SLYNYRD Pixelblog (slynyrd.com), harvested 2026-12-05, written fresh
+        bad = r["ramp_chalky"] or r["ramp_burn"] or not r["lightness_monotonic"]
+        out(dict(ok=not bad, **r), 1 if bad else 0)
     ramp = hue_ramp(parse_rgb(a.base), a.steps, a.shift, hi=a.top)
+    if a.wheel:
+        _ramp_wheel(a, ramp)
     if a.gpl:
         write_gpl(ramp, a.gpl, Path(a.gpl).stem)
     r = ramp_report(ramp, a.ratio)
@@ -6283,7 +6295,13 @@ def cmd_fit(a):
     total = len(np.unique(key))
     pal_ok = not t.get("shades") or total <= t["shades"]
     ok = len(seen) <= tiles and worst <= per and not area_over and pal_ok
-    out(dict(ok=ok, target=a.target or "custom", cell=cell, cells=(h // cell) * (w // cell), unique_tiles=len(seen),
+    extra = {}
+    if a.sprite or a.scene:  # method: SLYNYRD Pixelblog (slynyrd.com), harvested 2026-12-05, written fresh
+        if a.target != "nes":
+            fail("--sprite and --scene need --target nes")
+        nok, extra = nes_budget(load_u8(a.input), a.sprite, a.scene, a.shared)
+        ok = nok and (ok or not a.scene)  # a sprite is judged by its own colours, not background cells
+    out(dict(ok=ok, **extra, target=a.target or "custom", cell=cell, cells=(h // cell) * (w // cell), unique_tiles=len(seen),
              tile_budget=tiles, max_colours_per_cell=worst, colour_budget=per, cells_over=over,
              area=area or None, max_colours_per_area=area_worst if area else None, areas_over=area_over,
              colours=total, palette_ok=pal_ok), 0 if ok else 1)
@@ -7773,6 +7791,611 @@ def cmd_font(a):
              "in the atlas (or a second render) and rerun"), 0 if ok else 1)
 
 
+# ---- SLYNYRD harvest: ramp shape, wheel palettes, iso lines, NES budgets, hit flash, parallax, strike timing,
+# screen scale ----
+# method: SLYNYRD Pixelblog (slynyrd.com), harvested 2026-12-05, written fresh from the harvest notes; no text or
+# code copied (the blog is all rights reserved).
+
+def _hsb(rgb):
+    """HSB (HSV) of an sRGB 0-255 colour: hue in degrees, saturation and brightness 0..1."""
+    h, s, v = colorsys.rgb_to_hsv(*(float(x) / 255.0 for x in rgb[:3]))
+    return h * 360.0, s, v
+
+
+def ramp_shape(ramp):
+    """Shape flags for a dark-to-light ramp: OKLab lightness must rise; burnt (very saturated and very bright)
+    steps below the top are a fault; a saturation peak at an end, heavy saturated darks, a flat hue or lights that
+    lean toward blue are warnings."""
+    ramp = np.asarray(ramp)
+    n = len(ramp)
+    lab = oklab(ramp.astype(np.float64))
+    L = lab[:, 0]
+    hsb = [_hsb(c) for c in ramp]
+    S = [s for _, s, _ in hsb]
+    mono = bool(n < 2 or (np.diff(L) > 0).all())
+    peak = int(np.argmax(S)) if n else 0
+    burn = [i for i in range(n - 1) if S[i] >= 0.85 and hsb[i][2] >= 0.90]
+    heavy = [i for i in range(min(2, n)) if S[i] >= 0.85 and hsb[i][2] <= 0.25]
+    dark, light = int(np.argmin(L)), int(np.argmax(L))
+    shift = (hsb[light][0] - hsb[dark][0] + 180.0) % 360.0 - 180.0
+    chromatic = sum(s >= 0.1 for s in S)
+
+    def to_blue(h):
+        return abs((h - 240.0 + 180.0) % 360.0 - 180.0)
+    cool = bool(chromatic >= 2 and to_blue(hsb[light][0]) < to_blue(hsb[dark][0]) - 1.0)
+    return dict(hsb=[[round(h, 1), round(s, 3), round(v, 3)] for h, s, v in hsb],
+                lightness_monotonic=mono, sat_peak_index=peak,
+                ramp_sat_peak_edge=bool(n >= 5 and peak in (0, n - 1)),
+                ramp_burn=bool(burn), burn_steps=burn, ramp_heavy_dark=bool(heavy),
+                hue_shift_deg=round(float(shift), 1),
+                ramp_flat_hue=bool(chromatic >= 5 and abs(shift) < 8.0), ramp_cool_lights=cool)
+
+
+def _fit_chroma(L, C, h):
+    """Largest chroma up to C at lightness L and hue h (degrees) inside sRGB; returns the rounded colour."""
+    for _ in range(80):
+        rgb = oklab_to_rgb([L, C * math.cos(math.radians(h)), C * math.sin(math.radians(h))])
+        if (rgb >= -0.5).all() and (rgb <= 255.5).all():
+            break
+        C *= 0.95
+    return np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+
+
+def wheel_palette(ramp, wheel, desat=None):
+    """Rows of a palette grid: the ramp turned by 360/wheel degrees of OKLCh hue per row (lightness kept, chroma
+    cut only as far as the gamut needs), then, with desat, the middle steps (ends dropped) of every row with chroma
+    times desat."""
+    lab = oklab(np.asarray(ramp, np.float64))
+    C = np.hypot(lab[:, 1], lab[:, 2])
+    H = np.degrees(np.arctan2(lab[:, 2], lab[:, 1]))
+    rows = [[_fit_chroma(lab[i, 0], C[i], H[i] + 360.0 * r / wheel) for i in range(len(ramp))] for r in range(wheel)]
+    drows = []
+    if desat is not None:
+        drows = [[_fit_chroma(lab[i, 0], C[i] * desat, H[i] + 360.0 * r / wheel) for i in range(1, len(ramp) - 1)]
+                 for r in range(wheel)]
+    return rows, drows
+
+
+def _ramp_wheel(a, ramp):
+    rows, drows = wheel_palette(ramp, a.wheel, a.desat)
+    allc = [c for r in rows + drows for c in r]
+    if a.gpl:
+        write_gpl(np.array(allc, np.uint8), a.gpl, Path(a.gpl).stem)
+    if a.png:
+        sw_, n = 8, len(ramp)
+        img = np.zeros(((len(rows) + len(drows)) * sw_, n * sw_, 4), np.uint8)
+        for y, r in enumerate(rows):
+            for x, c in enumerate(r):
+                img[y * sw_:(y + 1) * sw_, x * sw_:(x + 1) * sw_] = list(c) + [255]
+        for y, r in enumerate(drows):  # under the middle steps they came from
+            for x, c in enumerate(r):
+                yy, xx = (len(rows) + y) * sw_, (x + 1) * sw_
+                img[yy:yy + sw_, xx:xx + sw_] = list(c) + [255]
+        save_u8(img, a.png)
+    out(dict(ok=True, wheel=a.wheel, desat=a.desat, rows=[[_hex(c) for c in r] for r in rows],
+             desat_rows=[[_hex(c) for c in r] for r in drows], colours=len(allc),
+             unique_colours=len({_hex(c) for c in allc}), gpl=a.gpl, png=a.png))
+
+
+def _edge_mask(img, colour=None):
+    if colour:
+        return (img[..., 3] > 0) & (img[..., :3] == parse_rgb(colour)).all(-1)
+    op = img[..., 3] > 0
+    p = np.pad(op, 1)
+    open4 = ~p[:-2, 1:-1] | ~p[2:, 1:-1] | ~p[1:-1, :-2] | ~p[1:-1, 2:]
+    return op & open4
+
+
+NB8 = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+
+
+def _walk_chains(mask):
+    """Edge pixels as ordered chains: each walk takes a 4-neighbour when it can (its last direction first), else a
+    diagonal (its last direction first), so a run is never cut short by a diagonal shortcut. Starts at chain ends (one neighbour), then at the top-left pixel of what is left."""
+    pts = {(int(x), int(y)) for y, x in zip(*np.nonzero(mask))}
+
+    def deg(p):
+        return sum((p[0] + dx, p[1] + dy) in pts for dx, dy in NB8)
+    chains = []
+    while pts:
+        ends = sorted((p for p in pts if deg(p) == 1), key=lambda p: (p[1], p[0]))
+        cur = ends[0] if ends else min(pts, key=lambda p: (p[1], p[0]))
+        chain, last = [cur], None
+        pts.discard(cur)
+        while True:
+            four, diag = NB8[:4], NB8[4:]
+            if last in four:
+                four = [last] + four
+            elif last:
+                diag = [last] + diag
+            order = four + diag
+            nxt = next(((cur[0] + dx, cur[1] + dy) for dx, dy in order if (cur[0] + dx, cur[1] + dy) in pts), None)
+            if nxt is None:
+                break
+            last = (nxt[0] - cur[0], nxt[1] - cur[1])
+            pts.discard(nxt)
+            chain.append(nxt)
+            cur = nxt
+        chains.append(chain)
+    return chains
+
+
+def _run_segments(chain, steep=False):
+    """Split a chain into diagonal segments of same-row runs (same-column when steep): runs that step by one row
+    and keep one sideways direction. Returns [(start_xy, [run lengths])]."""
+    pts = [(p[1], p[0]) for p in chain] if steep else chain
+    runs = []  # [x0, x1, y, length]
+    for x, y in pts:
+        if runs and runs[-1][2] == y and abs(x - runs[-1][1]) == 1:
+            runs[-1][1] = x
+            runs[-1][3] += 1
+        else:
+            runs.append([x, x, y, 1])
+    segs, cur, sdir = [], [], None
+    for r in runs:
+        if cur:
+            p = cur[-1]
+            dx, dy = r[0] - p[1], r[2] - p[2]
+            d = (int(np.sign(dx)), dy)
+            if abs(dy) == 1 and abs(dx) == 1 and (sdir is None or d == sdir):
+                cur.append(r)
+                sdir = d
+                continue
+            segs.append(cur)
+        cur, sdir = [r], None
+    if cur:
+        segs.append(cur)
+    res = []
+    for s in segs:
+        start = (s[0][2], s[0][0]) if steep else (s[0][0], s[0][2])
+        res.append((start, [r[3] for r in s]))
+    return res
+
+
+def isoline_report(img, ratio=2, min_len=6, colour=None):
+    """Diagonal edge segments of at least min_len px and their run lengths; a segment is ok when every inner run
+    (first and last may be partial caps) equals ratio. Shallow lines use row runs, steep lines column runs."""
+    segs = []
+    for chain in _walk_chains(_edge_mask(img, colour)):
+        for start, runs in _run_segments(chain):
+            if len(runs) < 2:
+                continue  # a pure horizontal or vertical line
+            if max(runs) == 1 and ratio != 1:  # one pixel a row: a steep line, measure its column runs
+                for st, rr in _run_segments(chain, steep=True):
+                    if len(rr) >= 2 and max(rr) > 1 and sum(rr) >= min_len:
+                        segs.append((st, rr))
+                continue
+            if sum(runs) >= min_len:
+                segs.append((start, runs))
+    seen, rows = set(), []
+    for st, rr in segs:
+        if (st, tuple(rr)) in seen:
+            continue
+        seen.add((st, tuple(rr)))
+        rows.append(dict(start=list(st), runs=rr, ok=all(r == ratio for r in rr[1:-1])))
+    return rows
+
+
+def cmd_isolines(a):
+    """Diagonal edges keep a whole step rhythm (2:1 iso lines: every inner run exactly --ratio px); --tile checks
+    a 2:1 diamond tile against the lattice and its own mirror images."""
+    need_deps()
+    img = load_u8(a.input)
+    segs = isoline_report(img, a.ratio, a.min_len, a.color)
+    fails = [s for s in segs if not s["ok"]]
+    res = dict(file=a.input, ratio=a.ratio, segments=len(segs), fails=len(fails),
+               fail_share=round(len(fails) / len(segs), 3) if segs else 0.0, failed=fails, detail=segs)
+    ok = not fails
+    if a.tile:
+        W, H = (int(v) for v in a.tile.lower().split("x"))
+        if W != 2 * H:
+            fail(f"--tile {W}x{H}: a 2:1 diamond needs W = 2*H")
+        if img.shape[0] != H or img.shape[1] != W:
+            fail(f"image is {img.shape[1]}x{img.shape[0]}, --tile says {W}x{H}")
+        op = img[..., 3] > 0
+        best = None
+        for name, cap in (("4px-tips", 2), ("2px-tips", 1)):  # both common lattices: tips 4 or 2 px wide
+            ideal = np.zeros((H, W), bool)
+            for y in range(H):
+                k = y if y < H // 2 else H - 1 - y
+                half = 2 * k + cap  # two columns wider per row from each corner: lattice x = 2k, y = k
+                ideal[y, W // 2 - half:W // 2 + half] = True
+            mis = int((op != ideal).sum())
+            if best is None or mis < best[1]:
+                best = (name, mis)
+        mirror = int((op != op[:, ::-1]).sum() + (op != op[::-1]).sum())
+        mis = best[1]
+        res.update(tile=a.tile, lattice=best[0], misaligned_px=mis, mirror_mismatch_px=mirror)
+        ok = ok and mis == 0 and mirror == 0
+    if a.json:
+        Path(a.json).write_text(json.dumps(res, indent=2), encoding="utf-8")
+    out(dict(ok=ok, **res), 0 if ok else 1)
+
+
+def isocircle(w, plane="top"):
+    """Mask of an iso circle. top: a w x w/2 ellipse tested at pixel centres in one quadrant and mirrored, so it is
+    4-way symmetric. left/right: a circle of diameter w/2 sheared 1 px down per 2 px across (the 2:1 side faces)."""
+    if plane == "top":
+        h = w // 2
+        q = np.zeros(((h + 1) // 2, (w + 1) // 2), bool)  # bottom-right quadrant, centre row/column included if odd
+        for y in range(q.shape[0]):
+            for x in range(q.shape[1]):
+                fx = (x + (0.5 if w % 2 == 0 else 0.0)) / (w / 2.0)
+                fy = (y + (0.5 if h % 2 == 0 else 0.0)) / (h / 2.0)
+                q[y, x] = fx * fx + fy * fy <= 1.0
+        left = q[:, ::-1] if w % 2 == 0 else q[:, :0:-1]
+        bot = np.concatenate([left, q], 1)
+        top = bot[::-1] if h % 2 == 0 else bot[:0:-1]
+        return np.concatenate([top, bot], 0)
+    d = w // 2
+    c = (d - 1) / 2.0
+    face = np.array([[(x - c) ** 2 + (y - c) ** 2 <= (d / 2.0) ** 2 for x in range(d)] for y in range(d)])
+    m = np.zeros((d + (d - 1) // 2, d), bool)
+    for y in range(d):
+        for x in range(d):
+            if face[y, x]:
+                m[y + ((x if plane == "right" else d - 1 - x) // 2), x] = True
+    return m
+
+
+def cmd_isocircle(a):
+    need_deps()
+    m = isocircle(a.w, a.plane)
+    p = np.pad(m, 1)
+    edge = m & ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:])
+    img = np.zeros(m.shape + (4,), np.uint8)
+    if a.fill:
+        img[m] = parse_rgb(a.fill) + [255]
+    img[edge] = parse_rgb(a.color) + [255]
+    save_u8(img, a.out)
+    sym = dict(h_flip=bool((m == m[:, ::-1]).all()), v_flip=bool((m == m[::-1]).all()),
+               rot180=bool((m == m[::-1, ::-1]).all()))
+    out(dict(ok=True, out=a.out, plane=a.plane, width=int(m.shape[1]), height=int(m.shape[0]), symmetry=sym))
+
+
+# NES PPU colours as commonly emulated (the usual 2C02 table, its duplicate blacks folded into one): 55 entries.
+# The notes say 54/56 depending on how the blacks and greys are counted; the dE tolerance makes that moot.
+NES_PALETTE = ("7c7c7c 0000fc 0000bc 4428bc 940084 a80020 a81000 881400 503000 007800 006800 005800 004058 000000 "
+               "bcbcbc 0078f8 0058f8 6844fc d800cc e40058 f83800 e45c10 ac7c00 00b800 00a800 00a844 008888 "
+               "f8f8f8 3cbcfc 6888fc 9878f8 f878f8 f85898 f87858 fca044 f8b800 b8f818 58d854 58f898 00e8d8 787878 "
+               "fcfcfc a4e4fc b8b8f8 d8b8f8 f8b8f8 f8a4c0 f0d0b0 fce0a8 f8d878 d8f878 b8f8b8 b8f8d8 00fcfc "
+               "f8d8f8").split()
+FLASH_RED = ["881400", "f83800", "f87858", "fcfcfc"]  # NES reds to white: the red-tint flash set
+
+
+def _cielab(rgb):
+    c = np.asarray(rgb, np.float64) / 255.0
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    xyz = c @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]])
+    xyz = xyz / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def nes_budget(img, sprite=False, scene=False, shared="000000", tol=6.0):
+    """NES look rules on top of fit: every opaque colour within dE76 tol of the NES table; a sprite has 3 colours
+    plus the shared one; a scene about 12 plus shared, and 3 plus shared per 8x8 tile (reported)."""
+    cols = opaque_colours(img)
+    nl = _cielab(np.array([parse_rgb(h) for h in NES_PALETTE], np.float64))
+    off = []
+    for c in cols:
+        d = np.linalg.norm(nl - _cielab(c), axis=1)
+        i = int(np.argmin(d))
+        if d[i] > tol:
+            off.append(dict(colour=_hex(c), nearest=NES_PALETTE[i], de=round(float(d[i]), 1)))
+    sh = parse_rgb(shared)
+    has_shared = any(list(map(int, c)) == sh for c in cols)
+    n = len(cols)
+    res = dict(nes_palette_off=off, shared=_hex(sh), shared_present=has_shared)
+    ok = not off
+    if sprite:
+        res.update(sprite_colours=n, sprite_budget=3 + has_shared)
+        ok = ok and n <= 3 + has_shared
+    if scene:
+        res.update(scene_colours=n, scene_budget=12 + has_shared)
+        ok = ok and n <= 12 + has_shared
+        h, w = img.shape[:2]
+        over = []
+        for y in range(0, h, 8):
+            for x in range(0, w, 8):
+                tc = [list(map(int, c)) for c in opaque_colours(img[y:y + 8, x:x + 8])]
+                k = len(tc) - (sh in tc)
+                if k > 3 and len(over) < 10:
+                    over.append([x, y, k])
+        res.update(tiles_over=over)
+    return ok, res
+
+
+def cmd_flash(a):
+    """Hit-flash frames with no new colours: the sprite mapped by lightness rank onto a target palette (another
+    sprite's colours, e.g. the player's, or a red set) and its inverse (darkest to lightest)."""
+    need_deps()
+    if bool(a.to) == bool(a.red):
+        out(dict(ok=False, error="give exactly one of --to and --red"), 2)
+    img = load_u8(a.input)
+    tgt = opaque_colours(load_u8(a.to)) if a.to else np.array([parse_rgb(h) for h in FLASH_RED], np.uint8)
+    tgt = tgt[np.argsort(oklab(tgt.astype(np.float64))[:, 0], kind="stable")]
+    src = opaque_colours(img)
+    src = src[np.argsort(oklab(src.astype(np.float64))[:, 0], kind="stable")]
+    n, m = len(src), len(tgt)
+    op = img[..., 3] > 0
+    swap, inv = img.copy(), img.copy()
+    for i, c in enumerate(src):
+        j = round(i * (m - 1) / max(1, n - 1))
+        hit = op & (img[..., :3] == c).all(-1)
+        swap[hit, :3] = tgt[j]
+        inv[hit, :3] = tgt[m - 1 - j]
+    o = Path(a.outdir)
+    save_u8(swap, o / "flash_swap.png")
+    save_u8(inv, o / "flash_invert.png")
+    tset = {_hex(c) for c in tgt}
+    used = {_hex(c) for c in opaque_colours(swap)} | {_hex(c) for c in opaque_colours(inv)}
+    new = sorted(used - tset)
+    out(dict(ok=not new, out=[(o / "flash_swap.png").as_posix(), (o / "flash_invert.png").as_posix()],
+             target_colours=m, sprite_colours=n, used_colours=len(used), new_colours=new), 0 if not new else 1)
+
+
+def _divisors(n):
+    return [d for d in range(1, n + 1) if n % d == 0]
+
+
+def _lstar_stats(img):
+    op = img[..., 3] > 0
+    if not op.any():
+        return 0.0, 0.0
+    L = _cielab(img[op][:, :3])[:, 0]
+    return float(L.mean()), float(L.std())
+
+
+def parallax_frame(layers, speeds, f, W, H):
+    """Frame f of the loop: each layer (back to front) scrolled f*speed px left, wrapped on its own width,
+    cropped to W, bottom-aligned, alpha-composited."""
+    canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    for lay, sp in zip(layers, speeds):
+        lw = lay.shape[1]
+        rolled = np.roll(lay, -((f * sp) % lw), axis=1)[:, :W]
+        canvas.alpha_composite(Image.fromarray(rolled.astype(np.uint8), "RGBA"), (0, H - rolled.shape[0]))
+    return np.array(canvas)
+
+
+def cmd_parallax(a):
+    """Pixel-perfect parallax loop: frames = canvas width W, layer speed = its width / W px per frame (whole), so
+    every layer is home at frame W; gates wrap seams, overlay cycle length and far-to-near depth (contrast, L*)."""
+    need_deps()
+    W = a.width
+    if a.plan:
+        best = sorted(range(64, 161), key=lambda w: (-len(_divisors(w)), w % 16 != 0, w))[:3]
+        out(dict(ok=True, width=W, frames=W, speeds=_divisors(W), overlay_cycles=_divisors(W),
+                 suggested_widths=sorted(best)))
+    if len(a.items) < 2:
+        out(dict(ok=False, error="give one or more layer PNGs, back to front, then the output folder"), 2)
+    paths, outdir = a.items[:-1], Path(a.items[-1])
+    layers = [load_u8(p) for p in paths]
+    given = [int(v) for v in a.speeds.split(",")] if a.speeds else None
+    if given and len(given) != len(layers):
+        fail(f"--speeds has {len(given)} values for {len(layers)} layers")
+    speeds, info, warns = [], [], []
+    for i, (p, lay) in enumerate(zip(paths, layers)):
+        lw = lay.shape[1]
+        if given is not None and lw == W:
+            sp = given[i]
+            if sp > 1:
+                lay = np.concatenate([lay] * sp, 1)
+                layers[i] = lay
+        else:
+            if lw % W:
+                fail(f"layer {p} is {lw} px wide, not a multiple of the {W} px canvas",
+                     nearest=[W * max(1, lw // W), W * (lw // W + 1)])
+            sp = lw // W
+        speeds.append(sp)
+        rgb = lay[..., :3].astype(np.float64)
+        adj = np.abs(np.diff(rgb, axis=1)).mean(axis=(0, 2))
+        seam = float(np.abs(rgb[:, -1] - rgb[:, 0]).mean())
+        # median column step, or the mean when flat areas make the median 0 (a flat hill would always warn)
+        med = max(float(np.median(adj)), float(adj.mean())) if len(adj) else 0.0
+        seam_ok = sp == 0 or seam <= 2 * max(med, 1e-6)
+        if not seam_ok:
+            warns.append(f"layer {i} ({Path(p).name}): wrap seam {seam:.1f} > 2x median column step {med:.1f}")
+        Lm, Ls = _lstar_stats(lay)
+        info.append(dict(file=Path(p).name, width=int(lay.shape[1]), speed=sp, seam=round(seam, 2),
+                         median_step=round(med, 2), seam_ok=bool(seam_ok), mean_lstar=round(Lm, 1),
+                         contrast=round(Ls, 2)))
+    for i in range(1, len(info)):
+        far, near = info[i - 1], info[i]
+        if speeds[i] < speeds[i - 1]:
+            warns.append(f"layer {i} moves slower than the layer behind it ({speeds[i]} < {speeds[i - 1]})")
+        if far["contrast"] > near["contrast"] * 1.1:
+            warns.append(f"depth: layer {i - 1} has more contrast than nearer layer {i} "
+                         f"({far['contrast']} > {near['contrast']}); far layers should be flatter")
+        if far["mean_lstar"] < near["mean_lstar"]:
+            warns.append(f"depth: layer {i - 1} is darker than nearer layer {i}; far layers should be lighter")
+    overlay = None
+    if a.overlay:
+        spec, _, nf = a.overlay.rpartition(":")
+        nf = int(nf)
+        if W % nf:
+            divs = _divisors(W)
+            near = [d for d in divs if d < nf][-2:] + [d for d in divs if d > nf][:2]
+            fail(f"overlay cycle of {nf} frames does not divide {W}; use one of {', '.join(map(str, near))}",
+                 valid=divs)
+        sheet = load_u8(spec)
+        fw = sheet.shape[1] // nf
+        overlay = [sheet[:, k * fw:(k + 1) * fw] for k in range(nf)]
+    H = a.height or max(lay.shape[0] for lay in layers)
+    (outdir / "frames").mkdir(parents=True, exist_ok=True)
+    frames = []
+    for f in range(W):
+        fr = parallax_frame(layers, speeds, f, W, H)
+        if overlay:
+            ov = overlay[f % len(overlay)]
+            im = Image.fromarray(fr)
+            im.alpha_composite(Image.fromarray(ov.astype(np.uint8), "RGBA"),
+                               ((W - ov.shape[1]) // 2, H - ov.shape[0]))
+            fr = np.array(im)
+        save_u8(fr, outdir / "frames" / f"{f:04d}.png")
+        frames.append(fr)
+    s = max(1, a.scale)
+    ims = [Image.fromarray(fr).resize((W * s, H * s), Image.NEAREST) for fr in frames]
+    ims[0].save(outdir / "loop.gif", save_all=True, append_images=ims[1:], duration=a.delay, loop=0, disposal=2)
+    loops = bool((parallax_frame(layers, speeds, W, W, H) == parallax_frame(layers, speeds, 0, W, H)).all())
+    res = dict(ok=loops, width=W, height=H, frames=W, delay=a.delay, loops=loops, layers=info, warnings=warns,
+               out=outdir.as_posix())
+    (outdir / "parallax.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+    out(res, 0 if loops else 1)
+
+
+STRIKE_LAG = {"light": 100, "medium": 200, "heavy": 350}  # ms of anticipation before input feels laggy
+
+
+def _strip_frames(path, frame_width=None):
+    src = Path(path)
+    if src.is_dir():
+        return [load_u8(str(f)) for f in sorted(src.glob("*.png"))]
+    img = load_u8(str(src))
+    fw = int(frame_width or img.shape[0])
+    return [img[:, x:x + fw] for x in range(0, img.shape[1] - fw + 1, fw)]
+
+
+def _bbox(fr):
+    ys, xs = np.nonzero(fr[..., 3] > 0)
+    return None if not len(xs) else [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+
+
+def strike_report(frames, ms, phases=None, weight="medium"):
+    """Phases of an attack (A anticipation, S smear/active, B rebound, F follow-through, R recover, I hold), their
+    ms, and flags. Without phases: S = the top third of frames by changed-pixel share against the previous frame
+    (spanned from first to last), A before, F the frame after, R the rest."""
+    n = len(frames)
+    inferred = phases is None
+    if inferred:
+        ch = [0.0] + [float((frames[i] != frames[i - 1]).any(-1).mean()) for i in range(1, n)]
+        top = sorted(sorted(range(n), key=lambda i: -ch[i])[:max(1, n // 3)])
+        s0, s1 = top[0], top[-1]
+        phases = ["A" if i < s0 else "S" if i <= s1 else "F" if i == s1 + 1 else "R" for i in range(n)]
+    phases = [p.upper() for p in phases]
+    S = [i for i, p in enumerate(phases) if p == "S"]
+    first_s = S[0] if S else n
+    last_s = S[-1] if S else -1
+    Fi = [i for i, p in enumerate(phases) if p == "F" and i > last_s]
+    startup = sum(ms[:first_s])
+    active = sum(ms[i] for i, p in enumerate(phases) if p in ("S", "B"))
+    follow = sum(ms[i] for i in Fi)
+    recover = sum(ms[i] for i, p in enumerate(phases) if p == "R")
+    flags = []
+    if startup > STRIKE_LAG[weight]:
+        flags.append("input_lag")
+    if not Fi:
+        flags.append("no_follow")
+    else:
+        f = Fi[0]
+        if any(ms[i] > ms[f] or ms[i] > 60 for i in S):
+            flags.append("smear_too_long")
+        if S and ms[f] <= max(ms[i] for i in S):
+            flags.append("follow_not_held")
+        if S:
+            b0, b1 = _bbox(frames[last_s]), _bbox(frames[f])
+            beyond = max(b0[0] - b1[0], b0[1] - b1[1], b1[2] - b0[2], b1[3] - b0[3], 0) if b0 and b1 else 0
+            if beyond > 2:  # how far F reaches outside the last smear's box
+                flags.append("follow_moves_far")
+    if weight != "heavy" and recover > 1.5 * (startup + active):
+        flags.append("sticky_recovery")
+    return dict(frames=n, phases="".join(phases), phases_inferred=inferred, weight=weight, startup_ms=startup,
+                active_ms=active, follow_ms=follow, recover_ms=recover, total_ms=sum(ms), flags=flags)
+
+
+def cmd_strike(a):
+    """Attack timing gate: anticipation (startup) within the weapon weight's budget, brief smears, a held
+    follow-through that moves little, recovery not dragging. Flags are warnings; exit 0."""
+    need_deps()
+    frames = _strip_frames(a.input, a.frame_width)
+    n = len(frames)
+    if n < 2:
+        fail("need at least 2 frames", frames=n)
+    ms = [int(v) for v in a.ms.split(",")] if a.ms else [round(1000.0 / (a.fps or 12))] * n
+    if len(ms) != n:
+        fail(f"--ms has {len(ms)} values for {n} frames")
+    ph = a.phases.split(",") if a.phases else None
+    if ph and (len(ph) != n or any(p.upper() not in ("A", "S", "B", "F", "R", "I") for p in ph)):
+        fail("--phases needs one of A,S,B,F,R,I per frame")
+    r = strike_report(frames, ms, ph, a.weight)
+    r["summary"] = (f"{r['phases']} startup {r['startup_ms']} ms, active {r['active_ms']}, follow {r['follow_ms']}, "
+                    f"recover {r['recover_ms']}, total {r['total_ms']}; "
+                    + (f"flags: {', '.join(r['flags'])}" if r["flags"] else "no flags"))
+    out(dict(ok=True, **r))
+
+
+SCREEN_DISPLAYS = ["1920x1080", "2560x1440", "3840x2160"]
+
+
+def _wh(t):
+    w, h = t.lower().split("x")
+    return int(w), int(h)
+
+
+def screen_fit(native, display):
+    """Exact when both axes divide by the same whole scale; else the largest whole scale and its letterbox bars."""
+    (wn, hn), (wd, hd) = native, display
+    if wd % wn == 0 and hd % hn == 0 and wd // wn == hd // hn:
+        return dict(display=f"{wd}x{hd}", exact=True, scale=wd // wn, bars=[0, 0])
+    k = max(0, min(wd // wn, hd // hn))
+    return dict(display=f"{wd}x{hd}", exact=False, scale=k, bars=[(wd - k * wn) // 2, (hd - k * hn) // 2])
+
+
+def cmd_screen(a):
+    """Native resolution against display sizes (exact integer scale or the best scale with letterbox bars), the
+    tile grid, and a sprite's tile box and share of the screen height."""
+    need_deps()
+    displays = [_wh(d) for d in (a.display or SCREEN_DISPLAYS)]
+    res, warns, errors = {}, [], []
+    tile = a.tile
+    nat = _wh(a.native) if a.native else None
+    if nat:
+        res["native"] = f"{nat[0]}x{nat[1]}"
+        res["displays"] = [screen_fit(nat, d) for d in displays]
+        res["tile_ok"] = nat[0] % tile == 0 and nat[1] % tile == 0
+        if not res["tile_ok"]:
+            warns.append(f"native {nat[0]}x{nat[1]} is not a whole number of {tile} px tiles (partial tiles on screen)")
+    else:  # every native 240..640 wide that scales exactly onto at least one display, most displays first
+        cands = {}
+        for wd, hd in displays:
+            for k in range(1, wd // 240 + 1):
+                if wd % k == 0 and hd % k == 0 and 240 <= wd // k <= 640:
+                    cands.setdefault((wd // k, hd // k), []).append(dict(display=f"{wd}x{hd}", scale=k))
+        res["natives"] = [dict(native=f"{w}x{h}", exact_on=v, tile_ok=w % tile == 0 and h % tile == 0)
+                          for (w, h), v in sorted(cands.items(), key=lambda kv: (-len(kv[1]), kv[0][0]))]
+    if a.sprite:
+        img = load_u8(a.sprite)
+        ch, cw = img.shape[:2]
+        bb = _bbox(img)
+        if bb is None:
+            fail(f"sprite has no opaque pixels: {a.sprite}")
+        x0, y0, x1, y1 = bb
+        w, h = x1 - x0 + 1, y1 - y0 + 1
+        sw_ = []
+        if cw % tile or ch % tile:
+            sw_.append(f"canvas {cw}x{ch} is not a whole number of {tile} px tiles")
+        boxw = max(tile, (cw // tile) * tile)  # tile box: whole tiles, centred across, on the canvas floor
+        bx0 = (cw - boxw) // 2
+        left, right = x0 - bx0, (bx0 + boxw - 1) - x1
+        if left < 0 or right < 0:
+            errors.append("sprite spills sideways out of its tile box (only upward overflow is allowed)")
+        for side, m in (("left", left), ("right", right)):
+            if m > 0.25 * tile:
+                sw_.append(f"{side} margin {m} px is over 25% of a {tile} px tile (gap with neighbours)")
+        sp = dict(bbox=[x0, y0, w, h], tiles=[-(-w // tile), -(-h // tile)], margins=[left, right],
+                  margins_pct=[round(100.0 * left / tile, 1), round(100.0 * right / tile, 1)], warnings=sw_)
+        if nat:
+            pct = 100.0 * h / nat[1]
+            sp["screen_pct"] = round(pct, 1)
+            sp["pace"] = "fast/crowded" if pct < 10 else "medium" if pct <= 20 else "tight"
+            if pct > 20:
+                sw_.append(f"sprite is {pct:.1f}% of the screen height: tight, little room to see ahead")
+        res["sprite"] = sp
+    ok = not errors
+    out(dict(ok=ok, tile=tile, warnings=warns, errors=errors, **res), 0 if ok else 1)
+
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="pxw.py", description=__doc__.split("\n")[0])
     p.add_argument("--version", action="version", version=VERSION)
@@ -7850,6 +8473,9 @@ def main(argv=None):
     c.add_argument("--ratio", type=float, default=0.8, help="ramp_chalky when the top step's chroma is under this share of the next")
     c.add_argument("--top", type=float, default=0.85, help="OKLab lightness of the top step; lower keeps strong reds and blues more chromatic")
     c.add_argument("--gpl", help="with --base: write the ramp as a GIMP palette")
+    c.add_argument("--wheel", type=int, help="with --base: N rows, the ramp turned 360/N degrees of hue per row")
+    c.add_argument("--desat", type=float, help="with --wheel: add each row's middle steps with chroma times this")
+    c.add_argument("--png", help="with --wheel: swatch grid PNG")
     c.set_defaults(fn=cmd_ramp)
     c = sub.add_parser("crop")
     c.add_argument("input")
@@ -7871,7 +8497,58 @@ def main(argv=None):
     c.add_argument("--colours", type=int)
     c.add_argument("--area", type=int)
     c.add_argument("--flip", action="store_true")
+    c.add_argument("--sprite", action="store_true", help="nes: one sprite, 3 colours plus the shared one, NES colours only")
+    c.add_argument("--scene", action="store_true", help="nes: whole scene, 12 colours plus shared; 3+shared per 8x8 reported")
+    c.add_argument("--shared", default="000000", help="the colour every sprite shares (hex)")
     c.set_defaults(fn=cmd_fit)
+    # method: SLYNYRD Pixelblog (slynyrd.com), harvested 2026-12-05, written fresh
+    c = sub.add_parser("flash", help="hit-flash frames: palette swap onto a target palette and its inverse, no new colours")
+    c.add_argument("input")
+    c.add_argument("outdir")
+    c.add_argument("--to", help="sprite whose colours are the target palette (e.g. the player)")
+    c.add_argument("--red", action="store_true", help="target a built-in red set")
+    c.set_defaults(fn=cmd_flash)
+    c = sub.add_parser("isolines", help="diagonal edges keep a whole step rhythm (2:1 iso); --tile checks a diamond")
+    c.add_argument("input")
+    c.add_argument("--ratio", type=int, default=2)
+    c.add_argument("--min-len", type=int, default=6)
+    c.add_argument("--color", help="hex of a drawn outline colour (default: opaque pixels next to clear ones)")
+    c.add_argument("--tile", help="WxH with W = 2H: lattice and mirror check of a diamond tile")
+    c.add_argument("--json", help="also write the report here")
+    c.set_defaults(fn=cmd_isolines)
+    c = sub.add_parser("isocircle", help="iso circle: top-plane ellipse w x w/2, or a sheared side-plane circle")
+    c.add_argument("out")
+    c.add_argument("--w", type=int, default=16)
+    c.add_argument("--plane", default="top", choices=["top", "left", "right"])
+    c.add_argument("--color", default="000000")
+    c.add_argument("--fill", help="hex fill inside the outline")
+    c.set_defaults(fn=cmd_isocircle)
+    c = sub.add_parser("parallax", help="pixel-perfect parallax loop from layers, back to front; gates and a GIF")
+    c.add_argument("items", nargs="*", help="layer PNGs back to front, then the output folder")
+    c.add_argument("--width", type=int, required=True, help="canvas width W = loop length in frames")
+    c.add_argument("--height", type=int)
+    c.add_argument("--speeds", help="comma list: a W-wide layer is tiled k times (k px/frame; 0 = static)")
+    c.add_argument("--delay", type=int, default=80, help="ms per frame in loop.gif")
+    c.add_argument("--overlay", help="SHEET.png:FRAMES, a cycle drawn bottom-centre; FRAMES must divide W")
+    c.add_argument("--scale", type=int, default=4)
+    c.add_argument("--plan", action="store_true", help="list speeds and overlay cycles for --width; no render")
+    c.set_defaults(fn=cmd_parallax)
+    c = sub.add_parser("strike", help="attack timing: startup, smear, follow-through hold, recovery flags")
+    c.add_argument("input", help="folder of frames or a horizontal strip")
+    c.add_argument("--ms", help="ms per frame, comma list")
+    c.add_argument("--fps", type=float)
+    c.add_argument("--phases", help="A,S,B,F,R,I per frame (default: inferred from the biggest leaps)")
+    c.add_argument("--frame-width", type=int)
+    c.add_argument("--weight", default="medium", choices=["light", "medium", "heavy"])
+    c.add_argument("--json", action="store_true", help="accepted for symmetry; output is always JSON")
+    c.set_defaults(fn=cmd_strike)
+    c = sub.add_parser("screen", help="native resolution vs displays (integer scale), tile grid, sprite box and share")
+    c.add_argument("--native", help="WxH (omit to list natives 240..640 wide that scale exactly)")
+    c.add_argument("--display", action="append", help="WxH, repeatable (default 1920x1080, 2560x1440, 3840x2160)")
+    c.add_argument("--tile", type=int, default=16)
+    c.add_argument("--sprite")
+    c.add_argument("--json", action="store_true", help="accepted for symmetry; output is always JSON")
+    c.set_defaults(fn=cmd_screen)
     c = sub.add_parser("pad", help="sprite into an edit model's canvas at an integer scale, box in a sidecar")
     c.add_argument("input")
     c.add_argument("out")

@@ -43,6 +43,21 @@ Checked 2026-10-23. Sources are the `R-` entries in the plugin's RESEARCH.md.
   or the cycle strobes or reads backwards; vary every foot position (Blair p. 109). `cycle_same_silhouette`
   lists such pairs (alpha masks differ but overlap above 0.97; a glow loop with a fixed alpha is skipped).
 - Rigid parts move but never change shape: a metal knob or lid keeps its outline, or it stops reading as metal; on an anchored prop size changes and 1 px jitter show more than on a moving one. Mark such a part `"rigid": true`; `rigid_shape_drift` (report-only) lists frames where no whole-pixel offset brings back every still pixel of the part with the same box. Parts on a rotate track are skipped. A minimal face on a prop reacts with one small region (a brow, lid or light) moved 1-2 px (Thomas and Johnston, PDF p. 466).
+<!-- method: SLYNYRD Pixelblog (slynyrd.com), harvested 2026-12-05, written fresh -->
+- Per-action holds from one practising artist (SLYNYRD Pixelblog): idle and walk about 120 ms a frame; run,
+  shoot, land and dust about 60 ms; an 8-bit strike about 80 ms then a 320 ms recovery; a tiny hero's run
+  100-150 ms with the contact frames held longest; a dash about 50 ms; a scrolling shmup a constant 50 ms.
+  Starting points, not gates.
+- Dropping a cycle from N to M frames: keep the contact and passing poses, drop the recoil frames first and the
+  high point next, and scale ms per frame by N/M (8 frames at 80 ms become 4 at 160 ms) so the speed holds.
+- Directions: draw front, side, back and the two front/back diagonals; mirror the side and both diagonals for
+  the other three of eight. `pxw.py dirs` cuts the sheet.
+- Attacks: anticipation scales with the weapon (a light jab has almost none), smears are brief (60 ms or less),
+  the follow-through is the longest-held frame and moves about 1 px past the smear. `pxw.py strike <strip> --ms
+  ... [--phases A,S,S,F,R,R] [--weight light|medium|heavy]` reports startup, active, follow and recovery ms and
+  flags `input_lag`, `smear_too_long`, `follow_not_held`, `follow_moves_far`, `sticky_recovery`, `no_follow`.
+- Hit flash without new colours: swap the hit sprite into the player's palette, or flash a red frame and its
+  inverse. `pxw.py flash <sprite> <outdir> (--to player.png | --red)` writes both by lightness rank.
 
 ## Gates
 
