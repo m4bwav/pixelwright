@@ -106,7 +106,7 @@ def crate_slices(n=10):
         a = np.zeros((s, s, 4), np.uint8)
         if i < 6:  # walls
             a[2:12, 2:12] = [150, 96, 60, 255]
-            a[3:11, 3:11] = [212, 170, 120, 255] if i < 5 else [150, 96, 60, 255]
+            a[3:11, 3:11] = [150, 96, 60, 255]  # solid wall: a lighter interior peeks out between offset slices
             a[2:12, 2:12][[0, -1], :] = [110, 66, 40, 255]
             a[2:12, 2:12][:, [0, -1]] = [110, 66, 40, 255]
             if 1 <= i <= 3:
