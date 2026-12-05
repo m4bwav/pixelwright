@@ -1,3 +1,4 @@
+<!-- harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: layout conventions only; written fresh) -->
 # Tutorial cards (animated GIFs for a README or wiki)
 
 Pixel artists teach in square animated cards: a title band, a few labelled panels that each loop their own
