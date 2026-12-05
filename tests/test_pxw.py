@@ -2961,5 +2961,42 @@ class TestGlitchEdges(unittest.TestCase):
         self.assertEqual(self.cli("glitch", "s.png", "o", "--amount", "0")[0], 2)
 
 
+class TestFxBlank(unittest.TestCase):
+    """fxcheck --allow-blank: single inner blanks pass silently, two in a row fail; without it a warning names them."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def sheet(self, drawn, name):
+        frames = []
+        for d in drawn:
+            f = np.zeros((10, 10, 4), np.uint8)
+            if d:
+                f[3:7, 3:7] = (255, 255, 120, 255)
+            frames.append(f)
+        Image.fromarray(np.concatenate(frames, axis=1)).save(self.dir / f"{name}.png")
+        (self.dir / f"{name}.json").write_text(json.dumps({"image": f"{name}.png", "frames": [dict(x=10 * i, y=0, w=10, h=10) for i in range(len(drawn))]}))
+        return f"{name}.json"
+
+    def test_blank(self):
+        bolt = self.sheet([1, 0, 1, 0, 1, 0], "bolt")
+        code, res = self.cli("fxcheck", bolt)
+        self.assertEqual((code, res["inner_blank"]), (0, [1, 3]))
+        self.assertIn("allow-blank", res["warn"])
+        code, res = self.cli("fxcheck", bolt, "--allow-blank")
+        self.assertEqual((code, res["blank_runs_ok"]), (0, True))
+        self.assertNotIn("warn", res)
+        code, res = self.cli("fxcheck", self.sheet([1, 0, 0, 1, 0], "gap"), "--allow-blank")
+        self.assertEqual((code, res["blank_runs_ok"]), (1, False))
+        code, res = self.cli("fxcheck", self.sheet([0, 1, 1, 0], "lead"))
+        self.assertEqual((code, res["inner_blank"]), (0, []))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
