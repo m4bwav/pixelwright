@@ -1,5 +1,7 @@
 # Make recipe and commands
 
+<!-- Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh -->
+
 Back to [SKILL.md](../SKILL.md).
 
 ## Recipe

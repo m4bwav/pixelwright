@@ -1,6 +1,8 @@
 <!-- harvestwright: patchgg-pixelfx https://github.com/patch-gg/pixelfx tier - 2026-12-02 -->
 # Timing, gates and engines
 
+<!-- Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh -->
+
 Checked 2026-10-23. Sources are the `R-` entries in the plugin's RESEARCH.md.
 
 ## Timing
