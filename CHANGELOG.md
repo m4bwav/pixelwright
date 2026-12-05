@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261205-14 · 2026-12-05 · 1.14.1: fixes from independent checks of ramp --material, lines and ysort
+- because: independent checks: metal temperature rule rejected white-highlight steel, grey chrome and hue-shifted gold; lines passed one bad step as a pattern or V-curve (4 false passes in 20); ysort chained a slope into one piece and split signpost arms off their post.
+- what: ramp --material metal: temperature and chroma now warn (hued steps only), fails stay step count and value range. lines: one odd step in an even line is broken, a pattern must repeat twice in full. ysort --split: new --span (default 4) caps a piece's contact drift; new --overhang joins hanging pieces to their lowest touching neighbour; note explains negative offsets. Output of the other commands is unchanged.
+- files: pxw.py (ramp_material, _rhythm, cmd_ysort, parser, VERSION), tests/test_make.py (TestRampMaterial, TestLines, TestYSort), SKILL.md, plugin.json
+
 ### C-20261205-13 · 2026-12-05 · 1.14.0: `ysort` offsets (saint11 harvest)
 - because: saint11 TopDownTricks card: draw order is y plus an offset at the ground contact, floating objects use where they would touch the ground, tall or L-shaped objects split into pieces with their own offsets; shadow wrote only a feet anchor.
 - what: `pxw.py ysort prop.png [--split] [--tol 2] [--float H] [--slices dir] [--json f]` reports each piece's columns and sort row (ground contact) and can write each piece as a PNG.
