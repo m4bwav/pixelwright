@@ -18,6 +18,8 @@ IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 SKIP_DIRS = {".git", "__pycache__", "evals-results", "ai-docs"}
 SKIP_FILES = {".private-names.txt"}
 BANNER = ".github/images/banner.jpg"
+# the logo set (logo, favicon, plugin icon) is the other image the repository carries
+BRAND_IMAGES = {BANNER, ".github/images/logo.png", ".claude-plugin/icon.png"}
 DESC_MAX = 1024
 BODY_MAX = 200
 problems = []
@@ -80,7 +82,7 @@ def check_files():
     names = [n.strip() for n in private.read_text(encoding="utf-8").splitlines() if n.strip()] if private.is_file() else []
     named = re.compile("|".join(re.escape(n) for n in names), re.I) if names else None
     for p in files():
-        if p.suffix.lower() in IMAGES and rel(p) != BANNER:
+        if p.suffix.lower() in IMAGES and rel(p) not in BRAND_IMAGES:
             problems.append("image in repository: %s" % rel(p))
         if p.suffix.lower() not in TEXT or p.name == "check_skills.py":
             continue
