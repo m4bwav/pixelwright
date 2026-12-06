@@ -78,6 +78,8 @@ sits between them and does not rebuild either.
 
 ## Install
 
+New to this? Start with [Getting started](https://github.com/m4bwav/pixelwright/wiki/Getting-Started).
+
 Claude Code:
 
 ```
@@ -86,7 +88,7 @@ claude plugin install pixelwright@pixelwright
 ```
 
 Other agents (Copilot, Codex, Cursor, Gemini CLI): point them at the `skills/` folder. Python 3.9+ with numpy and
-Pillow:
+Pillow ([how to install](https://github.com/m4bwav/pixelwright/wiki/Install-Python)):
 
 ```
 python -m pip install numpy pillow
