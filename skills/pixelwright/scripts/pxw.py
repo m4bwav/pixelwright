@@ -9,6 +9,7 @@
 # harvestwright: saint11-gait-quad https://saint11.art/blog/pixel-art-tutorials/#4LegsWalk blog - 2026-12-05 (gait --quad; written fresh)
 # harvestwright: saint11-ramp-material https://saint11.art/blog/pixel-art-tutorials/#Metal blog - 2026-12-05 (ramp --material; written fresh)
 # harvestwright: saint11-line-rhythm https://saint11.art/blog/pixel-art-tutorials/#Fundamentals2 blog - 2026-12-05 (lines; written fresh)
+# harvestwright: palette-snapper https://github.com/Hugo-Dz/spritefusion-palette-snapper repo (MIT) - 2026-12-11 (merge_reduce, palette --reduce merge; written fresh)
 # harvestwright: sadfacerl-rain https://www.deviantart.com/sadfacerl/art/Animation-Tutorial---Rain-794696393 blog - 2026-12-05 (rain, rain_frames; written fresh)
 # harvestwright: saint11-ysort https://saint11.art/blog/pixel-art-tutorials/#TopDownTricks blog - 2026-12-05 (ysort; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
@@ -50,7 +51,7 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              (and enclosed patches of N+ pixels)
           [--key green|magenta|R,G,B [--ramp 35,90]]       chroma key instead: alpha from the key channel's excess,
                                                              binary unless --ramp, spill clamped on kept pixels
-  palette <in.png> <out.png> (--palette P | --colours N) [--dither bayer4] [--dither-space linear] [--max-step L]
+  palette <in.png> <out.png> (--palette P | --colours N [--reduce merge]) [--dither bayer4] [--dither-space linear] [--max-step L]
           [--gpl OUT]                                        lock or extract colours
   clean   <in.png> <out.png> [--alpha 128] [--orphans] [--thin] [--corners|--square-lines] [--outline auto|selective|R,G,B]
   swap    <in> <out> (--map map.json | --from a.gpl --to b.gpl)  recolour variants; every colour must be mapped
@@ -147,7 +148,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.17.0"
+VERSION = "1.18.0"
 
 try:
     import numpy as np
@@ -6006,6 +6007,40 @@ def median_cut(px, n):
     return np.unique(np.array(keep, np.uint8), axis=0)
 
 
+def merge_reduce(px, n, thr=0.03):
+    """Frequency-ordered OKLab merge, after palette-snapper (Hugo-Dz, MIT,
+    https://github.com/Hugo-Dz/spritefusion-palette-snapper), written fresh from our notes. Colours are walked from
+    most to least frequent; each joins the nearest cluster within `thr` OKLab or starts one whose colour is its own.
+    Then the closest pair of clusters merges (the more frequent colour stays) until at most n remain. Nothing is
+    averaged, so every returned colour occurs in px."""
+    cols, counts = np.unique(np.asarray(px, np.uint8).reshape(-1, 3), axis=0, return_counts=True)
+    order = np.lexsort((cols[:, 2], cols[:, 1], cols[:, 0], -counts))
+    cols, counts = cols[order], counts[order]
+    lab = oklab(cols)
+    reps, rlab, rcnt = [], [], []
+    for c, l, k in zip(cols, lab, counts):
+        if rlab:
+            d = np.linalg.norm(np.asarray(rlab) - l, axis=1)
+            j = int(np.argmin(d))
+            if d[j] <= thr:
+                rcnt[j] += int(k)
+                continue
+        reps.append(c); rlab.append(l); rcnt.append(int(k))
+    rlab = np.asarray(rlab)
+    while len(reps) > max(1, n):
+        d = np.linalg.norm(rlab[:, None] - rlab[None], axis=2) + np.eye(len(reps)) * 1e9
+        i, j = np.unravel_index(int(np.argmin(d)), d.shape)
+        keep, drop = (i, j) if (rcnt[i], -i) >= (rcnt[j], -j) else (j, i)
+        rcnt[keep] += rcnt[drop]
+        del reps[drop], rcnt[drop]
+        rlab = np.delete(rlab, drop, axis=0)
+    return np.unique(np.array(reps, np.uint8), axis=0)
+
+
+def reduce_colours(px, n, how="median", thr=0.03):
+    return merge_reduce(px, n, thr) if how == "merge" else median_cut(px, n)
+
+
 def _linear(c):
     c = np.asarray(c, np.float64) / 255.0
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
@@ -6412,7 +6447,7 @@ def run_make(rec, root, outdir, use_aw=True):
             px = a[a[..., 3] > 0][:, :3]
             if len(px) == 0:
                 fail("nothing opaque to take colours from")
-            pal = median_cut(px, int(p["colours"]))
+            pal = reduce_colours(px, int(p["colours"]), p.get("reduce", "median"), float(p.get("merge_threshold", 0.03)))
         else:
             pal = load_palette(p["name"], root)
         d = rec.get("dither")
@@ -6569,7 +6604,7 @@ def cmd_palette(a):
         px = img[img[..., 3] > 0][:, :3]
         if not len(px):
             fail("nothing opaque to take colours from")
-        pal = median_cut(px, a.colours)
+        pal = reduce_colours(px, a.colours, a.reduce, a.merge_threshold)
     else:
         pal = load_palette(a.palette)
     q = quantise(img, pal, a.dither, a.dither_space, a.max_step, a.dither_strength)
@@ -9716,6 +9751,9 @@ def main(argv=None):
     c.add_argument("--dither-space", default="srgb", choices=["srgb", "linear"])
     c.add_argument("--max-step", type=float, help="no dither between colours further apart in OKLab lightness")
     c.add_argument("--gpl")
+    c.add_argument("--reduce", choices=["median", "merge"], default="median",
+                   help="--colours picker: median cut (averaged boxes) or merge (frequency-ordered OKLab, no invented colours)")
+    c.add_argument("--merge-threshold", type=float, default=0.03, help="OKLab distance that joins a colour to a cluster")
     c.set_defaults(fn=cmd_palette)
     c = sub.add_parser("clean")
     c.add_argument("input")
