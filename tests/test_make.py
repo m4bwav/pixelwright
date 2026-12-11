@@ -482,6 +482,52 @@ class TestMake(Base):
         self.assertGreaterEqual(d.min(), 0.03)
         self.assertTrue(any(np.abs(pal.astype(int) - [160, 100, 40]).max(1) < 8))  # the small brown survives
 
+    def _noisy_six(self):
+        truth = np.array([[20, 20, 30], [190, 40, 50], [160, 100, 40], [230, 230, 230], [60, 140, 70],
+                          [70, 90, 200]], np.uint8)
+        rng = np.random.default_rng(3)
+        lab = (np.arange(24)[:, None] // 4 + np.arange(24)[None] // 6) % 6
+        img = truth[lab].repeat(4, 0).repeat(4, 1).astype(float)
+        img = np.clip(img + rng.normal(0, 6, img.shape), 0, 255).astype(np.uint8)
+        return truth, img
+
+    def test_merge_reduce_invents_no_colours_and_recovers_truth(self):
+        """palette-snapper merge: every output colour occurs in the input; at least 5 of 6 true colours found."""
+        truth, img = self._noisy_six()
+        px = img.reshape(-1, 3)
+        pal = pxw.merge_reduce(px, 6)
+        src = {tuple(c) for c in px}
+        self.assertTrue(all(tuple(c) in src for c in pal))
+        d = np.linalg.norm(pxw.oklab(truth)[:, None] - pxw.oklab(pal)[None], axis=2).min(1)
+        self.assertGreaterEqual(int((d < 0.04).sum()), 5)
+        a = np.dstack([img, np.full(img.shape[:2], 255, np.uint8)])
+        a[0, 0, 3], a[0, 1, 3] = 0, 128
+        save(a, self.dir / "n.png")
+        code, res = self.run_pxw("palette", "n.png", "m.png", "--colours", 6, "--reduce", "merge")
+        self.assertEqual(code, 0, res)
+        q = self.load("m.png")
+        self.assertTrue(all(tuple(c) in src for c in q[q[..., 3] > 0][:, :3]))
+        self.assertEqual(q[0, 1, 3], 128)
+        self.assertTrue(np.array_equal(q[0, 0], a[0, 0]) or q[0, 0, 3] == 0)
+
+    def test_merge_reduce_keeps_flat_sixteen(self):
+        cols = np.array([[i * 16, 255 - i * 15, (i * 37) % 256] for i in range(16)], np.uint8)
+        img = cols[np.arange(256).reshape(16, 16) % 16]
+        pal = pxw.merge_reduce(img.reshape(-1, 3), 16)
+        self.assertTrue(np.array_equal(pal, np.unique(cols, axis=0)))
+        a = np.dstack([img, np.full((16, 16), 255, np.uint8)])
+        save(a, self.dir / "f.png")
+        self.run_pxw("palette", "f.png", "f2.png", "--colours", 16, "--reduce", "merge")
+        self.assertTrue(np.array_equal(self.load("f2.png"), a))
+
+    def test_default_reduce_is_median_cut(self):
+        _, img = self._noisy_six()
+        save(np.dstack([img, np.full(img.shape[:2], 255, np.uint8)]), self.dir / "n.png")
+        self.run_pxw("palette", "n.png", "d.png", "--colours", 6)
+        self.run_pxw("palette", "n.png", "m.png", "--colours", 6, "--reduce", "median")
+        self.assertTrue(np.array_equal(self.load("d.png"), self.load("m.png")))
+        self.assertTrue(np.array_equal(pxw.reduce_colours(img.reshape(-1, 3), 6), pxw.median_cut(img.reshape(-1, 3), 6)))
+
     def test_old_sw_name_still_runs(self):
         code, res = self.run_pxw("doctor", script=SHIM)
         self.assertEqual(res["version"], pxw.VERSION)
