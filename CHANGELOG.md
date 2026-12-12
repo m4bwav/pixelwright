@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261212-27 · 2026-12-12 · 1.26.0: `intact --ghost`; rig lessons (ghost limbs, split skirts)
+- because: L-098 (two faults seen in play that `intact` passed: an arm's old outline left behind, a bride's gown split into legs).
+- what: `intact --ghost F` (opt-in) flags frames whose dark outline pixels inside the figure grow past F of the still's: the old edge of a moved part. transparent-assets.md "Rigged frames" gains the refill-from-torso and one-piece-skirt rules.
+- files: pxw.py (_inner_dark, cmd_intact, parser, VERSION), tests/test_pxw.py, skills/pixelwright/references/transparent-assets.md, LEARNINGS.md, plugin.json
+
 ### C-20261212-26 · 2026-12-12 · 1.25.0: `reflect` (1-bit water reflection)
 - because: harvest rd-1bit-reflection (Reddit, 1yds0kl): a 2-colour scene's reflection made by flipping, laying a dither over the copy, shifting random single rows and erasing random pixels; no such builder existed. Ideas only, written fresh. Also RESEARCH R-P9a (LCD sub-pixel art, harvest rd-subpixel-art): out of scope for sprites.
 - what: `reflect IN --out OUT [--gap 1] [--depth N] [--dither checker|bayer2|bayer4|none] [--density 0.5] [--fade] [--jitter 1] [--jitter-p 0.3] [--drop 0.05] [--seed N] [--only]`. Dropped pixels become transparent on an alpha sprite, else the border's most common colour, so no colour is added; JSON reports rows shifted, max shift, pixels dropped and new_colours. Same seed, same bytes.

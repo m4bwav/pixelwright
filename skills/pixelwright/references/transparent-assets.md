@@ -53,6 +53,18 @@ on purpose (shut eyes) grow a hue legitimately: check them separately. A rig tha
 line from the figure (the hand, the legs' own span), never from fractions of the figure box: props and backpacks
 widen the box and move the cut off the limb.
 
+Two more faults `intact` was blind to by default, both seen in play:
+- **Ghost of a moved limb.** A rig that slides an arm strip and refills the vacated pixels from the original still
+  leaves the arm's old outline standing beside the moved arm, so the figure looks doubled. Fill vacated pixels from
+  the torso column next to the cut (transparent where that column is empty), never from the original. Gate arm and
+  upper-body frames with `intact ... --ghost 0.15` (counts dark outline pixels inside the figure against the still).
+  Do not use `--ghost` on walks: crossing legs add real inner outline.
+- **Split skirt.** A floor-length gown, robe or apron has no gap between the legs. A leg rig splits the cloth in two
+  and swings the halves apart (darkening the far one), which reads as a torn dress. Keep the lower body one piece
+  (a small pendulum sway for the walk; whole-figure rotations for falls and trips) and judge which figures have
+  one by eye: a gap test on the split column is fooled by trains and hems. Knee-length coats can still split below
+  the hem.
+
 `pxw.py holes SPRITE --source UNCUT [--fill OUT]`, where UNCUT is the render before the cut, at the same size.
 - Each enclosed see-through patch is a `gap` (the source showed flat background there) or a `bite` (it was subject).
   `leaked_px` counts subject pixels cut from outside (open bites), not counting the cast shadow. The command exits 1
