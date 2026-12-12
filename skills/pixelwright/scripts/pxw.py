@@ -148,7 +148,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.20.0"
+VERSION = "1.21.0"
 
 try:
     import numpy as np
@@ -5882,11 +5882,13 @@ def _flood(near, seeds):
     return seen
 
 
-def remove_background(a, colour="auto", tol=40, holes=0):
+def remove_background(a, colour="auto", tol=40, holes=0, fringe=0.0):
     """Clear the background: pixels connected to the border whose colour is within tol (OKLab x 255) of the
     background colour (auto: the most common border colour). holes=N also clears enclosed patches of it of N+
     pixels (inside a ring or a handle, between an arm and the body); off by default, since a window or a gap that
-    shows the sky is often meant to stay."""
+    shows the sky is often meant to stay. fringe=F (e.g. 2) then peels, up to two rings deep, edge pixels whose colour is a mix
+    of the background and an inner neighbour (on that line within F x tol/4): the blend halo a soft render leaves around a keyed sprite. Every result
+    reports fringe_left, the edge pixels still within 2 x tol, so a halo shows up even when fringe is off."""
     h, w = a.shape[:2]
     b = a.copy()
     border = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
@@ -5908,8 +5910,36 @@ def remove_background(a, colour="auto", tol=40, holes=0):
         if part.sum() >= holes:
             seen |= part
             inner += int((part & (a[..., 3] >= 128)).sum())
+    def edge_of(clear):
+        n = np.zeros_like(clear)
+        n[1:] |= clear[:-1]; n[:-1] |= clear[1:]; n[:, 1:] |= clear[:, :-1]; n[:, :-1] |= clear[:, 1:]
+        return n & ~clear & (a[..., 3] >= 128)
+    lab = oklab(a[..., :3]) * 255
+    lbg = oklab(bg) * 255
+    peeled = 0
+    for _ in range(2 if fringe > 0 else 0):
+        edge = edge_of(seen)
+        core = (a[..., 3] >= 128) & ~seen & ~edge
+        blend = np.zeros_like(edge)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            nb = np.roll(lab, (-dy, -dx), (0, 1))
+            ok = np.roll(core, (-dy, -dx), (0, 1))
+            d = nb - lbg
+            t = ((lab - lbg) * d).sum(-1) / np.maximum((d * d).sum(-1), 1e-6)
+            res = np.linalg.norm(lab - (lbg + t[..., None] * d), axis=-1)
+            blend |= ok & (t > 0.1) & (t < 0.9) & (res <= tol * 0.25 * fringe)
+        ring = edge & blend
+        if not ring.any():
+            break
+        seen |= ring
+        peeled += int(ring.sum())
     b[seen] = 0
-    return b, dict(colour=[int(v) for v in bg], cleared=int((seen & (a[..., 3] >= 128)).sum()), enclosed_cleared=inner)
+    left = int((edge_of(seen) & (dist <= tol * 2)).sum())
+    info = dict(colour=[int(v) for v in bg], cleared=int((seen & (a[..., 3] >= 128)).sum()), enclosed_cleared=inner,
+                fringe_cleared=peeled, fringe_left=left)
+    if left and not fringe:
+        info["hint"] = f"{left} edge pixels sit within 2 x tol of the background (a blend halo): try --fringe 2"
+    return b, info
 
 
 KEYS = {"green": (0, 255, 0), "magenta": (255, 0, 255), "blue": (0, 0, 255)}
@@ -6516,7 +6546,8 @@ def run_make(rec, root, outdir, use_aw=True):
     elif bg not in (False, None, "none"):
         a, steps["background"] = remove_background(a, bg if isinstance(bg, str) else bg.get("colour", "auto"),
                                                    40 if isinstance(bg, str) else bg.get("tol", 40),
-                                                   0 if isinstance(bg, str) else int(bg.get("holes", 0)))
+                                                   0 if isinstance(bg, str) else int(bg.get("holes", 0)),
+                                                   0 if isinstance(bg, str) else float(bg.get("fringe", 0)))
     fog = rec.get("fog")
     if fog:  # a far-layer variant: blend toward the air colour, then the palette step locks the result again
         amt = float(fog.get("amount", 0.4))
@@ -6676,7 +6707,7 @@ def cmd_bg(a):
         out(dict(ok=True, out=a.out, **info))
     if a.ramp:
         out(dict(ok=False, error="--ramp needs --key"), 2)
-    img, info = remove_background(load_u8(a.input), a.colour, a.tol, a.holes)
+    img, info = remove_background(load_u8(a.input), a.colour, a.tol, a.holes, a.fringe)
     save_u8(img, a.out)
     out(dict(ok=True, out=a.out, **info))
 
@@ -9820,6 +9851,8 @@ def main(argv=None):
     c.add_argument("--colour", default="auto")
     c.add_argument("--tol", type=float, default=40)
     c.add_argument("--holes", type=int, default=0, help="also clear enclosed background patches of N+ pixels")
+    c.add_argument("--fringe", type=float, default=0, help="peel edge pixels that are a mix of the background and the "
+                   "pixel inside them (line within F x tol/4), up to two rings (the blend halo of a soft render); fringe_left is reported either way")
     c.add_argument("--key", help="chroma key: green, magenta, blue or R,G,B (keys every matching pixel, spill clamped); "
                    "measured (background read from the border, edge-connected, line unmix); auto (measured, refused "
                    "when the subject is too close to the background)")
