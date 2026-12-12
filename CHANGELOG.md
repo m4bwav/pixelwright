@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261211-20 · 2026-12-11 · docs: gallery
+- because: user request: a picture of the new `twinkle` effect, a more extensive wiki gallery and more in the README.
+- what: make_effects.py draws ten more fixtures and runs them as frames briefs or commands (twinkle, lamp glow, sparks, puffs, lava cycle, banner bend, arc, fill, glint, rain): Effects Catalog sections 21 to 30. New wiki Gallery page with every picture grouped by job. README gains three rows of effect GIFs and links to both pages. No packaged file changed; the first twenty GIFs rebuilt byte-identical.
+- files: .github/make_effects.py, README.md
+
 ### C-20261211-19 · 2026-12-11 · 1.19.0: `twinkle` effect (rain-drop sparkle)
 - because: user request: study the rain-drop sparkle around a rune greatsword item card (pale blue 1 px dots, plus and x crosses, short diagonal streaks scattered round the blade) and add it. Nothing made a looping shimmer over an item; `sparks` throws and cools from a source.
 - what: new effect `twinkle` (box, colours [bright, dim], count, life, loop, fall, slant, xShare, seed): each mote falls a short slant as a dot with a 1 px streak, turns into a plus or x with dim arms, then a dot; phases seeded so the strip loops. Doc row and a sparkle rule in effects.md. Existing effects unchanged.
