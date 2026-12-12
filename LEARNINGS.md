@@ -235,3 +235,8 @@ Chibi 32 px characters do not survive a 90 deg rotation to "lie down" (head is h
 `pxw.py bg --key auto` refuses ComfyUI renders on a flat white background; `bg --colour fefefe --tol 12` keys them cleanly (636,428 px cleared on sprite_2002). The repo has no image fixtures, so held-out tests take ComfyUI output.
 - Scope: skill (pixelwright, pxw.py bg)
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-04
+
+## `lying-pose-rests-on-floor` (2026-12-12)
+A figure that lies down (face plant, corpse, knockdown) is drawn on an upright billboard whose bottom row sits on the floor. If a limb hangs below the body's resting line, the body floats above the floor and the limb seems to stab into it. Pixel Horde's trip face plant had the front arm at 20 degrees off straight down (arm 110 on whole -85); setting the arm's net angle to point along the body (arm 175) laid it flat. For lying frames, check that the lowest 10% of rows hold the widest run of the figure, not a single limb. Gap: `pxw.py intact` checks only whether a frame stays in one piece. A `rest` check (bottom rows have to cover most of the bbox width) would catch this. Not built yet.
+- Scope: skill (pixelwright-animate, rigged poses)
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-12
