@@ -75,7 +75,7 @@ See [Tutorial cards](https://github.com/m4bwav/pixelwright/wiki/Tutorial-Cards).
 | Animate a still in code | `frames`, `grid`, `mask`, `buildup`, `assemble`, `collapse`, `breathe`, `idle-breathe` |
 | Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact` |
 | Edit models and poses | `pad`, `unpad`, `locality`, `action-inputs` |
-| 3D-ish | `rotate`, `stack`, `carve`, `normals`, `shadow` |
+| 3D-ish | `rotate`, `stack`, `carve`, `normals`, `shadow`, `reflect` |
 | Ship it | `pack`, `atlas`, `aseprite`, `review`, `doctor` |
 
 Worked recipes for common jobs (a game-ready sprite from a render, a seamless tile, an idle loop, an engine atlas)

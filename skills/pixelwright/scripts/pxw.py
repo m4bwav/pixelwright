@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# harvestwright: rd-1bit-reflection https://www.reddit.com/comments/1yds0kl/ tier - 2026-12-12 (reflect; ideas only, written fresh)
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
 # harvestwright: saint11-squash https://saint11.art/blog/pixel-art-tutorials/#Squash blog - 2026-12-05 (squash; written fresh)
 # harvestwright: saint11-shine https://saint11.art/blog/pixel-art-tutorials/#Shine blog - 2026-12-05 (shine, _save_strip; written fresh)
@@ -150,7 +151,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.24.0"
+VERSION = "1.25.0"
 
 try:
     import numpy as np
@@ -4673,6 +4674,80 @@ def _anchor(m):
     y = int(ys.max())
     row = xs[ys == y]
     return (int(row.min()) + int(row.max()) + 1) / 2.0, float(y + 1), int(row.min()), int(row.max())
+
+
+BAYER2 = np.array([[0, 2], [3, 1]]) if np is not None else None
+BAYER4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) if np is not None else None
+
+
+def _reflect_bg(img):
+    """Background a dropped reflection pixel becomes: transparent when the sprite has alpha, else the border mode."""
+    if (img[..., 3] < 255).any():
+        return np.zeros(4, np.uint8), True
+    edge = np.concatenate([img[0], img[-1], img[:, 0], img[:, -1]])
+    cols, n = np.unique(edge, axis=0, return_counts=True)
+    return cols[n.argmax()].astype(np.uint8), False
+
+
+def cmd_reflect(a):
+    """Water reflection for 1-bit or low-colour pixel art: mirror, dither mask, seeded row shifts, pixel drops."""
+    need_deps()
+    img = load_u8(a.input)
+    h, w = img.shape[:2]
+    if not 0.0 <= a.density <= 1.0 or not 0.0 <= a.drop <= 1.0 or not 0.0 <= a.jitter_p <= 1.0:
+        fail("--density, --drop and --jitter-p are shares between 0 and 1")
+    bg, alpha_bg = _reflect_bg(img)
+    depth = h if a.depth is None else max(1, min(h, a.depth))
+    ref = img[::-1][:depth].copy()
+    rng = np.random.default_rng(a.seed)
+    yy, xx = np.mgrid[0:depth, 0:w]
+    if a.dither == "checker":
+        thr = ((xx + yy) % 2).astype(np.float32) * 0.5 + 0.25  # 0.25 or 0.75: density 0.5 keeps exactly one parity
+    elif a.dither == "bayer2":
+        thr = (BAYER2[yy % 2, xx % 2] + 0.5) / 4.0
+    elif a.dither == "bayer4":
+        thr = (BAYER4[yy % 4, xx % 4] + 0.5) / 16.0
+    else:
+        thr = np.zeros((depth, w), np.float32)
+    dens = np.full(depth, a.density, np.float32)
+    if a.fade:
+        dens = dens * (1.0 - yy[:, 0] / max(1, depth))
+    keep = thr < dens[:, None] if a.dither != "none" else np.ones((depth, w), bool)
+    fg = (ref[..., 3] > 0) & ~(ref == bg).all(-1)
+    masked = np.where((keep & fg)[..., None], ref, bg)
+    shifts = []
+    for y in range(depth):
+        if a.jitter > 0 and rng.random() < a.jitter_p:
+            d = int(rng.integers(1, a.jitter + 1)) * (1 if rng.random() < 0.5 else -1)
+            row = np.empty_like(masked[y])
+            row[:] = bg
+            if d > 0:
+                row[d:] = masked[y, :w - d]
+            else:
+                row[:w + d] = masked[y, -d:]
+            masked[y] = row
+            shifts.append([y, d])
+    dropped = 0
+    if a.drop > 0:
+        dm = (rng.random((depth, w)) < a.drop) & ~(masked == bg).all(-1)
+        dropped = int(dm.sum())
+        masked[dm] = bg
+    gap = np.empty((a.gap, w, 4), np.uint8)
+    gap[:] = bg
+    res = masked if a.only else np.concatenate([img, gap, masked], 0)
+    save_u8(res, a.out)
+    def pal(x):
+        return {tuple(int(v) for v in p) for p in x.reshape(-1, 4) if p[3] > 0}
+    pin, pout = pal(img), pal(res)
+    if not alpha_bg:
+        pin.add(tuple(int(v) for v in bg))
+    out({"ok": True, "out": a.out, "size": [int(res.shape[1]), int(res.shape[0])], "depth": depth,
+         "dither": a.dither, "density": a.density, "seed": a.seed,
+         "background": "transparent" if alpha_bg else [int(v) for v in bg],
+         "reflection_kept": round(float((~(masked == bg).all(-1)).sum()) / max(1, int(fg.sum())), 4),
+         "rows_shifted": len(shifts), "max_shift": max([abs(d) for _, d in shifts], default=0), "shifts": shifts,
+         "pixels_dropped": dropped, "colours_in": len(pin), "new_colours": len(pout - pin),
+         "next": "draw the water details (ripple lines, glints) by hand; judge with aw.py pixel"})
 
 
 def cmd_shadow(a):
@@ -10794,6 +10869,20 @@ def main(argv=None):
     c.add_argument("--fail", type=float, default=SIL_FAIL, help="fail below this raw IoU")
     c.add_argument("--tol", type=float, default=60, help="border-colour key tolerance (sum of RGB differences)")
     c.set_defaults(fn=cmd_overlap)
+    c = sub.add_parser("reflect", help="water reflection: mirror below the sprite, dither mask, seeded row shifts and pixel drops")
+    c.add_argument("input", help="sprite (alpha) or scene on a flat background")
+    c.add_argument("--out", required=True)
+    c.add_argument("--gap", type=int, default=1, help="background rows between the sprite and its reflection")
+    c.add_argument("--depth", type=int, help="reflection rows (default: the full height)")
+    c.add_argument("--dither", choices=["checker", "bayer2", "bayer4", "none"], default="checker")
+    c.add_argument("--density", type=float, default=0.5, help="share of reflection pixels the dither keeps")
+    c.add_argument("--fade", action="store_true", help="dither density falls to 0 with depth")
+    c.add_argument("--jitter", type=int, default=1, help="largest row shift in pixels (0: none)")
+    c.add_argument("--jitter-p", type=float, default=0.3, help="chance a row shifts")
+    c.add_argument("--drop", type=float, default=0.05, help="chance a kept reflection pixel is erased")
+    c.add_argument("--seed", type=int, default=0)
+    c.add_argument("--only", action="store_true", help="write the reflection alone")
+    c.set_defaults(fn=cmd_reflect)
     c = sub.add_parser("shadow", help="drop-shadow sprite + feet anchor JSON (Phaser, Godot, Unity) for a 2D prop")
     c.add_argument("input", help="the sprite (alpha, or a flat background)")
     c.add_argument("outdir")

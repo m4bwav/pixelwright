@@ -617,6 +617,37 @@ class TestRotatePlane(Base):
 
 
 class TestCommands(Base):
+    def test_reflect_mirrors_dithers_and_keeps_palette(self):
+        # harvestwright: rd-1bit-reflection https://www.reddit.com/comments/1yds0kl/ tier - 2026-12-12
+        a = np.zeros((20, 16, 4), np.uint8)
+        a[...] = [240, 235, 210, 255]  # 1-bit scene: paper background
+        a[2:18, 7:9] = [30, 30, 40, 255]  # trunk
+        a[2:9, 3:13] = [30, 30, 40, 255]  # crown
+        Image.fromarray(a, "RGBA").save(self.dir / "tree.png")
+        code, r = self.run_sw("reflect", "tree.png", "--out", "r.png", "--jitter", "0", "--drop", "0")
+        self.assertEqual(code, 0, r)
+        img = np.array(Image.open(self.dir / "r.png"))
+        self.assertEqual(img.shape[:2], (41, 16))
+        self.assertTrue((img[:20] == a).all())
+        ref, mir = img[21:], a[::-1]
+        ink = (mir[..., :3] == 30).all(-1)
+        par = (np.add.outer(np.arange(20), np.arange(16)) % 2 == 0)
+        self.assertTrue(((ref[..., :3] == 30).all(-1) == (ink & par)).all())  # checker keeps one parity only
+        self.assertEqual(r["new_colours"], 0)
+        code, r1 = self.run_sw("reflect", "tree.png", "--out", "a.png", "--seed", "4", "--jitter-p", "0.5", "--drop", "0.1")
+        code, r2 = self.run_sw("reflect", "tree.png", "--out", "b.png", "--seed", "4", "--jitter-p", "0.5", "--drop", "0.1")
+        self.assertEqual((self.dir / "a.png").read_bytes(), (self.dir / "b.png").read_bytes())
+        self.assertGreater(r1["rows_shifted"], 0)
+        self.assertLessEqual(r1["max_shift"], 1)
+        self.assertGreater(r1["pixels_dropped"], 0)
+        self.assertEqual(r1["new_colours"], 0)
+        code, r = self.run_sw("reflect", "machine.png", "--out", "m.png", "--only", "--dither", "bayer4", "--fade")
+        self.assertEqual(code, 0, r)
+        self.assertEqual(r["background"], "transparent")
+        m = np.array(Image.open(self.dir / "m.png"))
+        self.assertEqual(m.shape[:2], (32, 32))
+        self.assertGreater((m[:8, :, 3] > 0).sum(), (m[24:, :, 3] > 0).sum())  # fade thins the deep rows
+
     def test_buildup_adds_frames_and_ends_on_still(self):
         (self.dir / "b.json").write_text(json.dumps(brief(place=json.loads(json.dumps(PULSE)))))
         code, res = self.run_sw("buildup", "b.json", "b2.json", "--frames", "4")

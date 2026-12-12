@@ -314,6 +314,9 @@ Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P 
   https://community.aseprite.org/t/rotating-is-causing-distortion-to-the-sprite-solved/4380
 - R-P9 · Sub-pixel motion only on large, flat areas.
   https://tinywarriorgames.com/2019/01/04/game-development-pixel-art-sub-pixel-animation/
+- R-P9a - LCD sub-pixel art lights the R, G and B stripes of a screen pixel as separate grey-level lights (3x horizontal
+  resolution); it shows only on stripe LCDs at 1:1 under a macro lens, so it is out of scope for game sprites. Do not
+  confuse it with sub-pixel motion (R-P9). https://www.reddit.com/comments/1ygi3vu/ (2026-12-12)
 - R-P10 · 1 px features blink under animation (unconfirmed lead). https://itch.io/post/12910150
 - R-P11 · Idle loops: 2 to 4 frames of 1 px moves, long holds; the seam must not pop.
   https://itch.io/blog/559673/pixel-art-idle-cycle-animation-tutorial

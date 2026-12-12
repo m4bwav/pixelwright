@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261212-26 · 2026-12-12 · 1.25.0: `reflect` (1-bit water reflection)
+- because: harvest rd-1bit-reflection (Reddit, 1yds0kl): a 2-colour scene's reflection made by flipping, laying a dither over the copy, shifting random single rows and erasing random pixels; no such builder existed. Ideas only, written fresh. Also RESEARCH R-P9a (LCD sub-pixel art, harvest rd-subpixel-art): out of scope for sprites.
+- what: `reflect IN --out OUT [--gap 1] [--depth N] [--dither checker|bayer2|bayer4|none] [--density 0.5] [--fade] [--jitter 1] [--jitter-p 0.3] [--drop 0.05] [--seed N] [--only]`. Dropped pixels become transparent on an alpha sprite, else the border's most common colour, so no colour is added; JSON reports rows shifted, max shift, pixels dropped and new_colours. Same seed, same bytes.
+- files: pxw.py (cmd_reflect, _reflect_bg, parser, VERSION), tests/test_pxw.py (test_reflect_mirrors_dithers_and_keeps_palette), skills/pixelwright/SKILL.md, README.md, RESEARCH.md, plugin.json
+
 ### C-20261212-25 · 2026-12-12 · 1.24.0: `bg --shadow` no longer eats dark clothes; `holes` sees it; `intact` for rigged frames
 - because: user request: in game the pizza man and the riot cop had big see-through holes (trousers, armour), and a rigged attack swung a loose fist; `holes` had passed both stills with 0 bites, 0 leaked. `--shadow` grew into every pixel of the background hue at lower lightness (navy jeans and black armour on lavender), reaching inside through 1-2 px outline gaps (582 px on z07, 1600 on z10; 9 of 33 stills hit, z12 lost 733), and the gate excused the same pixels as shade.
 - what: `--shadow` grows only through channels 3 px wide (3x3 opening), so it stops at outline gaps. `holes` counts shade inside the figure's closed outline as a leak, `--fill` restores leaked pixels inside the outline from the source, and reports `leak_left`. New `intact STILL FRAMES...`: frames made from one figure (cutout rig) must have no more pieces than the still (a loose limb) and no hue mass that grows (a doubled arm; `--lost` also flags shrinking). Hand count on generated stills is a vision step, not a script (colour blob counting was too noisy): see transparent-assets.md.
