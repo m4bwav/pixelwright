@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261211-19 · 2026-12-11 · 1.19.0: `twinkle` effect (rain-drop sparkle)
+- because: user request: study the rain-drop sparkle around a rune greatsword item card (pale blue 1 px dots, plus and x crosses, short diagonal streaks scattered round the blade) and add it. Nothing made a looping shimmer over an item; `sparks` throws and cools from a source.
+- what: new effect `twinkle` (box, colours [bright, dim], count, life, loop, fall, slant, xShare, seed): each mote falls a short slant as a dot with a 1 px streak, turns into a plus or x with dim arms, then a dot; phases seeded so the strip loops. Doc row and a sparkle rule in effects.md. Existing effects unchanged.
+- files: pxw.py (fx_twinkle, EFFECTS, VERSION), tests/test_pxw.py, references/effects.md, plugin.json
+
 ### C-20261211-18 · 2026-12-11 · 1.18.0: `palette --reduce merge` (palette-snapper harvest)
 - because: harvest notes on palette-snapper (Hugo-Dz/spritefusion-palette-snapper, https://github.com/Hugo-Dz/spritefusion-palette-snapper, MIT; credit to its author, written fresh from our notes, no code copied). Median cut averages boxes, so `--colours N` invented colours the render never had and lost small true ones. Measured on synthetic blur+noise sprites (6 true colours, N=6), median vs merge: tuning A err 0.0551 vs 0.0553, invented 6/6 vs 0/6, truth 4/6 vs 5/6; tuning B err 0.0538 vs 0.0392, invented 5/6 vs 0/6, truth 3/6 vs 6/6; held-out err 0.0511 vs 0.0361, invented 4/5 vs 0/6, truth 3/6 vs 6/6. Threshold 0.03 kept (0.02 and 0.05 no better on the tuning pair).
 - what: new `merge_reduce(px, n, thr=0.03)`: colours walked most to least frequent, each joins the nearest OKLab cluster within thr or starts one with its own colour, then the closest clusters merge (the commoner colour stays) until n remain; no averaging. `pxw.py palette --colours N --reduce merge [--merge-threshold T]` and recipe `{"colours": N, "reduce": "merge"}`. Default stays `median`: existing outputs byte-identical (checked against 1.17.0 on two inputs). pixelwright-make SKILL.md recommends merge.
