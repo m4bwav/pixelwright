@@ -148,7 +148,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.18.0"
+VERSION = "1.19.0"
 
 try:
     import numpy as np
@@ -393,6 +393,41 @@ def fx_sparks(s, f, k, t, i):
                     f[py, px, 3] = 255
                 elif f[py, px, 3] > 0:
                     f[py, px, :3] = s.fullPalette.snap((f[py, px, :3] * 0.5 + c * 0.5)[None, None])[0, 0]
+
+
+def fx_twinkle(s, f, k, t, i):
+    """Rain-drop sparkle: motes scattered over a box drift down a short slant; each lives `life` frames,
+    growing dot, plus (or x), dot, with a 1 px streak behind it while falling. Phases are spread so the field
+    always twinkles; frame index wraps by `loop` (default the animation length) so the strip loops."""
+    def make(rnd):
+        x0, y0, x1, y1 = t["box"]
+        return [(rnd.uniform(x0, x1), rnd.uniform(y0, y1), rnd.randrange(1000), rnd.random() < t.get("xShare", 0.35))
+                for _ in range(t.get("count", 12))]
+    if k <= 0:
+        return
+    zone = s.regions[t["region"]]
+    cols = [np.asarray(c, dtype=np.float32) for c in t["colours"]]  # bright, dim
+    life, loop = t.get("life", 6), t.get("loop", 12)
+    fall, slant = t.get("fall", 0.5), t.get("slant", 0.0)
+    shape = {0: [(0, 0, 1)], 1: [(0, 0, 0), (0, -1, 1), (0, 1, 1), (-1, 0, 1), (1, 0, 1)]}
+    xs = [(0, 0, 0), (-1, -1, 1), (1, 1, 1), (-1, 1, 1), (1, -1, 1)]
+    for n, (sx, sy, ph, is_x) in enumerate(_seeded(s, t, make)):
+        if n >= round(k * len(_seeded(s, t, make))):
+            break
+        age = (i + ph) % loop
+        if age >= life:
+            continue
+        x, y = sx + slant * age, sy + fall * age
+        stage = 1 if life // 3 <= age < life - life // 3 else 0
+        pts = (xs if is_x else shape[1]) if stage else shape[0]
+        if not stage:
+            pts = pts + [(-round(slant), -1, 1)]  # the drop's streak
+        xi, yi = int(round(x)), int(round(y))
+        for dx, dy, c in pts:
+            px, py = xi + dx, yi + dy
+            if 0 <= px < s.w and 0 <= py < s.h and zone[py, px]:
+                f[py, px, :3] = cols[min(c, len(cols) - 1)]
+                f[py, px, 3] = 255
 
 
 def _noise1d(n, seed, cell, unit=False):
@@ -2054,7 +2089,7 @@ EFFECTS = {"pulse": fx_pulse, "spill": fx_spill, "darken": fx_darken, "glint": f
            "dust": fx_dust, "rotate": fx_rotate, "shift": fx_shift, "scroll": fx_scroll, "fill": fx_fill,
            "puffs": fx_puffs, "buildup": fx_buildup, "assemble": fx_assemble, "external": fx_external,
            "arc": fx_arc, "drone": fx_drone, "cart": fx_cart, "bend": fx_bend, "brighten": fx_brighten, "bands": fx_bands,
-           "cycle": fx_cycle,
+           "cycle": fx_cycle, "twinkle": fx_twinkle,
            "model_rotate": fx_model_rotate, "site": fx_site}
 
 

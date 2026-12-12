@@ -136,6 +136,23 @@ class TestFrames(Base):
         self.assertEqual(g["use"]["changed_outside_mask"], 0)
         self.assertTrue(g["use"]["pass"], g["use"])
 
+    def test_twinkle_loops_stays_in_zone_and_draws_plus(self):
+        tw = {"effect": "twinkle", "region": "sky", "box": [2, 2, 28, 12], "colours": [[220, 235, 255], [120, 140, 190]],
+              "count": 10, "life": 6, "loop": 6, "seed": 4}
+        anim = {"frames": 6, "rest": "none", "tracks": [tw]}
+        s = sw.Sprite(brief(use=anim), str(self.dir))
+        fr = sw.build_frames(s, anim)
+        zone = s.regions["sky"]
+        bright = np.array([220, 235, 255])
+        for a in fr:
+            diff = (a != s.still).any(-1)
+            self.assertFalse((diff & ~zone).any())
+        self.assertTrue(any((a[..., :3] == bright).all(-1).sum() for a in fr))
+        dims = [(a[..., :3] == [120, 140, 190]).all(-1).sum() for a in fr]
+        self.assertTrue(max(dims) > 0)  # plus arms or streaks drawn
+        again = sw.build_frames(sw.Sprite(brief(use=anim), str(self.dir)), anim)
+        self.assertTrue(all((a == b).all() for a, b in zip(fr, again)))
+
     def test_sparks_floor_bounce_optional(self):
         spark = {"effect": "sparks", "region": "sky", "source": [14, 10, 16, 11], "bornFrames": [0],
                  "colours": [[255, 240, 200]], "count": 6, "vy": [-1.0, -0.5]}

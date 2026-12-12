@@ -22,6 +22,7 @@ pixels plus `extraColours`) or the full still palette, so no stray colour appear
 | `bend` | sways a hanging part about its anchor row: each row moves sideways by k * `amp` * depth^`power`, so the rail holds and the hem swings (cloth, hides, plants) | sway now, -1 to 1 | `part` region, `amp` px (2), `power` (1.5), `anchor` (`top` or `bottom`), `behind` (`nearest`) |
 | `bands` | soft darker (or lighter) lines drifting along `dir`: cloth travelling over a loom, a belt or a stream on painted art, where `scroll` would need a periodic texture; the pixels stay put and only a multiply moves, at sub-pixel speed | phase 0 to 1 (one period) | `period` px, `dir` [dx, dy], `origin` [x, y] (continue a band from one region into the next), `width` px (1), `gain` (-0.2), `tint` |
 | `cycle` | colour cycling: each region pixel holding a ramp colour steps along the ramp (lava, waterfalls, marquee lights); colours never leave the ramp, pixels off the ramp stay put. Idea from Pixel-Composer by Tanasart (MIT) | k * `steps` places along the ramp (0 to 1 is one loop) | `ramp` (`"auto"`: the region's colours dark to light, or a list of RGB), `steps` (ramp length), `pingpong` (false) |
+| `twinkle` | rain-drop sparkle: motes over a box drift down a short slant, each a dot with a 1 px streak, then a plus (or x), then a dot again, phases spread so the field always shimmers (magic weapons, frost, enchanted items) | share of motes shown | `box` [x0, y0, x1, y1], `colours` [bright, dim], `count` (12), `life` (6), `loop` (12: set to the animation length so it loops), `fall` (0.5 px/frame), `slant` (0), `xShare` (0.35 of motes are x-shaped), `seed` |
 | `scroll` | stripes or a belt creep along, wrapping with the period | phase 0 to 1 | `period` px, `dir` [dx, dy] |
 | `fill` | a level rising bottom to top; empty part dimmed, hot level line | share full | `dim` (0.6), `hot` |
 | `buildup` | construction reveal from the ground: weld seam, dotted outline above | share built | `weld` colours, `ghost` colour, `sparks`, `jitter`, `seed` |
@@ -40,7 +41,7 @@ region: the ground only) or the opaque pixels within `growRadius` (22) of it; th
 lifted object (L-031). For 1 to 2 px moves
 `behind: still` (the default for `shift`) reads as a stretch and needs no plate.
 
-Particle effects (`sparks`, `puffs`) need a region with `"alpha": true` when they draw into empty sky.
+Particle effects (`sparks`, `puffs`, `twinkle`) need a region with `"alpha": true` when they draw into empty sky.
 
 Seeds make every run byte-identical; change `seed` for a different scatter.
 
@@ -149,6 +150,8 @@ What reviewers and failed gates taught. Read before writing tracks.
   the strike already past its middle).
 
 ## Weather
+
+- **Sparkle over an item** (`twinkle`): keep motes 1 to 2 shades from the item's cold highlight, never pure white, about 10 to 16 on a 64 px item, sparser at the box edges; dim arms on the plus so the centre reads as the drop. Loop = frames.
 
 - **Rain** (`pxw.py rain OUTDIR [--bg scene.png]`): one 3 to 4 px diagonal streak crosses about 4 spots, each held
   3 frames (12 frames at 100 ms). Fill the sky by starting copies of that one drop on different frames, not by
