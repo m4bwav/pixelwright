@@ -148,7 +148,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.19.0"
+VERSION = "1.20.0"
 
 try:
     import numpy as np
@@ -5377,6 +5377,57 @@ def cmd_aa(a):
     out(dict(ok=not res["flags"], file=a.input, **res), 0 if not res["flags"] else 1)
 
 
+def offgrid_metrics(img, tile=64, edge=60, limit=0.30):
+    """Share of strong edges running off the pixel axes in an upscaled render. Real pixel art steps in
+    horizontal and vertical runs; vector-style curves and anti-aliased outlines run at every angle."""
+    a = img[..., :3].astype(np.float64) @ np.array([0.299, 0.587, 0.114])
+    if img.shape[-1] == 4:
+        a = np.where(img[..., 3] > 0, a, 0.0)
+    gx, gy = np.zeros_like(a), np.zeros_like(a)
+    gx[:, 1:-1], gy[1:-1] = a[:, 2:] - a[:, :-2], a[2:] - a[:-2]
+    e = np.hypot(gx, gy) > edge
+    ang = np.degrees(np.arctan2(np.abs(gy), np.abs(gx)))
+    off = e & (ang > 15) & (ang < 75)
+    n = int(e.sum())
+    share = float(off.sum()) / n if n else 0.0
+    h, w = a.shape
+    regions = []
+    for y in range(0, h, tile):
+        for x in range(0, w, tile):
+            te = int(e[y:y + tile, x:x + tile].sum())
+            if te >= tile // 2:
+                ts = float(off[y:y + tile, x:x + tile].sum()) / te
+                if ts > max(0.45, limit + 0.15):
+                    regions.append([x, y, min(tile, w - x), min(tile, h - y), round(ts, 3)])
+    flags = ["off_grid"] if share > limit else []
+    return dict(off_axis_share=round(share, 3), edge_px=n, limit=limit, tile=tile, smooth_tiles=len(regions),
+                regions=regions[:40], flags=flags)
+
+
+def cmd_offgrid(a):
+    need_deps()
+    img = load_u8(a.input)
+    res = offgrid_metrics(img, a.tile, a.edge, a.limit)
+    if a.heatmap:
+        o = img[..., :3].copy()
+        for x, y, w, h, _ in res["regions"]:
+            o[y:y + h, x:x + w] = (o[y:y + h, x:x + w] * 0.5 + np.array([255, 0, 160]) * 0.5).astype(np.uint8)
+        save_u8(np.dstack([o, np.full(o.shape[:2], 255, np.uint8)]), a.heatmap)
+        res["heatmap"] = a.heatmap
+    if res["flags"]:
+        res["fix"] = ("smooth (vector-style) areas: rebuild on a real grid with `pxw.py pixelize IN OUT --height H "
+                      "--colours N`, or re-render with a lower-detail prompt (bigger pixels, 'no smooth curves, "
+                      "no gradients, every edge a pixel staircase') and check again")
+        if a.fix:
+            idx, pal, cell = pixelize(img, a.height, a.colours)
+            o = np.zeros(idx.shape + (4,), np.uint8)
+            on = idx >= 0
+            o[on, :3], o[on, 3] = pal[idx[on]].astype(np.uint8), 255
+            save_u8(o, a.fix)
+            res["fixed"] = a.fix
+    out(dict(ok=not res["flags"], file=a.input, **res), 0 if not res["flags"] else 1)
+
+
 def cmd_doctor(a):
     aw = find_aw()
     out(dict(ok=MISSING is None, version=VERSION, python=sys.version.split()[0],
@@ -10367,6 +10418,16 @@ def main(argv=None):
     c.add_argument("--min-step", type=int, default=2, help="shortest step (px) worth anti-aliasing (default 2)")
     c.add_argument("--json", action="store_true", help="accepted for symmetry; output is always JSON")
     c.set_defaults(fn=cmd_aa)
+    c = sub.add_parser("offgrid", help="render half pixel art, half vector: share of edges off the pixel axes, smooth regions, fix via pixelize")
+    c.add_argument("input")
+    c.add_argument("--limit", type=float, default=0.30, help="flag above this off-axis edge share (default 0.30)")
+    c.add_argument("--tile", type=int, default=64, help="region size for the smooth-area map (default 64)")
+    c.add_argument("--edge", type=float, default=60, help="gradient strength that counts as an edge (default 60)")
+    c.add_argument("--heatmap", help="write a copy with smooth regions tinted magenta")
+    c.add_argument("--fix", help="when flagged, write a pixelized copy here")
+    c.add_argument("--height", type=int, default=72, help="with --fix: sprite height in pixels (default 72)")
+    c.add_argument("--colours", type=int, default=24, help="with --fix: palette size (default 24)")
+    c.set_defaults(fn=cmd_offgrid)
     c = sub.add_parser("atlas", help="mixed-size sprites shelf-packed into pages + TexturePacker hash JSON, edges extruded")
     c.add_argument("out")
     c.add_argument("images", nargs="+")

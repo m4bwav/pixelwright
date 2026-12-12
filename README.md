@@ -68,7 +68,7 @@ See [Tutorial cards](https://github.com/m4bwav/pixelwright/wiki/Tutorial-Cards).
 
 | Job | Commands |
 |---|---|
-| Turn a render into pixel art | `make` (all steps from a recipe), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells` |
+| Turn a render into pixel art | `make` (all steps from a recipe), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells`, `offgrid` (flags renders that are half vector art) |
 | Colour | `palette`, `palettes`, `swap`, `ramp`, `fit` (Game Boy and NES budgets; `--sprite`/`--scene` NES colour rules), `ladder` (one item at 16/24/32 px); `ramp --check` shape flags, `ramp --wheel` palette grids |
 | Tiles and UI | `tile`, `tileset`, `cubenet` (fold a cross sheet into a block), `iso`, `isolines` (2:1 line rhythm), `isocircle`, `nineslice`, `font`, `parallax` (pixel-perfect loop), `screen` (native resolution and tile fit) |
 | Docs | `tutorial` (an animated tutorial card GIF from a JSON spec, for a README or wiki page) |

@@ -56,6 +56,8 @@ behind them:
 animate's [effects.md](../pixelwright-animate/references/effects.md).
 Colour: `ramp --check pal --material metal|ice|slime` (material rules: metal lights cool and grey, darks warm; ice six cool steps to snow; slime four tones with a hard highlight).
 Lines: `lines` (step rhythm at any angle: regular, repeating pattern, curve or broken; `--color` flags 2x2 thick spots); `aa` (halftone values, no anti-alias on 1:1 steps, concentric bands); `tells --colour` (hue families, loud share); `clusters` (clusters per colour, orphans, small clusters, weak corner links).
+
+Half-vector renders: an image model asked for pixel art often paints some parts as smooth vector art (round helmets, anti-aliased eyes). Run `offgrid RENDER --heatmap H.png` on every pixel-art render before snapping: it flags off-axis edges above 0.30 and marks the smooth regions. When it flags, use `--fix OUT` (rebuilds the picture through `pixelize`) or re-render with bigger pixels and fewer details, then check again.
 Top-down: `ysort` (sort offset where a prop meets the ground; `--split` cuts tall or L-shaped props into pieces, `--span` caps a slope's drift, `--overhang` joins arms and canopies to their post, `--float` for hovering ones).
 
 ## Tutorial cards
