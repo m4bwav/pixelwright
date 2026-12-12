@@ -47,6 +47,7 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   make    <recipe.json> <outdir> [--root DIR] [--no-aw]      the whole make pipeline from one recipe, then gates
   snap    <in.png> <out.png> [--scale S] [--offset X,Y] [--elastic auto|on|off]  detect the pixel grid; one
                                                              pixel per block (mode); elastic walks drifting grids
+  holes   <sprite.png> [--source uncut.png] [--fill out.png]  enclosed see-through patches: gap or bite (ghost face)
   bg      <in.png> <out.png> [--colour auto|R,G,B] [--tol 40] [--holes N]  background cleared from the border
                                                              (and enclosed patches of N+ pixels)
           [--key green|magenta|R,G,B [--ramp 35,90]]       chroma key instead: alpha from the key channel's excess,
@@ -148,7 +149,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.22.0"
+VERSION = "1.23.0"
 
 try:
     import numpy as np
@@ -6060,7 +6061,7 @@ def _flood(near, seeds):
     return seen
 
 
-def remove_background(a, colour="auto", tol=40, holes=0, fringe=0.0):
+def remove_background(a, colour="auto", tol=40, holes=0, fringe=0.0, shadow=False):
     """Clear the background: pixels connected to the border whose colour is within tol (OKLab x 255) of the
     background colour (auto: the most common border colour). holes=N also clears enclosed patches of it of N+
     pixels (inside a ring or a handle, between an arm and the body); off by default, since a window or a gap that
@@ -6085,9 +6086,20 @@ def remove_background(a, colour="auto", tol=40, holes=0, fringe=0.0):
     while holes and left.any():
         part = _flood(near & ~seen, [tuple(np.argwhere(left)[0])])
         left &= ~part
-        if part.sum() >= holes:
+        # a true gap shows the flat background (mean within tol/4); a patch that only comes near it is skin, hair
+        # or eye white the cut would bite out (the ghost-face bug), so it stays
+        if part.sum() >= holes and dist[part].mean() <= tol / 4:
             seen |= part
             inner += int((part & (a[..., 3] >= 128)).sum())
+    shadowed = 0
+    if shadow:  # the cast shadow is the background darkened: same hue (OKLab a,b within 6), lower L; grow into it
+        lab0 = oklab(a[..., :3]) * 255
+        lb = oklab(bg) * 255
+        dark = (np.linalg.norm(lab0[..., 1:] - lb[1:], axis=2) <= 6) & (lab0[..., 0] < lb[0] - 2) & (a[..., 3] >= 128)
+        grown = _flood(dark | seen, [(y, x) for y in range(h) for x in (0, w - 1)] + [(y, x) for x in range(w) for y in (0, h - 1)])
+        add = grown & dark & ~seen
+        seen |= add
+        shadowed = int(add.sum())
     def edge_of(clear):
         n = np.zeros_like(clear)
         n[1:] |= clear[:-1]; n[:-1] |= clear[1:]; n[:, 1:] |= clear[:, :-1]; n[:, :-1] |= clear[:, 1:]
@@ -6114,7 +6126,7 @@ def remove_background(a, colour="auto", tol=40, holes=0, fringe=0.0):
     b[seen] = 0
     left = int((edge_of(seen) & (dist <= tol * 2)).sum())
     info = dict(colour=[int(v) for v in bg], cleared=int((seen & (a[..., 3] >= 128)).sum()), enclosed_cleared=inner,
-                fringe_cleared=peeled, fringe_left=left)
+                fringe_cleared=peeled, fringe_left=left, shadow_cleared=shadowed)
     if left and not fringe:
         info["hint"] = f"{left} edge pixels sit within 2 x tol of the background (a blend halo): try --fringe 2"
     return b, info
@@ -6885,9 +6897,87 @@ def cmd_bg(a):
         out(dict(ok=True, out=a.out, **info))
     if a.ramp:
         out(dict(ok=False, error="--ramp needs --key"), 2)
-    img, info = remove_background(load_u8(a.input), a.colour, a.tol, a.holes, a.fringe)
+    img, info = remove_background(load_u8(a.input), a.colour, a.tol, a.holes, a.fringe, a.shadow)
     save_u8(img, a.out)
     out(dict(ok=True, out=a.out, **info))
+
+
+def sprite_holes(a, src=None, min_px=4, tol=40):
+    """Enclosed transparent patches of a cut sprite. With the uncut source, each is a gap (the source there is the
+    flat background) or a bite (it was subject: skin, hair, eye white keyed out). Without one, a patch whose ring is
+    under half outline-dark is a suspect."""
+    from scipy import ndimage
+    t = a[..., 3] < 128
+    lab, n = ndimage.label(t)
+    brd = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    bg = None
+    if src is not None:
+        b = np.concatenate([src[0], src[-1], src[:, 0], src[:, -1]])[:, :3]
+        v, c = np.unique(b, axis=0, return_counts=True)
+        bg = v[int(np.argmax(c))]
+        dist = np.linalg.norm(oklab(src[..., :3]) - oklab(bg), axis=2) * 255
+    found = []
+    for i in range(1, n + 1):
+        if i in brd:
+            continue
+        m = lab == i
+        if m.sum() < min_px:
+            continue
+        ring = ndimage.binary_dilation(m) & ~m
+        dark = float((a[..., :3][ring].astype(int).sum(1) < 180).mean()) if ring.any() else 1.0
+        ys, xs = np.nonzero(m)
+        h = dict(px=int(m.sum()), box=[int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())], ring_dark=round(dark, 2))
+        if src is not None:
+            h["bg_dist"] = round(float(dist[m].mean()), 1)
+            h["kind"] = "gap" if h["bg_dist"] <= tol / 4 else "bite"
+        else:
+            h["kind"] = "gap" if dark >= 0.5 else "suspect"
+        h["_m"] = m
+        found.append(h)
+    return found
+
+
+def cmd_holes(a):
+    need_deps()
+    img = load_u8(a.input)
+    src = load_u8(a.source) if a.source else None
+    if src is not None and src.shape[:2] != img.shape[:2]:
+        out(dict(ok=False, error=f"source is {src.shape[1]}x{src.shape[0]}, sprite {img.shape[1]}x{img.shape[0]}"), 2)
+    hs = sprite_holes(img, src, a.min, a.tol)
+    bad = [h for h in hs if h["kind"] != "gap"]
+    leak = 0
+    if src is not None:  # bites that open to the outside: cleared pixels the source had as subject, not background
+        from scipy import ndimage
+        b = np.concatenate([src[0], src[-1], src[:, 0], src[:, -1]])[:, :3]
+        v, c = np.unique(b, axis=0, return_counts=True)
+        d = np.linalg.norm(oklab(src[..., :3]) - oklab(v[int(np.argmax(c))]), axis=2) * 255
+        L = oklab(src[..., :3]) * 255
+        lb = oklab(v[int(np.argmax(c))]) * 255
+        shade = (np.linalg.norm(L[..., 1:] - lb[1:], axis=2) <= 6) & (L[..., 0] < lb[0])  # cast shadow, fine to cut
+        cut = (img[..., 3] < 128) & (src[..., 3] >= 128) & (d > a.tol / 2) & ~shade
+        cut = ndimage.binary_opening(cut)  # single soft-edge pixels are fringe, not bites
+        leak = int(cut.sum())
+    fixed = 0
+    if a.fill:
+        o = img.copy()
+        from scipy import ndimage
+        for h in bad:
+            m = h["_m"]
+            if src is not None:
+                o[m, :3] = src[m, :3]
+            else:  # no source: nearest opaque colour
+                idx = ndimage.distance_transform_edt(o[..., 3] < 128, return_distances=False, return_indices=True)
+                o[m, :3] = o[idx[0][m], idx[1][m], :3]
+            o[m, 3] = 255
+            fixed += h["px"]
+        save_u8(o, a.fill)
+    for h in hs:
+        h.pop("_m")
+    ok = (not bad or bool(a.fill)) and leak <= a.leak
+    out(dict(ok=ok, holes=len(hs), bites=len(bad), bite_px=sum(h["px"] for h in bad), leaked_px=leak, filled_px=fixed,
+             list=sorted(hs, key=lambda h: -h["px"])[:20],
+             hint=None if not bad else "keyed-out subject pixels: re-cut with bg --key auto, or holes --source --fill"),
+        0 if ok else 1)
 
 
 def cmd_palette(a):
@@ -10035,7 +10125,14 @@ def main(argv=None):
                    "measured (background read from the border, edge-connected, line unmix); auto (measured, refused "
                    "when the subject is too close to the background)")
     c.add_argument("--ramp", help="LOW,HIGH key-channel excess for a soft alpha ramp (default binary cut at 62.5)")
+    c.add_argument("--shadow", action="store_true", help="also clear the cast shadow (background hue, darker)")
     c.set_defaults(fn=cmd_bg)
+    c = sub.add_parser("holes")
+    c.add_argument("input"); c.add_argument("--source", help="the uncut render, same size: sorts gaps from bites")
+    c.add_argument("--min", type=int, default=4); c.add_argument("--tol", type=float, default=40)
+    c.add_argument("--leak", type=int, default=12, help="subject pixels cleared from outside allowed (needs --source)")
+    c.add_argument("--fill", help="write a copy with the bites restored (from --source, else the nearest colour)")
+    c.set_defaults(fn=cmd_holes)
     c = sub.add_parser("palette")
     c.add_argument("input")
     c.add_argument("out")
