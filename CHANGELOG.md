@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261211-23 · 2026-12-11 · 1.22.0: `blocks` (is it pixel art everywhere, at what size)
+- because: user request: image models asked for W x H pixel art draw a much bigger picture made of blocks, sometimes at another density than asked and sometimes with painted or vector areas beside the blocks; wanted a test that finds the smallest block and checks it holds across the image, then a way to correct it. Auto `snap` read a clean 4x upscale as 2x and missed the soft 4x grid of 5/5 Boogu sheets.
+- what: `run_scale` (block size from run lengths, lifted over chance, a tie goes to the whole number); `blocks_metrics` per 8x8-block tile: on_grid edge share, flat blocks (75 % within tol of the median), and a gradient test (colour change inside blocks as big as across lines, over a real range); `blocks_best` tries sizes 2-32 when the grid is weak and keeps the one with the fewest failing tiles. CLI `blocks IN [--expect WxH] [--scale N] [--tile N] [--heatmap OUT] [--fix OUT]`; exit 1 unless `pixel` and the expected size. Boogu sheets: 5/5 at 4 px, 192x192; clean 4x upscale: pixel, 0 failing tiles; Z-Image stills: no size holds (not-pixel, matches the offgrid finding).
+- files: pxw.py (run_scale, blocks_metrics, blocks_best, cmd_blocks, parser, VERSION), tests/test_make.py (BlocksTest), skills/pixelwright/SKILL.md, README.md, plugin.json
+
 ### C-20261211-22 · 2026-12-11 · 1.21.0: `bg --fringe` peels the blend halo, `fringe_left` reports it
 - because: user request: the Pixel Horde zombies showed stray light specks round every sprite. The sheets had been keyed by an ad-hoc RGB-sum cut (344 lavender edge pixels on one sheet); pixelwright's own snap, bg, palette, clean chain left 3, but nothing reported a halo, and plain distance peeling ate real yellow outline pixels.
 - what: `remove_background(..., fringe=F)` / `bg --fringe F` / recipe `background.fringe` peel, up to two rings, edge pixels whose colour lies on the line between the background and an 8-neighbour inside the sprite (t 0.1-0.9, off the line by at most F x tol/4). Every bg result reports `fringe_left` (edge pixels within 2 x tol) with a hint naming --fringe.
