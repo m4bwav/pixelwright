@@ -1909,3 +1909,27 @@ class TestGrimoire(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOffgrid(TestGrimoire):
+    """offgrid: a vector-smooth render is flagged, the same shape on a real pixel grid passes."""
+
+    @staticmethod
+    def _disc(size, r):
+        from PIL import ImageDraw
+        im = Image.new("RGB", (size * 4, size * 4), (140, 140, 160))
+        ImageDraw.Draw(im).ellipse([size * 2 - r * 4, size * 2 - r * 4, size * 2 + r * 4, size * 2 + r * 4],
+                                   fill=(240, 240, 240), outline=(0, 0, 0), width=12)
+        return im.resize((size, size), Image.LANCZOS)
+
+    def test_smooth_curve_flagged_and_fixed(self):
+        a = np.asarray(self._disc(512, 180).convert("RGBA"))
+        code, res = self.cli("offgrid", self.put(a, "smooth.png"), "--heatmap", "heat.png", "--fix", "fix.png")
+        self.assertEqual((code, res["flags"]), (1, ["off_grid"]))
+        self.assertTrue(res["regions"] and (self.dir / "heat.png").exists() and (self.dir / "fix.png").exists())
+
+    def test_pixel_grid_curve_passes(self):
+        small = self._disc(32, 11).quantize(3).convert("RGBA")
+        a = np.asarray(small.resize((512, 512), Image.NEAREST))
+        code, res = self.cli("offgrid", self.put(a, "pixel.png"))
+        self.assertEqual((code, res["flags"]), (0, []))
