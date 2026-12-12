@@ -47,6 +47,7 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   make    <recipe.json> <outdir> [--root DIR] [--no-aw]      the whole make pipeline from one recipe, then gates
   snap    <in.png> <out.png> [--scale S] [--offset X,Y] [--elastic auto|on|off]  detect the pixel grid; one
                                                              pixel per block (mode); elastic walks drifting grids
+  intact  <still.png> <frames...> [--mass 0.25]   frames of one figure stay whole: no loose limb, no doubled arm
   holes   <sprite.png> [--source uncut.png] [--fill out.png]  enclosed see-through patches: gap or bite (ghost face)
   bg      <in.png> <out.png> [--colour auto|R,G,B] [--tol 40] [--holes N]  background cleared from the border
                                                              (and enclosed patches of N+ pixels)
@@ -149,7 +150,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.23.0"
+VERSION = "1.24.0"
 
 try:
     import numpy as np
@@ -6098,6 +6099,12 @@ def remove_background(a, colour="auto", tol=40, holes=0, fringe=0.0, shadow=Fals
         dark = (np.linalg.norm(lab0[..., 1:] - lb[1:], axis=2) <= 6) & (lab0[..., 0] < lb[0] - 2) & (a[..., 3] >= 128)
         grown = _flood(dark | seen, [(y, x) for y in range(h) for x in (0, w - 1)] + [(y, x) for x in range(w) for y in (0, h - 1)])
         add = grown & dark & ~seen
+        # a cast shadow is a wide patch joined to the background; dark clothes of the background hue (navy jeans,
+        # black armour on lavender) are reached only through 1-2 px gaps in the outline. Grow only through
+        # channels 3 px wide (3x3 opening), then let the kept shadow reach back 1 px to its own edge.
+        wide = _open3(add | seen)
+        reach = _flood(wide, [(y, x) for y in range(h) for x in (0, w - 1)] + [(y, x) for x in range(w) for y in (0, h - 1)])
+        add &= _grow8(reach, 1)
         seen |= add
         shadowed = int(add.sum())
     def edge_of(clear):
@@ -6911,6 +6918,32 @@ def _grow(m, n=1):
     return m
 
 
+def _grow8(m, n=1):
+    """8-neighbour (3x3) dilation, n steps, NumPy only."""
+    for _ in range(n):
+        p = np.pad(m, 1)
+        g = np.zeros_like(m)
+        for dy in (0, 1, 2):
+            for dx in (0, 1, 2):
+                g |= p[dy:dy + m.shape[0], dx:dx + m.shape[1]]
+        m = g
+    return m
+
+
+def _open3(m):
+    """3x3 opening: drops parts of m narrower than 3 px (gaps in an outline, 1-2 px channels)."""
+    return _grow8(~_grow8(~m))
+
+
+def _inside_outline(opaque, r=3):
+    """Pixels inside the figure's outline: the opaque mask closed by r (bridging outline gaps up to 2r px) with its
+    enclosed holes filled. Transparent pixels here are holes in the figure unless the source shows background."""
+    closed = ~_grow8(~_grow8(opaque, r), r)
+    h, w = opaque.shape
+    out = _flood(~closed, [(y, x) for y in range(h) for x in (0, w - 1)] + [(y, x) for x in range(w) for y in (0, h - 1)])
+    return ~out
+
+
 def _parts(mask):
     """4-connected parts of mask, as boolean arrays."""
     left = mask.copy()
@@ -6967,12 +7000,17 @@ def cmd_holes(a):
         L = oklab(src[..., :3]) * 255
         lb = oklab(v[int(np.argmax(c))]) * 255
         shade = (np.linalg.norm(L[..., 1:] - lb[1:], axis=2) <= 6) & (L[..., 0] < lb[0])  # cast shadow, fine to cut
-        cut = (img[..., 3] < 128) & (src[..., 3] >= 128) & (d > a.tol / 2) & ~shade
+        inside = _inside_outline(img[..., 3] >= 128)  # shade inside the figure's outline is clothing, not shadow
+        cut = (img[..., 3] < 128) & (src[..., 3] >= 128) & (d > a.tol / 2) & ~(shade & ~inside)
         cut = _grow(~_grow(~cut))  # opening  # single soft-edge pixels are fringe, not bites
         leak = int(cut.sum())
-    fixed = 0
+    fixed = 0; left = leak
     if a.fill:
         o = img.copy()
+        if src is not None and leak:  # leaked subject pixels inside the outline come back from the source
+            back = cut & inside
+            o[back, :3] = src[back, :3]; o[back, 3] = 255
+            fixed += int(back.sum()); left = int((cut & ~inside).sum())
         for h in bad:
             m = h["_m"]
             if src is not None:
@@ -6990,11 +7028,84 @@ def cmd_holes(a):
         save_u8(o, a.fill)
     for h in hs:
         h.pop("_m")
-    ok = (not bad or bool(a.fill)) and leak <= a.leak
-    out(dict(ok=ok, holes=len(hs), bites=len(bad), bite_px=sum(h["px"] for h in bad), leaked_px=leak, filled_px=fixed,
+    ok = (not bad or bool(a.fill)) and left <= a.leak
+    out(dict(ok=ok, holes=len(hs), bites=len(bad), bite_px=sum(h["px"] for h in bad), leaked_px=leak, leak_left=left, filled_px=fixed,
              list=sorted(hs, key=lambda h: -h["px"])[:20],
              hint=None if not bad else "keyed-out subject pixels: re-cut with bg --key auto, or holes --source --fill"),
         0 if ok else 1)
+
+
+def _piece_masks(opaque):
+    """8-connected pieces of a mask, as boolean arrays (NumPy only)."""
+    left = opaque.copy(); out = []
+    while left.any():
+        y, x = np.argwhere(left)[0]
+        part = np.zeros_like(left); part[y, x] = True
+        while True:  # 8-connected growth inside left
+            g = _grow8(part) & left
+            if (g == part).all(): break
+            part = g
+        left &= ~part
+        out.append(part)
+    return out
+
+
+def _pieces(opaque, min_frac=0.003):
+    """Sizes of the 8-connected opaque pieces of at least min_frac of the opaque area, largest first."""
+    tot = max(int(opaque.sum()), 1)
+    return sorted((int(m.sum()) for m in _piece_masks(opaque) if m.sum() >= min_frac * tot), reverse=True)
+
+
+def _hue_mass(a, step=0.015):
+    """Opaque pixel count per OKLab (a, b) bin: hue mass that survives shading (a darkened far leg keeps its bin)."""
+    op = a[..., 3] >= 128
+    lab = oklab(a[..., :3][op])
+    ch = np.hypot(lab[:, 1], lab[:, 2])
+    ang = (np.degrees(np.arctan2(lab[:, 2], lab[:, 1])) % 360) // 20  # hue angle survives darkening
+    keys = np.where(ch < step, -1, ang).astype(int)  # -1: greys, blacks, whites
+    v, c = np.unique(keys, return_counts=True)
+    return {int(k): int(n) for k, n in zip(v, c)}
+
+
+def cmd_intact(a):
+    """Frames made from one figure (cutout rig, shear, rotate) must keep it whole: no more pieces than the still,
+    and no hue mass that grows or vanishes (a doubled arm adds sleeve and skin mass; a lost limb removes it)."""
+    need_deps()
+    ref = load_u8(a.ref).copy()
+    parts = _piece_masks(ref[..., 3] >= 128)  # the still without its specks (blood drops, dust): rigs drop them
+    if len(parts) > 1:
+        big = max(int(m.sum()) for m in parts)
+        for m in parts:
+            if m.sum() < a.speck * big: ref[m] = 0
+    rp = _pieces(ref[..., 3] >= 128); rm = _hue_mass(ref); rtot = sum(rm.values())
+    files = []
+    for f in a.frames:
+        q = Path(f)
+        files += sorted(q.glob("*.png")) if q.is_dir() else [q]
+    bad = []; rows = []
+    for f in files:
+        img = load_u8(str(f)); op = img[..., 3] >= 128
+        if not op.any():
+            continue
+        pc = _pieces(op); fm = _hue_mass(img); tot = sum(fm.values())
+        issues = []
+        if len(pc) > len(rp):
+            issues.append(f"{len(pc)} pieces (still {len(rp)}): a limb or prop came loose")
+        for k in set(rm) | set(fm):
+            r0, f0 = rm.get(k, 0), fm.get(k, 0)
+            # growth is the tell of a doubled part; a loss is usually one part covering another, so only on --lost
+            if (f0 - r0 if not a.lost else abs(f0 - r0)) > max(a.mass * max(r0, 1), a.floor * rtot):
+                issues.append(f"hue {k * 20 if k >= 0 else 'grey'}: {r0} -> {f0} px ({'doubled part' if f0 > r0 else 'lost part'})")
+        if abs(tot - rtot) > a.area * rtot:
+            issues.append(f"area {rtot} -> {tot}")
+        rows.append(dict(frame=str(f), pieces=len(pc), area=tot, issues=issues[:4]))
+        if issues:
+            bad.append(str(f))
+    ok = not bad
+    out(dict(ok=ok, ref_pieces=len(rp), frames=len(rows), bad=len(bad),
+             list=[r for r in rows if r["issues"]][:20],
+             hint=None if ok else "the rig doubled or dropped part of the figure: fill vacated pixels from the "
+                                  "torso, never from the original; cut limbs on the measured limb line"), 0 if ok else 1)
 
 
 def cmd_palette(a):
@@ -10150,6 +10261,15 @@ def main(argv=None):
     c.add_argument("--leak", type=int, default=12, help="subject pixels cleared from outside allowed (needs --source)")
     c.add_argument("--fill", help="write a copy with the bites restored (from --source, else the nearest colour)")
     c.set_defaults(fn=cmd_holes)
+    c = sub.add_parser("intact")
+    c.add_argument("ref", help="the still the frames were made from")
+    c.add_argument("frames", nargs="+", help="frame PNGs or folders")
+    c.add_argument("--mass", type=float, default=0.25, help="hue-bin change allowed, as a fraction of the still's")
+    c.add_argument("--floor", type=float, default=0.02, help="...and at least this fraction of the figure area")
+    c.add_argument("--area", type=float, default=0.12, help="total opaque area change allowed")
+    c.add_argument("--lost", action="store_true", help="also flag hue mass that shrinks (a dropped limb)")
+    c.add_argument("--speck", type=float, default=0.02, help="still pieces under this fraction of the figure are ignored")
+    c.set_defaults(fn=cmd_intact)
     c = sub.add_parser("palette")
     c.add_argument("input")
     c.add_argument("out")

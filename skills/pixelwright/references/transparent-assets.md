@@ -28,11 +28,30 @@ and names the better key, when the subject comes too close to the background.
   of the Pixel Horde zombies.
 - `--holes N` now clears an enclosed patch only when it really is the flat background (mean distance within
   tol/4). Before 1.23.0 it cleared any patch within tol, which caused the ghost faces.
-- `--shadow` clears the cast shadow (the background's hue, darker), which a tight tol would keep.
+- `--shadow` clears the cast shadow (the background's hue, darker), which a tight tol would keep. Since 1.24.0
+  it grows only through channels 3 px wide: before that it also took dark clothes of the background hue (navy
+  jeans, black armour on lavender) through 1-2 px outline gaps.
 - Matting models (BiRefNet, RMBG in ComfyUI) work for photos and soft edges. They also clear enclosed
   background-coloured areas, so run `holes` after them too.
 
 ## Detect and fix
+
+Always run the gate with `--fill`: `pxw.py holes CUT --source UNCUT --fill FINAL`. It restores bites and, since
+1.24.0, subject pixels that leaked out inside the figure's outline; `leak_left` must be 0.
+
+### Anatomy of generated figures (vision step)
+Image models add limbs: the pizza man rendered with a box in one hand also got two hands hanging free. No script
+counts hands reliably (skin-blob counting was off by up to 5 on 33 stills). After every batch, lay the cuts out on
+one labelled white sheet and check each figure against this list: one head, two arms, two hands, two legs, no
+limb from nowhere, no hand merged into a prop. Rerender a failure with a prompt that leaves no free hand to invent
+("both arms hanging at his sides, hands empty", or the prop worn: "pizza bag strapped on his back").
+
+### Rigged frames
+`pxw.py intact STILL FRAMES...` checks every frame made from one figure: no more pieces than the still (a fist or
+foot that came loose) and no hue that grows by over 25 % and 2 % of the figure (a doubled arm). Frames that recolour
+on purpose (shut eyes) grow a hue legitimately: check them separately. A rig that cuts limbs should measure the limb
+line from the figure (the hand, the legs' own span), never from fractions of the figure box: props and backpacks
+widen the box and move the cut off the limb.
 
 `pxw.py holes SPRITE --source UNCUT [--fill OUT]`, where UNCUT is the render before the cut, at the same size.
 - Each enclosed see-through patch is a `gap` (the source showed flat background there) or a `bite` (it was subject).
