@@ -1930,6 +1930,45 @@ class BgFringeTest(unittest.TestCase):
         self.assertEqual(int((b[..., 3] > 0).sum()), 100)
 
 
+class BlocksTest(unittest.TestCase):
+    """blocks: block size from run lengths, judged tile by tile; a painted patch inside pixel art is found."""
+
+    def art(self):
+        rng = np.random.default_rng(3)
+        pal = np.array([INK, RED, PINK, [60, 160, 90], [240, 220, 120], [40, 70, 160]], np.uint8)
+        small = pal[rng.integers(0, len(pal), (40, 40))]
+        a = np.kron(small, np.ones((4, 4, 1), np.uint8))
+        return np.dstack([a, np.full(a.shape[:2], 255, np.uint8)])
+
+    def test_clean_upscale(self):
+        r = pxw.blocks_best(self.art())
+        self.assertEqual(r["verdict"], "pixel")
+        self.assertEqual(r["scale"], [4.0, 4.0])
+        self.assertEqual(r["native"], [40, 40])
+
+    def test_painted_patch_is_mixed(self):
+        a = self.art()
+        yy, xx = np.mgrid[0:64, 0:64]
+        a[64:128, 64:128, 0] = (xx * 4).astype(np.uint8)          # smooth ramps: no blocks at all
+        a[64:128, 64:128, 1] = (yy * 4).astype(np.uint8)
+        a[64:128, 64:128, 2] = ((xx + yy) * 2).astype(np.uint8)
+        r = pxw.blocks_metrics(a, 8, 4)
+        self.assertGreater(r["bad_tiles"], 0)
+        for x, y, w, h, *_ in r["regions"]:
+            self.assertTrue(x + w > 64 and x < 128 and y + h > 64 and y < 128, (x, y))
+
+    def test_expect_mismatch_cli(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.png"
+            Image.fromarray(self.art()).save(p)
+            r = subprocess.run([sys.executable, str(PXW), "blocks", str(p), "--expect", "32x32", "--fix",
+                                str(Path(d) / "f.png")], capture_output=True, text=True)
+            res = json.loads(r.stdout)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("size_mismatch", res)
+            self.assertEqual(Image.open(Path(d) / "f.png").size, (40, 40))
+
+
 if __name__ == "__main__":
     unittest.main()
 

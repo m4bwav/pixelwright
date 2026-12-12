@@ -148,7 +148,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.21.0"
+VERSION = "1.22.0"
 
 try:
     import numpy as np
@@ -5404,6 +5404,184 @@ def offgrid_metrics(img, tile=64, edge=60, limit=0.30):
                 regions=regions[:40], flags=flags)
 
 
+def run_scale(a, tol=24, smax=40.0):
+    """Block size from run lengths: along every other row and column, the stretches between colour steps (over
+    tol; a one-pixel stretch is a blend step on a soft edge and joins the next). Each candidate size s scores the
+    share of stretches within a band of a whole multiple of s (half a pixel under 6, else 15 %), lifted over the
+    share a random length would hit; the largest s within 90 % of the best lift wins, so 4 beats its divisor 2.
+    Returns (scale, lift): lift near 1 is a clean upscale, under about 0.25 no grid."""
+    f = a[..., :3].astype(np.int16)
+    runs = []
+    for arr in (f, f.transpose(1, 0, 2)):
+        ch = np.abs(np.diff(arr, axis=1)).max(2) > tol
+        for row in ch[::2]:
+            idx = np.flatnonzero(row)
+            carry = 0
+            for v in np.diff(idx):
+                if v <= 1:
+                    carry += v
+                    continue
+                runs.append(v + carry)
+                carry = 0
+    r = np.array([v for v in runs if v <= 5 * smax], np.float64)
+    if len(r) < 50:
+        return 1.0, 0.0
+    cs = np.arange(2, smax + 0.01, 0.25)
+    band = np.where(cs < 6, 0.5, np.maximum(1, 0.15 * cs))
+    k = np.maximum(1, np.round(r[None, :] / cs[:, None]))
+    hit = (np.abs(r[None, :] - k * cs[:, None]) <= band[:, None]).mean(1)
+    chance = np.minimum(0.99, (2 * np.floor(band) + 1) / cs)
+    lift = (hit - chance) / (1 - chance)
+    best = float(lift.max())
+    if best <= 0:
+        return 1.0, 0.0
+    s0 = cs[lift >= 0.9 * best].max()
+    near = np.abs(cs - s0) <= 0.5  # the peak around it; a tie goes to the whole number
+    i = max(np.flatnonzero(near), key=lambda j: (round(lift[j], 3), -abs(cs[j] - round(cs[j]))))
+    return float(cs[i]), round(best, 3)
+
+
+def blocks_metrics(img, tile_blocks=8, scale=None, tol=24):
+    """Is this real pixel art, and the same pixel art everywhere? Finds the block size from the whole image
+    (detect_scale; or scale=N), then judges each tile of tile_blocks x tile_blocks blocks on two tests: on_grid, the
+    share of its colour edges (steps over tol) that fall on a block line (within 1 px when blocks are 4+ px), and
+    flat, the share of its blocks whose inner 60% is at least 75 % within tol of its median colour (render noise allowed). A tile passes at on_grid >= 0.7
+    and flat >= 0.6; flat tiles with almost no edges (sky, empty background) are skipped; a tile whose colour changes as much inside its blocks as across their lines (a gradient, a painting) fails flat. A clean upscale passes
+    everywhere; a render that mixes pixel areas with painted or vector areas fails only there."""
+    a = img
+    h, w = a.shape[:2]
+    ex_e, ey_e = _edge_energy(a, 1), _edge_energy(a, 0)
+    if scale:
+        sx = sy = float(scale)
+        ox, oy = _coherence(ex_e, sx)[1], _coherence(ey_e, sy)[1]
+        cx = cy = None
+        source, weak = "given", False
+    else:
+        rs, lift = run_scale(a)
+        sx, ox, cx = detect_scale(ex_e, min(64, w / 4))
+        sy, oy, cy = detect_scale(ey_e, min(64, h / 4))
+        if sx > 1 and sy > 1 and abs(sx - sy) / max(sx, sy) < 0.03:
+            sx = sy = (sx + sy) / 2
+        source = "edge-coherence"
+        if lift >= 0.6 or (lift >= 0.25 and (sx <= 1.5 or sy <= 1.5)):
+            sx = sy = rs
+            ox, oy = _coherence(ex_e, sx)[1], _coherence(ey_e, sy)[1]
+            source = f"run-lengths (lift {lift})"
+        weak = lift < 0.6 and source != "edge-coherence" or (source == "edge-coherence" and min(cx, cy) < 0.7)
+    ox, oy = ox % sx, oy % sy
+    ox, oy = (0.0 if min(ox, sx - ox) < 0.25 else ox), (0.0 if min(oy, sy - oy) < 0.25 else oy)
+    if sx <= 1.5 or sy <= 1.5:
+        return dict(verdict="no-grid", scale=[round(sx, 3), round(sy, 3)], offset=[0, 0], native=[w, h], tiles=0,
+                    bad_tiles=0, bad_share=1.0, regions=[], note="no block size over 1.5 px: not an upscale of pixel "
+                    "art (or already at native size)")
+    f = a[..., :3].astype(np.int16)
+    dx = np.abs(np.diff(f, axis=1)).max(2) > tol  # column i: the edge before pixel i + 1
+    dy = np.abs(np.diff(f, axis=0)).max(2) > tol
+    rx = np.abs(np.diff(f, axis=1)).max(2).astype(np.float64)  # raw steps, no tol: a gradient shows here
+    ry = np.abs(np.diff(f, axis=0)).max(2).astype(np.float64)
+    near = 1.0 if min(sx, sy) >= 4 else 0.5
+
+    def on_line(n, s_, o):
+        r = (np.arange(1, n, dtype=np.float64) - o) % s_
+        return np.minimum(r, s_ - r) <= near
+
+    gx, gy = on_line(w, sx, ox), on_line(h, sy, oy)
+    tw, th = max(4, int(round(sx * tile_blocks))), max(4, int(round(sy * tile_blocks)))
+    regions, tiles, bad = [], 0, 0
+    for y in range(0, h, th):
+        for x in range(0, w, tw):
+            ex = dx[y:y + th, x:x + tw]
+            ey = dy[y:y + th, x:x + tw]
+            n_e = int(ex.sum() + ey.sum())
+            on = int((ex & gx[x:x + ex.shape[1]][None, :]).sum() + (ey & gy[y:y + ey.shape[0]][:, None]).sum())
+            flat_n = tot_n = 0
+            for b0 in np.arange(y + (oy - y) % sy, min(h, y + th), sy):
+                for a0 in np.arange(x + (ox - x) % sx, min(w, x + tw), sx):
+                    r0, r1 = int(b0 + sy * 0.2), int(b0 + sy * 0.8)
+                    c0, c1 = int(a0 + sx * 0.2), int(a0 + sx * 0.8)
+                    if r1 <= r0 or c1 <= c0 or r1 > h or c1 > w:
+                        continue
+                    tot_n += 1
+                    px = f[r0:r1, c0:c1].reshape(-1, 3)
+                    flat_n += (np.abs(px - np.median(px, 0)).max(1) <= tol).mean() >= 0.75
+            og, fl = (on / n_e if n_e else 1.0), (flat_n / tot_n if tot_n else 1.0)
+            tx, ty = rx[y:y + th, x:x + tw], ry[y:y + th, x:x + tw]
+            lx, ly = gx[x:x + tx.shape[1]][None, :], gy[y:y + ty.shape[0]][:, None]
+            inside = (tx[:, ~lx[0]].sum() + ty[~ly[:, 0], :].sum()) / max(1, (~lx).sum() * tx.shape[0] + (~ly).sum() * ty.shape[1])
+            lines = (tx[:, lx[0]].sum() + ty[ly[:, 0], :].sum()) / max(1, lx.sum() * tx.shape[0] + ly.sum() * ty.shape[1])
+            tv = f[y:y + th, x:x + tw].reshape(-1, 3)
+            spread = float((np.percentile(tv, 95, axis=0) - np.percentile(tv, 5, axis=0)).max())
+            # colour changes as much inside blocks as across them, over a real range (not render noise on a flat fill)
+            smooth = inside > 2 and inside > 0.5 * lines and spread > 2 * tol
+            if smooth:
+                fl = min(fl, 0.0)
+            if n_e < 2 * tile_blocks and fl >= 0.6:
+                continue  # sky or empty background: nothing to judge
+            tiles += 1
+            if og < 0.7 or fl < 0.6:
+                bad += 1
+                regions.append([x, y, min(tw, w - x), min(th, h - y), round(og, 2), round(fl, 2)])
+    share = bad / tiles if tiles else 0.0
+    verdict = "pixel" if share <= 0.05 else ("mixed" if share < 0.5 else "not-pixel")
+    rnd = lambda v: round(float(v), 3)
+    return dict(verdict=verdict, scale=[rnd(sx), rnd(sy)], scale_from=source, grid="weak" if weak else "clean", offset=[rnd(ox), rnd(oy)],
+                native=[int(round(w / sx)), int(round(h / sy))], tiles=tiles, bad_tiles=bad, bad_share=rnd(share),
+                coherence=[None if cx is None else rnd(cx), None if cy is None else rnd(cy)],
+                regions=regions[:200], region_fields="x, y, w, h, on_grid, flat")
+
+
+def blocks_best(img, tile_blocks=8, scale=None):
+    """blocks_metrics, and when the grid is only a best guess, the size that holds in the most tiles: the guess, its
+    neighbours, its double and the whole numbers 2-32 (to a sixteenth of the image) are each tested over the whole image (lowest bad_share wins)."""
+    res = blocks_metrics(img, tile_blocks, scale)
+    if scale or res.get("grid") != "weak":
+        return res
+    g = res["scale"][0]
+    cands = sorted({round(c * 4) / 4 for c in (g / 2, g - 0.5, g - 0.25, g + 0.25, g + 0.5, math.floor(g), math.ceil(g),
+                                              round(g) - 1, round(g) + 1, g * 2, *range(2, 33)) if 1.5 < c <= min(img.shape[:2]) / 16} - {g})
+    tried = {g: res["bad_share"]}
+    for c in cands:
+        r = blocks_metrics(img, tile_blocks, c)
+        tried[c] = r["bad_share"]
+        if r["tiles"] and r["bad_share"] < res["bad_share"] - 0.02:
+            r.update(grid="weak", scale_from=f"best of {len(cands) + 1} sizes over the tiles")
+            res = r
+    res["sizes_tried"] = {str(k): v for k, v in sorted(tried.items())}
+    return res
+
+
+def cmd_blocks(a):
+    need_deps()
+    img = load_u8(a.input)
+    res = blocks_best(img, a.tile, a.scale)
+    ok = res["verdict"] == "pixel"
+    if a.expect:
+        ew, eh = (int(v) for v in a.expect.lower().split("x"))
+        res["expected"] = [ew, eh]
+        if abs(res["native"][0] - ew) > 1 or abs(res["native"][1] - eh) > 1:
+            ok = False
+            res["size_mismatch"] = (f"blocks give {res['native'][0]}x{res['native'][1]}, not {ew}x{eh}: the model drew "
+                                    "at another pixel density; snap to the found grid, then `fit`, or re-render")
+    if a.heatmap and res["regions"]:
+        o = img[..., :3].copy()
+        for x, y, w, h, *_ in res["regions"]:
+            o[y:y + h, x:x + w] = (o[y:y + h, x:x + w] * 0.5 + np.array([255, 0, 160]) * 0.5).astype(np.uint8)
+        save_u8(np.dstack([o, np.full(o.shape[:2], 255, np.uint8)]), a.heatmap)
+        res["heatmap"] = a.heatmap
+    if res.get("grid") == "weak":
+        res["grid_note"] = ("the block size is a best guess (soft or jittered render): --fix walks each cell edge to "
+                            "the nearest strong boundary; give --scale N when the intended size is known")
+    if res["verdict"] in ("mixed", "not-pixel"):
+        res["fix"] = ("--fix OUT rebuilds the picture on the found grid (one colour a block by mode, so off-grid areas "
+                      "are forced onto it); big painted areas do better with `offgrid --fix` (pixelize) or a re-render "
+                      "with 'crisp blocky pixels, every edge a pixel staircase'")
+    if a.fix and res["verdict"] != "no-grid":
+        o, info = snap_grid(img, scale=res["scale"][0], offset=tuple(res["offset"]), elastic=res["grid"] == "weak")
+        save_u8(o, a.fix)
+        res.update(fixed=a.fix, fixed_native=info["native"])
+    out(dict(ok=ok, file=a.input, **res), 0 if ok else 1)
+
+
 def cmd_offgrid(a):
     need_deps()
     img = load_u8(a.input)
@@ -10451,6 +10629,15 @@ def main(argv=None):
     c.add_argument("--min-step", type=int, default=2, help="shortest step (px) worth anti-aliasing (default 2)")
     c.add_argument("--json", action="store_true", help="accepted for symmetry; output is always JSON")
     c.set_defaults(fn=cmd_aa)
+    c = sub.add_parser("blocks", help="is it pixel art everywhere: block size, then per-tile grid and flatness; "
+                       "--expect WxH, --heatmap, --fix (snap to the found grid)")
+    c.add_argument("input")
+    c.add_argument("--expect", help="WxH the art should be at native size (e.g. 32x48)")
+    c.add_argument("--scale", type=float, help="block size to test instead of detecting it")
+    c.add_argument("--tile", type=int, default=8, help="tile size in blocks (default 8)")
+    c.add_argument("--heatmap", help="write the picture with failing tiles tinted")
+    c.add_argument("--fix", help="write the picture snapped to the found grid at native size")
+    c.set_defaults(fn=cmd_blocks)
     c = sub.add_parser("offgrid", help="render half pixel art, half vector: share of edges off the pixel axes, smooth regions, fix via pixelize")
     c.add_argument("input")
     c.add_argument("--limit", type=float, default=0.30, help="flag above this off-axis edge share (default 0.30)")
