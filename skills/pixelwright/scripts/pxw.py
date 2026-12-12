@@ -6902,28 +6902,42 @@ def cmd_bg(a):
     out(dict(ok=True, out=a.out, **info))
 
 
+def _grow(m, n=1):
+    """4-neighbour dilation, n steps, NumPy only."""
+    for _ in range(n):
+        g = m.copy()
+        g[1:] |= m[:-1]; g[:-1] |= m[1:]; g[:, 1:] |= m[:, :-1]; g[:, :-1] |= m[:, 1:]
+        m = g
+    return m
+
+
+def _parts(mask):
+    """4-connected parts of mask, as boolean arrays."""
+    left = mask.copy()
+    while left.any():
+        part = _flood(left, [tuple(np.argwhere(left)[0])])
+        left &= ~part
+        yield part
+
+
 def sprite_holes(a, src=None, min_px=4, tol=40):
     """Enclosed transparent patches of a cut sprite. With the uncut source, each is a gap (the source there is the
     flat background) or a bite (it was subject: skin, hair, eye white keyed out). Without one, a patch whose ring is
     under half outline-dark is a suspect."""
-    from scipy import ndimage
     t = a[..., 3] < 128
-    lab, n = ndimage.label(t)
-    brd = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    edge = np.zeros_like(t); edge[0] = edge[-1] = True; edge[:, 0] = edge[:, -1] = True
     bg = None
     if src is not None:
         b = np.concatenate([src[0], src[-1], src[:, 0], src[:, -1]])[:, :3]
         v, c = np.unique(b, axis=0, return_counts=True)
         bg = v[int(np.argmax(c))]
         dist = np.linalg.norm(oklab(src[..., :3]) - oklab(bg), axis=2) * 255
+    outside = _flood(t, [tuple(p) for p in np.argwhere(t & edge)])
     found = []
-    for i in range(1, n + 1):
-        if i in brd:
-            continue
-        m = lab == i
+    for m in _parts(t & ~outside):
         if m.sum() < min_px:
             continue
-        ring = ndimage.binary_dilation(m) & ~m
+        ring = _grow(m) & ~m
         dark = float((a[..., :3][ring].astype(int).sum(1) < 180).mean()) if ring.any() else 1.0
         ys, xs = np.nonzero(m)
         h = dict(px=int(m.sum()), box=[int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())], ring_dark=round(dark, 2))
@@ -6947,7 +6961,6 @@ def cmd_holes(a):
     bad = [h for h in hs if h["kind"] != "gap"]
     leak = 0
     if src is not None:  # bites that open to the outside: cleared pixels the source had as subject, not background
-        from scipy import ndimage
         b = np.concatenate([src[0], src[-1], src[:, 0], src[:, -1]])[:, :3]
         v, c = np.unique(b, axis=0, return_counts=True)
         d = np.linalg.norm(oklab(src[..., :3]) - oklab(v[int(np.argmax(c))]), axis=2) * 255
@@ -6955,19 +6968,23 @@ def cmd_holes(a):
         lb = oklab(v[int(np.argmax(c))]) * 255
         shade = (np.linalg.norm(L[..., 1:] - lb[1:], axis=2) <= 6) & (L[..., 0] < lb[0])  # cast shadow, fine to cut
         cut = (img[..., 3] < 128) & (src[..., 3] >= 128) & (d > a.tol / 2) & ~shade
-        cut = ndimage.binary_opening(cut)  # single soft-edge pixels are fringe, not bites
+        cut = _grow(~_grow(~cut))  # opening  # single soft-edge pixels are fringe, not bites
         leak = int(cut.sum())
     fixed = 0
     if a.fill:
         o = img.copy()
-        from scipy import ndimage
         for h in bad:
             m = h["_m"]
             if src is not None:
                 o[m, :3] = src[m, :3]
-            else:  # no source: nearest opaque colour
-                idx = ndimage.distance_transform_edt(o[..., 3] < 128, return_distances=False, return_indices=True)
-                o[m, :3] = o[idx[0][m], idx[1][m], :3]
+            else:  # no source: grow the ring colours inward
+                todo = m.copy()
+                while todo.any():
+                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        take = todo & np.roll(~todo & (o[..., 3] >= 128), (dy, dx), (0, 1))
+                        o[take, :3] = np.roll(o, (dy, dx), (0, 1))[take, :3]
+                        o[take, 3] = 255
+                        todo &= ~take
             o[m, 3] = 255
             fixed += h["px"]
         save_u8(o, a.fill)
