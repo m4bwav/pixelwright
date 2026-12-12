@@ -1,4 +1,4 @@
-"""Rebuild the wiki Effects Catalog: twenty animated GIFs, every one drawn here in code and run through pxw.py.
+"""Rebuild the wiki Effects Catalog: thirty animated GIFs, every one drawn here in code and run through pxw.py.
 
 Run from the repository root:
     python .github/make_effects.py ../pixelwright.wiki/images/effects
@@ -389,6 +389,184 @@ def main2():
         bg=(214, 208, 222, 255))
 
 
+def blank(w, h, bg=(0, 0, 0, 0)):
+    a = np.zeros((h, w, 4), np.uint8)
+    a[...] = bg
+    return a
+
+
+def pxw_any(*args):
+    """Like pxw, but a loop's failed rest-frame gate (exit 1) is fine; only an error stops the build."""
+    r = subprocess.run([sys.executable, str(PXW), *map(str, args)], cwd=WORK, capture_output=True, text=True)
+    if r.returncode not in (0, 1) or '"error"' in r.stdout:
+        sys.exit("pxw.py %s failed: %s %s" % (args[0], r.stdout, r.stderr))
+    return r.stdout
+
+
+def brief_gif(still, name, tracks, frames=12, regions=None, k=6, ms=100, bg=BG, extra=()):
+    """Run a frames brief over a still drawn here and write its frames as a looping GIF."""
+    save(still, name + ".png")
+    h, w = still.shape[:2]
+    regions = dict(regions or {})
+    regions.setdefault("all", {"rects": [[0, 0, w, h]], "alpha": True})
+    for t in tracks:
+        t.setdefault("region", "all")
+    (WORK / (name + ".json")).write_text(json.dumps({
+        "id": name, "still": name + ".png", "motion": name, "regions": regions, "extraColours": list(extra),
+        "animations": {"loop": {"frames": frames, "rest": "none", "focal": tracks[0]["region"], "tracks": tracks}}}))
+    out = pxw_any("frames", name + ".json", "fx-" + name, "--root", WORK)
+    fs = sorted((WORK / ("fx-" + name)).glob("*/f[0-9]*.png"))
+    if not fs:
+        sys.exit("no frames for " + name + ": " + out)
+    gif(fs, name + ".gif", k=k, ms=ms, bg=bg)
+
+
+def sword():
+    """A 40x40 rune greatsword on a diagonal, cold steel with pale runes."""
+    a = blank(40, 40)
+    edge, face, dark, rune = [70, 78, 104], [150, 160, 190], [96, 104, 132], [176, 208, 255]
+    gold, grip = [196, 170, 110], [92, 60, 44]
+    for t in range(4, 30):
+        x, y = t, 39 - t
+        for d, c in ((-2, edge), (-1, face), (0, face), (1, dark), (2, edge)):
+            if 0 <= y + d < 40:
+                a[y + d, x] = c + [255]
+        if t % 4 == 1 and t < 27:
+            a[y, x] = rune + [255]
+    for d in range(-3, 4):
+        a[10 + d, 29 + d] = gold + [255]
+    for t in range(31, 36):
+        a[39 - t, t] = grip + [255]
+    a[3, 36] = a[2, 37] = gold + [255]
+    return a
+
+
+def lamp():
+    """A street lamp: post, dark housing and a glass pane that lights."""
+    a = blank(24, 40)
+    a[14:40, 11:13] = [60, 60, 72, 255]
+    a[36:40, 8:16] = [60, 60, 72, 255]
+    a[4:14, 7:17] = [40, 40, 52, 255]
+    a[6:12, 9:15] = [120, 96, 56, 255]
+    a[7:11, 10:14] = [160, 128, 70, 255]
+    a[2:4, 9:15] = [40, 40, 52, 255]
+    return a
+
+
+def chimney():
+    """A cottage roof with a chimney."""
+    a = blank(40, 40)
+    for y in range(22, 40):
+        x0 = max(0, 20 - (y - 22) * 2)
+        a[y, x0:40 - x0] = [150, 70, 60, 255] if y % 3 else [120, 54, 48, 255]
+    a[12:26, 26:32] = [110, 104, 100, 255]
+    a[12:14, 25:33] = [80, 76, 74, 255]
+    return a
+
+
+def lava():
+    """A lava channel between dark rocks, painted in a five-step ramp."""
+    a = blank(40, 24, (44, 34, 40, 255))
+    ramp = [[120, 20, 10], [180, 50, 16], [230, 100, 30], [250, 170, 60], [255, 230, 140]]
+    for y in range(6, 18):
+        for x in range(40):
+            a[y, x, :3] = ramp[(x + 2 * y + (x * y) % 3) // 3 % 5]
+    a[5, :] = a[18, :] = [70, 56, 60, 255]
+    return a
+
+
+def banner():
+    """A hanging banner on a rail, with a crest."""
+    a = blank(32, 40)
+    a[2:4, 4:28] = [120, 90, 50, 255]
+    a[4:36, 8:24] = [150, 36, 48, 255]
+    a[4:36, 8] = a[4:36, 23] = [110, 24, 36, 255]
+    a[14:22, 13:19] = [220, 180, 70, 255]
+    a[16:20, 15:17] = [150, 36, 48, 255]
+    return a
+
+
+def coils():
+    """Two tesla posts with copper caps."""
+    a = blank(48, 32)
+    for x0 in (4, 38):
+        a[10:32, x0 + 2:x0 + 4] = [70, 70, 84, 255]
+        a[6:11, x0:x0 + 6] = [184, 110, 60, 255]
+        a[28:32, x0 - 1:x0 + 7] = [50, 50, 62, 255]
+    return a
+
+
+def tank():
+    """A glass tank in a dark frame, filled with green liquid."""
+    a = blank(24, 36)
+    a[2:34, 4:20] = [44, 44, 56, 255]
+    a[4:32, 6:18] = [70, 170, 90, 255]
+    a[4:32, 7] = [120, 210, 130, 255]
+    return a
+
+
+def street():
+    """A night street with lit windows for rain to fall over."""
+    a = blank(48, 32, (34, 38, 58, 255))
+    a[22:, :] = [44, 44, 52, 255]
+    for x0, h in ((2, 14), (14, 18), (30, 12)):
+        a[22 - h:22, x0:x0 + 10] = [26, 26, 38, 255]
+        for y in range(22 - h + 2, 21, 4):
+            a[y:y + 2, x0 + 3:x0 + 5] = [200, 170, 90, 255]
+    return a
+
+
+def main3():
+    # 21 twinkle: rain-drop sparkle round a blade
+    brief_gif(sword(), "twinkle", [{"effect": "twinkle", "box": [2, 2, 38, 38], "count": 14, "life": 6,
+              "loop": 12, "fall": 0.5, "slant": -0.25, "seed": 7, "colours": [[200, 222, 255], [96, 120, 176]]}],
+              k=8, bg=(18, 18, 26, 255))
+    # 22 pulse + brighten: a lamp lights its housing and post
+    cv = [0, 0.3, 0.7, 1, 1, 1, 0.8, 1, 1, 0.6, 0.3, 0]
+    brief_gif(lamp(), "lamp-glow", [
+        {"effect": "brighten", "region": "metal", "gain": 0.9, "hotspot": [12, 9], "radius": 14, "floor": 0.1,
+         "curve": cv},
+        {"effect": "pulse", "region": "glass", "hot": [255, 240, 190], "strength": 1.0, "curve": cv}],
+        regions={"glass": {"rects": [[9, 6, 15, 12]]}, "metal": {"rects": [[0, 0, 24, 40]]}}, k=8, bg=(24, 24, 40, 255),
+        extra=[[255, 244, 200], [255, 214, 130], [210, 160, 90], [140, 116, 90], [100, 92, 96]])
+    # 23 sparks: a forge throws sparks that bounce on the floor
+    anvil = blank(40, 32)
+    anvil[22:24, 8:30] = [80, 80, 92, 255]
+    anvil[24:30, 14:24] = [60, 60, 72, 255]
+    anvil[30:32, 10:28] = [60, 60, 72, 255]
+    anvil[20:22, 16:22] = [230, 140, 60, 255]
+    brief_gif(anvil, "sparks", [{"effect": "sparks", "source": [17, 19, 21, 20], "bornFrames": [0, 1, 2, 6, 7],
+              "colours": [[255, 240, 180], [255, 170, 60], [200, 80, 30]], "count": 18, "vy": [-2.4, -1.0],
+              "floor": 31, "bounce": 0.45, "seed": 5}], k=8)
+    # 24 puffs: chimney smoke
+    brief_gif(chimney(), "puffs", [{"effect": "puffs", "source": [29, 11], "bornFrames": [0, 3, 6, 9],
+              "colours": [[200, 200, 210], [150, 150, 164]], "life": 9, "vx": [0.2, 0.6], "r0": 1.5, "grow": 0.35,
+              "seed": 3}], k=8, bg=(120, 150, 190, 255))
+    # 25 cycle: lava flows by stepping each pixel along its ramp
+    brief_gif(lava(), "lava-cycle", [{"effect": "cycle", "region": "flow", "ramp": "auto", "steps": 5,
+              "curve": [i / 10 for i in range(10)]}], frames=10, regions={"flow": {"rects": [[0, 6, 40, 18]]}}, k=8)
+    # 26 bend: a banner sways from its rail
+    brief_gif(banner(), "banner-bend", [{"effect": "bend", "part": "cloth", "amp": 2, "power": 1.5,
+              "curve": [0, 0.5, 0.9, 1, 0.9, 0.5, 0, -0.5, -0.9, -1, -0.9, -0.5]}],
+              regions={"cloth": {"rects": [[8, 4, 24, 36]]}}, k=8, bg=(70, 80, 100, 255))
+    # 27 arc: electricity between two posts
+    brief_gif(coils(), "arc", [{"effect": "arc", "paths": [[9, 8, 38, 8]],
+              "colours": [[230, 240, 255], [120, 150, 255]], "jag": 2.5, "seed": 2,
+              "curve": [1, 1, 0, 1, 1, 1, 0, 0, 1, 1]}], frames=10, k=8, bg=(18, 18, 30, 255))
+    # 28 fill: a tank's level rises
+    brief_gif(tank(), "fill", [{"effect": "fill", "region": "liquid", "hot": [200, 255, 200],
+              "curve": [i / 11 for i in range(12)]}], regions={"liquid": {"rects": [[6, 4, 18, 32]]}},
+              k=8, bg=(214, 208, 222, 255))
+    # 29 glint: a highlight sweeps along the blade
+    brief_gif(sword(), "glint", [{"effect": "glint", "region": "blade", "hot": [240, 246, 255], "width": 3,
+              "slope": -1, "curve": [0, 0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1, 1, 1, 1]}],
+              regions={"blade": {"rects": [[4, 8, 31, 38]]}}, k=8, bg=(18, 18, 26, 255))
+    # 30 rain over a night street
+    save(street(), "street.png")
+    pxw_any("rain", "rain", "--bg", "street.png", "--size", "48x32", "--adapt")
+    gif(gifframes(WORK / "rain" / "loop.gif"), "rain.gif", k=6, ms=100, pad=0)
+
+
 def main():
     for p in HERE.glob("*.gif"):
         p.unlink()
@@ -502,6 +680,7 @@ def main():
     gif(combo, "model-gif-cleanup.gif", k=2, ms=90, pad=4)
 
     main2()
+    main3()
     print("effects written to", HERE, "from", WORK)
     if "--keep" not in sys.argv:
         shutil.rmtree(WORK, ignore_errors=True)

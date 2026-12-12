@@ -25,7 +25,9 @@ for 2.0.
 ## What it does, in pictures
 
 Every picture here is drawn in code and run through `pxw.py`; nothing is hand-touched. They are kept in the wiki so the plugin stays small.
-[make_gallery.py](.github/make_gallery.py) rebuilds them all.
+[make_gallery.py](.github/make_gallery.py) and [make_effects.py](.github/make_effects.py) rebuild them all.
+More in the wiki: the [Gallery](https://github.com/m4bwav/pixelwright/wiki/Gallery) (every picture) and the
+[Effects catalog](https://github.com/m4bwav/pixelwright/wiki/Effects-Catalog) (thirty effects, each with its command).
 
 | An image model's "pixel art" | `make`: 32x32, 7 colours, clear ground | `palette --palette pico-8` | `rotate --deg 30` (RotSprite) |
 |:---:|:---:|:---:|:---:|
@@ -38,6 +40,20 @@ Every picture here is drawn in code and run through `pxw.py`; nothing is hand-to
 | A grass texture, tiled 3x3 | after `tile`: no seams | then `iso`: a 2:1 diamond | `ramp --base 3a7bd5` |
 |:---:|:---:|:---:|:---:|
 | ![seams](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/tile-before-3x3.png) | ![wrapped](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/tile-after-3x3.png) | ![iso](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/iso-4x.png) | ![ramp](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/recipes/ramp-blue.png) |
+
+Effects from one still (frames briefs and commands):
+
+| `twinkle`: rain-drop sparkle | `glint` along a blade | `pulse` + `brighten`: a lamp | `sparks` with a floor bounce |
+|:---:|:---:|:---:|:---:|
+| ![rain-drop sparkle](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/twinkle.gif) | ![glint along a blade](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/glint.gif) | ![a lamp](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/lamp-glow.gif) | ![sparks with a floor bounce](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/sparks.gif) |
+
+| `puffs`: chimney smoke | `cycle`: lava on its ramp | `bend`: a banner sways | `arc`: electricity |
+|:---:|:---:|:---:|:---:|
+| ![chimney smoke](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/puffs.gif) | ![lava on its ramp](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/lava-cycle.gif) | ![a banner sways](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/banner-bend.gif) | ![electricity](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/arc.gif) |
+
+| `flash`: hit flash | `palette` and `swap` | `parallax` loop | `rain` over a scene |
+|:---:|:---:|:---:|:---:|
+| ![hit flash](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/hit-flash.gif) | ![palette and swap](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/palette-swaps.gif) | ![parallax loop](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/parallax.gif) | ![rain over a scene](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/rain.gif) |
 
 ## Teach it in a card
 
