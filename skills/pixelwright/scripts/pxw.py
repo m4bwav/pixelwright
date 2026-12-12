@@ -151,7 +151,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.25.0"
+VERSION = "1.26.0"
 
 try:
     import numpy as np
@@ -7142,6 +7142,17 @@ def _hue_mass(a, step=0.015):
     return {int(k): int(n) for k, n in zip(v, c)}
 
 
+def _inner_dark(a, thr):
+    """Dark (outline-class) pixels with opaque pixels on both sides along x or y: outline drawn inside the figure.
+    A rig that refills a vacated strip from the original leaves the moved limb's old edge here (a ghost copy)."""
+    op = a[..., 3] >= 128
+    lum = a[..., :3].astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
+    d = op & (lum <= thr)
+    p = np.pad(op, 2)
+    lr = p[2:-2, :-4] & p[2:-2, 4:]; ud = p[:-4, 2:-2] & p[4:, 2:-2]
+    return int((d & (lr | ud)).sum())
+
+
 def cmd_intact(a):
     """Frames made from one figure (cutout rig, shear, rotate) must keep it whole: no more pieces than the still,
     and no hue mass that grows or vanishes (a doubled arm adds sleeve and skin mass; a lost limb removes it)."""
@@ -7153,6 +7164,9 @@ def cmd_intact(a):
         for m in parts:
             if m.sum() < a.speck * big: ref[m] = 0
     rp = _pieces(ref[..., 3] >= 128); rm = _hue_mass(ref); rtot = sum(rm.values())
+    _rop = ref[..., 3] >= 128
+    dthr = float(np.percentile(ref[..., :3][_rop].astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32), 8))
+    rghost = _inner_dark(ref, dthr)
     files = []
     for f in a.frames:
         q = Path(f)
@@ -7173,14 +7187,18 @@ def cmd_intact(a):
                 issues.append(f"hue {k * 20 if k >= 0 else 'grey'}: {r0} -> {f0} px ({'doubled part' if f0 > r0 else 'lost part'})")
         if abs(tot - rtot) > a.area * rtot:
             issues.append(f"area {rtot} -> {tot}")
+        gh = _inner_dark(img, dthr) if a.ghost else 0
+        if a.ghost and gh - rghost > max(a.ghost * max(rghost, 1), 0.004 * rtot):
+            issues.append(f"inner outline {rghost} -> {gh} px: ghost of a moved part (old edge left behind)")
         rows.append(dict(frame=str(f), pieces=len(pc), area=tot, issues=issues[:4]))
         if issues:
             bad.append(str(f))
     ok = not bad
     out(dict(ok=ok, ref_pieces=len(rp), frames=len(rows), bad=len(bad),
              list=[r for r in rows if r["issues"]][:20],
-             hint=None if ok else "the rig doubled or dropped part of the figure: fill vacated pixels from the "
-                                  "torso, never from the original; cut limbs on the measured limb line"), 0 if ok else 1)
+             hint=None if ok else "the rig doubled, dropped or ghosted part of the figure: fill vacated pixels from the "
+                                  "torso, never from the original; cut limbs on the measured limb line; never split "
+                                  "a floor-length skirt, gown or robe into legs"), 0 if ok else 1)
 
 
 def cmd_palette(a):
@@ -10344,6 +10362,7 @@ def main(argv=None):
     c.add_argument("--area", type=float, default=0.12, help="total opaque area change allowed")
     c.add_argument("--lost", action="store_true", help="also flag hue mass that shrinks (a dropped limb)")
     c.add_argument("--speck", type=float, default=0.02, help="still pieces under this fraction of the figure are ignored")
+    c.add_argument("--ghost", type=float, default=0, help="opt-in: flag inner dark outline growth over this fraction (old edge of a moved arm left behind); use on arm/upper-body frames, crossing legs raise it")
     c.set_defaults(fn=cmd_intact)
     c = sub.add_parser("palette")
     c.add_argument("input")

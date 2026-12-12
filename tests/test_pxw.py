@@ -3159,5 +3159,28 @@ class ClustersTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
 
 
+    def test_intact_ghost_flags_old_edge_left_behind(self):
+        def fig(ghost):
+            a = np.zeros((40, 40, 4), np.uint8)
+            a[5:35, 10:30] = (90, 160, 90, 255)                      # body
+            a[5:35, 10] = a[5:35, 29] = a[5, 10:30] = a[34, 10:30] = (10, 10, 10, 255)  # outline
+            a[15:30, 4:10] = (90, 160, 90, 255); a[15:30, 4] = (10, 10, 10, 255)        # arm, outer edge
+            if ghost:  # arm slid out 3 px, its old outer edge left standing inside the new arm
+                a[15:30, 1:10] = (90, 160, 90, 255); a[15:30, 1] = (10, 10, 10, 255); a[15:30, 4] = (10, 10, 10, 255)
+            return a
+        Image.fromarray(fig(False)).save(self.dir / "still.png")
+        Image.fromarray(fig(True)).save(self.dir / "ghost.png")
+        def run(*a):
+            r = subprocess.run([sys.executable, str(SW), *a], capture_output=True, text=True, cwd=self.dir)
+            return r.returncode, json.loads(r.stdout)
+        code, res = run("intact", "still.png", "ghost.png", "--ghost", "0.15")
+        self.assertEqual(code, 1)
+        self.assertIn("ghost", res["list"][0]["issues"][-1])
+        code, _ = run("intact", "still.png", "still.png", "--ghost", "0.15")
+        self.assertEqual(code, 0)
+        code, _ = run("intact", "still.png", "ghost.png", "--area", "1", "--mass", "9")
+        self.assertEqual(code, 0)  # opt-in: without --ghost the old edge is not judged
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

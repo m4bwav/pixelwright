@@ -6,6 +6,13 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-098 · 2026-12-12 · Cutout rigs: refill from the torso, never the original; never split a floor-length skirt
+- Hypothesis: sliding a limb strip and keeping the original pixels in the gap avoids holes; every figure has two legs to split.
+- Rule: a refill from the original leaves the moved limb's old outline as a ghost copy behind it. Fill vacated pixels from the torso column next to the cut. Gowns, robes and long aprons stay one piece (sway, whole-figure falls); pick them by eye, since a gap test is fooled by trains. `intact --ghost` catches the ghost on arm frames.
+- Evidence: play screenshots of a sprite-NPC game mod 2026-12-12: a boss's arms showed a doubled outline in walk frames; a bride's gown split in two with a grey back half. Both fixed in the project's rig scripts; synthetic ghost flagged by `intact --ghost 0.15`, fixed frames pass.
+- Scope: skill (pixelwright, references/transparent-assets.md)
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-12
+
 ### L-097 · 2026-12-12 · A colour cut near the subject's colours bites see-through holes; pxw stays NumPy-only
 - what: `bg --holes 20` at tol 40 on a grey-lavender ground erased grey-green skin and eye whites (the Pixel Horde ghost faces), and the border flood ate pale scalps that had no outline. Separately, the first `holes` build used scipy: it passed locally (scipy is installed there) and failed CI on all 6 runners.
 - fix: an enclosed patch is cleared only if its mean distance is within tol/4; use tol 18 with `--shadow`; gate every cut with `holes --source`. Write pxw code with NumPy and Pillow only (`_flood`, `_grow`, `_parts`). Before pushing, grep the diff for new imports.
