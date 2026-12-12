@@ -2030,3 +2030,50 @@ class TestOffgrid(TestGrimoire):
         a = np.asarray(small.resize((512, 512), Image.NEAREST))
         code, res = self.cli("offgrid", self.put(a, "pixel.png"))
         self.assertEqual((code, res["flags"]), (0, []))
+
+
+class ShadowLeakAndIntact(unittest.TestCase):
+    """2026-12-12 pizza man / riot cop: bg --shadow ate navy trousers and black armour through 1 px outline gaps,
+    and the holes gate excused them as shade. Also intact: frames of one figure must stay in one piece."""
+
+    def figure(self):
+        bgc = [120, 112, 146]
+        a = np.zeros((60, 60, 4), np.uint8); a[...] = bgc + [255]
+        a[50:56, 10:50] = [100, 94, 124, 255]  # cast shadow: background hue, darker, wide, on the ground
+        a[10:50, 20:40] = [20, 20, 20, 255]     # outline box
+        a[11:49, 21:39] = [60, 58, 82, 255]     # trousers: background hue and darker, like a shadow
+        a[30, 20] = bgc + [255]                 # a 1 px gap in the outline lets the shadow flood in
+        return a
+
+    def test_shadow_does_not_leak_through_outline_gaps(self):
+        b, info = pxw.remove_background(self.figure(), tol=18, shadow=True)
+        self.assertEqual(int(b[52, 12, 3]), 0)          # the real cast shadow goes
+        self.assertEqual(int(b[30, 30, 3]), 255)        # the trousers stay
+        self.assertLess(info["shadow_cleared"], 300)
+
+    def test_holes_gate_counts_shade_inside_the_outline(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = self.figure(); cut = src.copy()
+            cut[11:49, 21:39] = 0; cut[np.all(src[..., :3] == [120, 112, 146], -1)] = 0
+            pxw.save_u8(src, f"{d}/s.png"); pxw.save_u8(cut, f"{d}/c.png")
+            r = subprocess.run([sys.executable, str(PXW), "holes", f"{d}/c.png", "--source", f"{d}/s.png",
+                                "--fill", f"{d}/f.png"], capture_output=True, text=True)
+            out = json.loads(r.stdout)
+            self.assertGreater(out["leaked_px"], 100)
+            self.assertEqual(out["leak_left"], 0)
+            self.assertEqual(int(np.array(Image.open(f"{d}/f.png"))[30, 30, 3]), 255)
+
+    def test_intact_flags_a_loose_fist(self):
+        with tempfile.TemporaryDirectory() as d:
+            still = np.zeros((40, 40, 4), np.uint8); still[5:35, 15:25] = [200, 50, 50, 255]
+            still[20:23, 25:33] = [60, 160, 60, 255]  # arm with a green fist
+            loose = still.copy(); loose[20:23, 25:33] = 0; loose[20:23, 30:36] = [60, 160, 60, 255]
+            double = still.copy(); double[25:28, 25:33] = [60, 160, 60, 255]
+            for n, im in (("s", still), ("l", loose), ("d", double)):
+                pxw.save_u8(im, f"{d}/{n}.png")
+            r = subprocess.run([sys.executable, str(PXW), "intact", f"{d}/s.png", f"{d}/l.png", f"{d}/d.png", f"{d}/s.png"],
+                               capture_output=True, text=True)
+            out = json.loads(r.stdout)
+            self.assertFalse(out["ok"]); self.assertEqual(out["bad"], 2)
+            self.assertIn("pieces", out["list"][0]["issues"][0])
+            self.assertIn("doubled", out["list"][1]["issues"][0])
