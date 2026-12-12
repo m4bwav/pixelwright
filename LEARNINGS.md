@@ -6,6 +6,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-097 · 2026-12-12 · A colour cut near the subject's colours bites see-through holes; pxw stays NumPy-only
+- what: `bg --holes 20` at tol 40 on a grey-lavender ground erased grey-green skin and eye whites (the Pixel Horde ghost faces), and the border flood ate pale scalps that had no outline. Separately, the first `holes` build used scipy: it passed locally (scipy is installed there) and failed CI on all 6 runners.
+- fix: an enclosed patch is cleared only if its mean distance is within tol/4; use tol 18 with `--shadow`; gate every cut with `holes --source`. Write pxw code with NumPy and Pillow only (`_flood`, `_grow`, `_parts`). Before pushing, grep the diff for new imports.
+- source: C-20261212-24, PR #144.
+
 ### L-096 · 2026-11-21 · A silhouette gate on loops must skip frames whose alpha never changes
 - Trigger: books round 7 (Blair p. 109): the run-cycle strobe check compares alpha masks of neighbouring frames;
   every glow or pulse loop on a building keeps one alpha, so an IoU-only test would flag them all.
