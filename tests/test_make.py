@@ -1930,6 +1930,41 @@ class BgFringeTest(unittest.TestCase):
         self.assertEqual(int((b[..., 3] > 0).sum()), 100)
 
 
+class GhostFaceTest(unittest.TestCase):
+    """--holes must not bite skin that only comes near the background; holes finds bites, --fill restores them;
+    --shadow clears the background-hued cast shadow."""
+
+    def scene(self):
+        rng = np.random.default_rng(1)
+        a = np.zeros((30, 30, 4), np.uint8)
+        a[...] = [146, 131, 149, 255]                        # lavender background
+        a[..., :3] = np.clip(a[..., :3].astype(int) + rng.integers(-2, 3, (30, 30, 3)), 0, 255)
+        a[25:28, 4:26] = [110, 99, 113, 255]                 # cast shadow: background, darker
+        a[4:24, 6:24] = [20, 20, 25, 255]                    # dark outline box
+        a[5:23, 7:23] = [140, 150, 140, 255]                 # grey-green skin, near the background
+        a[8:11, 10:13] = [250, 250, 235, 255]                # eye white
+        a[14:20, 14:20] = [20, 20, 25, 255]                  # ring of outline around a true gap
+        a[15:19, 15:19] = a[0, 0]                            # the gap: real background
+        return a
+
+    def test_guard_holes_fill_shadow(self):
+        a = self.scene()
+        b, info = pxw.remove_background(a, tol=40, holes=4)
+        self.assertTrue((b[6:12, 8:13, 3] == 255).all())      # skin kept (old code cleared it)
+        self.assertTrue((b[15:19, 15:19, 3] == 0).all())      # real gap cleared
+        hs = pxw.sprite_holes(b, a)
+        self.assertEqual([h["kind"] for h in hs], ["gap"])
+        bitten = b.copy(); bitten[6:9, 8:12, 3] = 0           # a bite like the ghost faces
+        kinds = sorted(h["kind"] for h in pxw.sprite_holes(bitten, a))
+        self.assertEqual(kinds, ["bite", "gap"])
+        tight, _ = pxw.remove_background(a, tol=18, holes=4)
+        self.assertTrue((tight[25:28, 4:26, 3] == 255).any())  # at a safe tol the shadow stays without --shadow
+        c, info = pxw.remove_background(a, tol=18, holes=4, shadow=True)
+        self.assertEqual(int(c[25:28, 4:26, 3].max()), 0)
+        self.assertGreater(info["shadow_cleared"], 0)
+        self.assertTrue((c[6:12, 8:13, 3] == 255).all())
+
+
 class BlocksTest(unittest.TestCase):
     """blocks: block size from run lengths, judged tile by tile; a painted patch inside pixel art is found."""
 
