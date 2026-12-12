@@ -1907,6 +1907,29 @@ class TestGrimoire(unittest.TestCase):
         self.assertEqual(self.cli("clean", "d.png", "x.png", "--corners", "--square-lines")[0], 2)
 
 
+class BgFringeTest(unittest.TestCase):
+    """A sprite with a one-pixel blend ring between it and the background: fringe_left reports it, --fringe peels it."""
+
+    def sprite(self):
+        a = np.zeros((20, 20, 4), np.uint8)
+        a[...] = [146, 131, 149, 255]           # lavender background
+        a[4:16, 4:16] = [173, 155, 95, 255]      # halo: half body, half background
+        a[5:15, 5:15] = [200, 180, 40, 255]      # yellow body
+        a[7:9, 7:9] = [24, 20, 37, 255]          # dark eye inside must survive
+        return a
+
+    def test_reports_then_peels(self):
+        a = self.sprite()
+        _, off = pxw.remove_background(a, tol=20)
+        self.assertEqual(off["fringe_cleared"], 0)
+        self.assertGreater(off["fringe_left"], 0)
+        self.assertIn("--fringe", off["hint"])
+        b, on = pxw.remove_background(a, tol=20, fringe=2)
+        self.assertEqual(on["fringe_cleared"], 44)
+        self.assertEqual(on["fringe_left"], 0)
+        self.assertEqual(int((b[..., 3] > 0).sum()), 100)
+
+
 if __name__ == "__main__":
     unittest.main()
 

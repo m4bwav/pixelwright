@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261211-22 · 2026-12-11 · 1.21.0: `bg --fringe` peels the blend halo, `fringe_left` reports it
+- because: user request: the Pixel Horde zombies showed stray light specks round every sprite. The sheets had been keyed by an ad-hoc RGB-sum cut (344 lavender edge pixels on one sheet); pixelwright's own snap, bg, palette, clean chain left 3, but nothing reported a halo, and plain distance peeling ate real yellow outline pixels.
+- what: `remove_background(..., fringe=F)` / `bg --fringe F` / recipe `background.fringe` peel, up to two rings, edge pixels whose colour lies on the line between the background and an 8-neighbour inside the sprite (t 0.1-0.9, off the line by at most F x tol/4). Every bg result reports `fringe_left` (edge pixels within 2 x tol) with a hint naming --fringe.
+- files: pxw.py (remove_background, cmd_bg, recipe, VERSION), tests/test_make.py (BgFringeTest), skills/pixelwright-make/references/recipe.md, plugin.json
+
 ### C-20261211-21 · 2026-12-11 · 1.20.0: `offgrid` check (half pixel art, half vector)
 - because: user request: Z-Image "pixel art" zombie renders came out partly vector-style (smooth helmet curves, anti-aliased round eyes) beside true pixel areas; nothing flagged it (`tells` reads every pixel of a 1024 render as a speck).
 - what: new command `offgrid IN [--heatmap OUT] [--fix OUT]`: share of strong edges whose gradient runs 15-75 degrees off the axes; flags above 0.30 (calibrated on 25 renders: smooth ones 0.32-0.45, clean pixel ones 0.09-0.28), lists 64 px smooth regions, tints them on a heatmap and, with --fix, rebuilds the picture on a real grid through `pixelize`. Exit 1 when flagged.
