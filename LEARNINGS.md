@@ -6,6 +6,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-099 · 2026-12-12 · A cast shadow lies on the floor; every frame is one piece
+- Hypothesis: background-hued dark pixels joined to the background through a 3 px channel are the cast shadow.
+- Rule: dark clothing of the background's hue (cassock, black armour on lavender) can open to the background through a wide gap and pass that test. Only treat shade in the bottom band at the feet as shadow. Separately, gate every built animation frame with `islands --fix`. Specks the still carried (blood drops), and crumbs from rotation or shear, show as flickering loose pixels in play, even when `intact` passes the walk.
+- Evidence: play screenshot of a sprite-NPC game mod 2026-12-12. The priest's lower cassock was see-through. After the band rule, `holes --source` flags the old cut (1033 leaked px) and the re-cut is whole. `islands` on 12,792 built frames dropped 988 specks and rejoined 20 pieces; only spawn-rise crops kept separate pieces.
+
 ### L-098 · 2026-12-12 · Cutout rigs: refill from the torso, never the original; never split a floor-length skirt
 - Hypothesis: sliding a limb strip and keeping the original pixels in the gap avoids holes; every figure has two legs to split.
 - Rule: a refill from the original leaves the moved limb's old outline as a ghost copy behind it. Fill vacated pixels from the torso column next to the cut. Gowns, robes and long aprons stay one piece (sway, whole-figure falls); pick them by eye, since a gap test is fooled by trains. `intact --ghost` catches the ghost on arm frames.

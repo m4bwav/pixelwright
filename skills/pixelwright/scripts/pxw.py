@@ -151,7 +151,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.26.0"
+VERSION = "1.27.0"
 
 try:
     import numpy as np
@@ -6172,6 +6172,7 @@ def remove_background(a, colour="auto", tol=40, holes=0, fringe=0.0, shadow=Fals
         lab0 = oklab(a[..., :3]) * 255
         lb = oklab(bg) * 255
         dark = (np.linalg.norm(lab0[..., 1:] - lb[1:], axis=2) <= 6) & (lab0[..., 0] < lb[0] - 2) & (a[..., 3] >= 128)
+        dark &= _floor_band((a[..., 3] >= 128) & ~seen)  # shadows lie on the floor, not across the body
         grown = _flood(dark | seen, [(y, x) for y in range(h) for x in (0, w - 1)] + [(y, x) for x in range(w) for y in (0, h - 1)])
         add = grown & dark & ~seen
         # a cast shadow is a wide patch joined to the background; dark clothes of the background hue (navy jeans,
@@ -7010,6 +7011,16 @@ def _open3(m):
     return _grow8(~_grow8(~m))
 
 
+def _floor_band(subject, frac=0.12):
+    """Rows where a cast shadow can lie: the bottom frac of everything not background (figure and its shadow). Background-hued shade
+    above that band is clothing (a priest's cassock, black armour on lavender), never the shadow on the floor."""
+    rows = np.where(subject.any(axis=1))[0]
+    band = np.zeros(subject.shape, bool)
+    if len(rows):
+        band[int(rows[-1] - frac * (rows[-1] - rows[0] + 1)):] = True
+    return band
+
+
 def _inside_outline(opaque, r=3):
     """Pixels inside the figure's outline: the opaque mask closed by r (bridging outline gaps up to 2r px) with its
     enclosed holes filled. Transparent pixels here are holes in the figure unless the source shows background."""
@@ -7076,6 +7087,7 @@ def cmd_holes(a):
         lb = oklab(v[int(np.argmax(c))]) * 255
         shade = (np.linalg.norm(L[..., 1:] - lb[1:], axis=2) <= 6) & (L[..., 0] < lb[0])  # cast shadow, fine to cut
         inside = _inside_outline(img[..., 3] >= 128)  # shade inside the figure's outline is clothing, not shadow
+        shade &= _floor_band((src[..., 3] >= 128) & (d > a.tol / 2))  # shade above the feet is clothing
         cut = (img[..., 3] < 128) & (src[..., 3] >= 128) & (d > a.tol / 2) & ~(shade & ~inside)
         cut = _grow(~_grow(~cut))  # opening  # single soft-edge pixels are fringe, not bites
         leak = int(cut.sum())
@@ -7151,6 +7163,76 @@ def _inner_dark(a, thr):
     p = np.pad(op, 2)
     lr = p[2:-2, :-4] & p[2:-2, 4:]; ud = p[:-4, 2:-2] & p[4:, 2:-2]
     return int((d & (lr | ud)).sum())
+
+
+def _pieces8(opaque):
+    """8-connected pieces as boolean masks, largest first (SciPy when present, else NumPy growth)."""
+    try:
+        from scipy import ndimage
+        lab, n = ndimage.label(opaque, structure=np.ones((3, 3)))
+        ms = [lab == i for i in range(1, n + 1)]
+    except ImportError:
+        ms = _piece_masks(opaque)
+    return sorted(ms, key=lambda m: -int(m.sum()))
+
+
+def frame_islands(img, speck=0.02, reach=3, fix=False):
+    """Loose pieces of one animation frame: pieces under speck of the main body are dropped (blood drops, dust,
+    rotation crumbs); a piece within reach px of the body slides into contact; bigger, farther pieces are reported.
+    Returns (image, report). A frame is whole when report['left'] is 0."""
+    o = img.copy()
+    ps = _pieces8(o[..., 3] >= 128)
+    rep = dict(pieces=len(ps), dropped=0, joined=0, left=0, left_px=[])
+    if len(ps) < 2:
+        return o, rep
+    body = ps[0].copy()
+    for m in ps[1:]:
+        n = int(m.sum())
+        if n < speck * body.sum():
+            rep["dropped"] += 1
+            if fix: o[m] = 0
+            continue
+        near = None
+        for r in range(1, reach + 1):  # smallest move that touches the body (8-neighbour)
+            if (_grow8(m, r) & body).any():
+                near = r; break
+        if near is None:
+            rep["left"] += 1; rep["left_px"].append(n); continue
+        ys, xs = np.nonzero(body)
+        cy, cx = np.argwhere(m).mean(axis=0)
+        j = np.argmin((ys - cy) ** 2 + (xs - cx) ** 2)
+        dy, dx = int(np.sign(ys[j] - cy)), int(np.sign(xs[j] - cx))
+        mv = m
+        for _ in range(near):
+            if (_grow8(mv) & body).any(): break
+            mv = np.roll(mv, (dy, dx), (0, 1))
+        rep["joined"] += 1
+        if fix:
+            px = o[m].copy(); o[m] = 0
+            o[mv] = px
+        body |= mv
+    return o, rep
+
+
+def cmd_islands(a):
+    """Gate (and with --fix repair) animation frames for loose pixel islands."""
+    need_deps()
+    files = []
+    for f in a.frames:
+        f = Path(f)
+        files += sorted(f.glob("*.png")) if f.is_dir() else [f]
+    bad = []; tot = dict(dropped=0, joined=0, left=0)
+    for f in files:
+        img = load_u8(f)
+        o, r = frame_islands(img, a.speck, a.reach, a.fix)
+        for k in tot: tot[k] += r[k]
+        if a.fix and (r["dropped"] or r["joined"]): save_u8(o, f)
+        if r["left"] or (not a.fix and (r["dropped"] or r["joined"])):
+            bad.append(dict(file=f.name, **r))
+    ok = not any(b["left"] for b in bad) and (a.fix or not bad)
+    out(dict(ok=ok, frames=len(files), **tot, bad=bad[:30],
+             hint=None if ok else "loose pieces: run with --fix; pieces left over are real breaks (re-rig the frame)"),
+        0 if ok else 1)
 
 
 def cmd_intact(a):
@@ -10354,6 +10436,12 @@ def main(argv=None):
     c.add_argument("--leak", type=int, default=12, help="subject pixels cleared from outside allowed (needs --source)")
     c.add_argument("--fill", help="write a copy with the bites restored (from --source, else the nearest colour)")
     c.set_defaults(fn=cmd_holes)
+    c = sub.add_parser("islands", help="gate/fix loose pixel islands in animation frames (drop specks, rejoin near pieces)")
+    c.add_argument("frames", nargs="+", help="frame PNGs or folders")
+    c.add_argument("--speck", type=float, default=0.02, help="pieces under this fraction of the main body are dropped")
+    c.add_argument("--reach", type=int, default=3, help="pieces this close (px) slide into contact")
+    c.add_argument("--fix", action="store_true", help="rewrite the frames in place")
+    c.set_defaults(fn=cmd_islands)
     c = sub.add_parser("intact")
     c.add_argument("ref", help="the still the frames were made from")
     c.add_argument("frames", nargs="+", help="frame PNGs or folders")

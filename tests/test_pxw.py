@@ -3181,6 +3181,39 @@ class ClustersTest(unittest.TestCase):
         code, _ = run("intact", "still.png", "ghost.png", "--area", "1", "--mass", "9")
         self.assertEqual(code, 0)  # opt-in: without --ghost the old edge is not judged
 
+    def test_islands_drops_specks_and_rejoins_near_pieces(self):
+        a = np.zeros((40, 40, 4), np.uint8)
+        a[5:35, 10:30] = (90, 160, 90, 255)   # body
+        a[37, 2] = (120, 10, 10, 255)          # blood speck, far off
+        a[10:20, 32:36] = (90, 160, 90, 255)   # hand 2 px off the body
+        Image.fromarray(a).save(self.dir / "f.png")
+        def run(*x):
+            r = subprocess.run([sys.executable, str(SW), *x], capture_output=True, text=True, cwd=self.dir)
+            return r.returncode, json.loads(r.stdout)
+        code, res = run("islands", "f.png")
+        self.assertEqual(code, 1)
+        self.assertEqual((res["dropped"], res["joined"], res["left"]), (1, 1, 0))
+        code, res = run("islands", "f.png", "--fix")
+        self.assertEqual(code, 0)
+        code, res = run("islands", "f.png")
+        self.assertEqual(code, 0)
+        self.assertEqual(res["dropped"] + res["joined"], 0)
+
+    def test_bg_shadow_keeps_dark_robe_above_the_feet(self):
+        bgc = (139, 130, 152)
+        a = np.zeros((60, 40, 4), np.uint8); a[..., :3] = bgc; a[..., 3] = 255
+        a[5:20, 12:28] = (150, 190, 170, 255)    # head and chest, light
+        a[20:48, 12:28] = (57, 50, 62, 255)      # robe: background hue, darker
+        a[20:48, 12] = (15, 12, 18, 255)         # outline on one side only (the other side is open)
+        a[48:54, 14:26] = (30, 25, 30, 255)      # shoes
+        a[54:57, 6:34] = (100, 93, 110, 255)     # cast shadow on the floor
+        Image.fromarray(a).save(self.dir / "robe.png")
+        r = subprocess.run([sys.executable, str(SW), "bg", "robe.png", "robe_c.png", "--shadow"],
+                           capture_output=True, text=True, cwd=self.dir)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        c = np.array(Image.open(self.dir / "robe_c.png"))
+        self.assertGreater(c[21:47, 14:27, 3].min(), 127)   # robe kept
+        self.assertLess(c[55, 4:8, 3].max(), 128)           # floor shadow beside the feet cleared
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
