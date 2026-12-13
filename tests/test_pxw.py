@@ -3244,6 +3244,29 @@ class ClustersTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(res["dropped"] + res["joined"], 0)
 
+    def test_debris_clears_leg_gap_backdrop_floor_specks_and_pinholes(self):
+        bgc = (134, 128, 160)
+        a = np.zeros((80, 50, 4), np.uint8)
+        a[5:76, 10:40] = (60, 70, 90, 255)            # body (trousers), outlined below
+        a[76:78, 10:40] = (5, 5, 5, 255)
+        a[50:74, 23:27] = (*bgc, 255)                 # backdrop kept in the gap between the legs (janitor)
+        a[77, 2:5] = (120, 10, 10, 255)               # blood specks on the floor beside the shoe (priest)
+        a[20, 20] = (0, 0, 0, 0)                      # see-through speck in the body
+        a[30:38, 30] = (0, 0, 0, 0)                   # 1 px crack
+        Image.fromarray(a).save(self.dir / "f.png")
+        def run(*x):
+            r = subprocess.run([sys.executable, str(SW), *x], capture_output=True, text=True, cwd=self.dir)
+            return r.returncode, json.loads(r.stdout)
+        code, res = run("debris", "f.png", "--bg", "%02x%02x%02x" % bgc)
+        self.assertEqual(code, 1)
+        b = res["bad"][0]
+        self.assertGreaterEqual(b["pocket"], 90); self.assertGreater(b["floor"], 0); self.assertEqual(b["pinhole"], 9)
+        code, res = run("debris", "f.png", "--bg", "%02x%02x%02x" % bgc, "--fix")
+        self.assertEqual(code, 0)
+        o = np.array(Image.open(self.dir / "f.png"))
+        self.assertEqual(o[60, 24, 3], 0); self.assertEqual(o[77, 3, 3], 0); self.assertEqual(o[20, 20, 3], 255)
+        self.assertEqual(o[10, 15, 3], 255)           # the body stays
+
     def test_bg_shadow_keeps_dark_robe_above_the_feet(self):
         bgc = (139, 130, 152)
         a = np.zeros((60, 40, 4), np.uint8); a[..., :3] = bgc; a[..., 3] = 255

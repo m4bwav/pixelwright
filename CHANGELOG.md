@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261213-31 · 2026-12-13 · 1.30.0: `debris` gate for backdrop left on a cut figure
+- because: L-102 `backdrop-left-at-the-feet` (leg-gap backdrop, floor haze, shadow and specks, pinholes that the cut gates miss).
+- New `debris FILES (--bg RRGGBB | --bg-from UNCUT) [--lying REGEX] [--fix]`: flags and removes backdrop pockets in the legs' rows, unoutlined haze and floor cast shadow in the feet band, loose floor pieces, and fills enclosed see-through specks and 1 px cracks.
+
 ### C-20261212-30 · 2026-12-12 · 1.29.0: `limbcut` gate for clothing cut with a swinging limb
 - because: L-101 `clothing-swings-with-arm` (attack swings carried coat and shirt panels with the arm).
 - New `limbcut STILL MASK --hand x0,y0,x1,y1 [--facing right|left] [--slab 1.8] [--side 0.14] [--cross 0.05]`: scores the piece a rig swings against the hand (widest row, pixels beside the hand, share across the torso middle) and fails a piece that holds more than the limb.
