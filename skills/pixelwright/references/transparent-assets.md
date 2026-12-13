@@ -59,6 +59,9 @@ Two more faults `intact` was blind to by default, both seen in play:
   the torso column next to the cut (transparent where that column is empty), never from the original. Gate arm and
   upper-body frames with `intact ... --ghost 0.15` (counts dark outline pixels inside the figure against the still).
   Do not use `--ghost` on walks: crossing legs add real inner outline.
+- A hand that pulses (grows and shrinks each step) means the limb cut runs through it: half moves, half stays.
+  `intact` cannot see it (same hue mass, same pieces). Check `pxw.py rigid <still> <frames> --box <hand box>`, and
+  cut the arm on a line measured from the hand's back edge, with the strip running to the hand's lowest row (L-100).
 - **Split skirt.** A floor-length gown, robe or apron has no gap between the legs. A leg rig splits the cloth in two
   and swings the halves apart (darkening the far one), which reads as a torn dress. Keep the lower body one piece
   (a small pendulum sway for the walk; whole-figure rotations for falls and trips) and judge which figures have

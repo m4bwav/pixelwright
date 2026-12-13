@@ -32,7 +32,7 @@ quantise them. pixelwright-animate handles painted stills; artwright's `aw.py sp
 
 ## Will it read on the floor?
 
-Cutting a sprite off a rendered background: prefer art made on transparency, then a key colour the subject does not use (`bg --key auto`). A grey or light background cut by colour bites see-through holes in faces. Gate every cut with `pxw.py holes <cut> --source <uncut> --fill <final>`, check generated figures for extra limbs by eye on one sheet, gate rigged frames with `pxw.py intact <still> <frames>`, and clean every built frame with `pxw.py islands <frames> --fix` (loose specks, crumbs); routes, flags and fixes are in [references/transparent-assets.md](references/transparent-assets.md).
+Cutting a sprite off a rendered background: prefer art made on transparency, then a key colour the subject does not use (`bg --key auto`). A grey or light background cut by colour bites see-through holes in faces. Gate every cut with `pxw.py holes <cut> --source <uncut> --fill <final>`, check generated figures for extra limbs by eye on one sheet, gate rigged frames with `pxw.py intact <still> <frames>` and each hand or prop with `pxw.py rigid <still> <frames> --box x0,y0,x1,y1` (a limb cut through the part makes it pulse), and clean every built frame with `pxw.py islands <frames> --fix` (loose specks, crumbs); routes, flags and fixes are in [references/transparent-assets.md](references/transparent-assets.md).
 
 Before shipping a sheet into a dark or tinted scene, run `pxw.py legible <sheet> --bg floor.png --tint R,G,B
 [--brief keep.json]`. It reports per frame the tinted CIE L* median and p90, contrast against the floor's median,

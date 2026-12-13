@@ -3159,6 +3159,31 @@ class ClustersTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
 
 
+    def test_rigid_flags_a_part_torn_by_the_limb_cut(self):
+        def fig(shift, cut):
+            a = np.zeros((40, 40, 4), np.uint8)
+            a[2:6, 10:30] = (200, 50, 50, 255)                       # head row band (the anchor)
+            a[6:38, 12:28] = (90, 90, 160, 255)                      # body
+            hand = np.zeros((10, 8, 4), np.uint8); hand[...] = (90, 160, 90, 255)
+            hand[:, :, 1] = 100 + 15 * np.arange(8)                     # each column its own colour: one true offset
+            hand[::3, :, 2] = 40
+            x = 29 + shift
+            a[20:30, x:x + 8] = hand
+            if cut:  # cut line through the hand: its back half stayed where it was
+                a[20:30, 29:33] = hand[:, :4]
+            return a
+        Image.fromarray(fig(0, False)).save(self.dir / "still.png")
+        Image.fromarray(fig(2, False)).save(self.dir / "whole.png")
+        Image.fromarray(fig(2, True)).save(self.dir / "torn.png")
+        def run(*a):
+            r = subprocess.run([sys.executable, str(SW), *a], capture_output=True, text=True, cwd=self.dir)
+            return r.returncode, json.loads(r.stdout)
+        code, res = run("rigid", "still.png", "whole.png", "--box", "29,20,37,30")
+        self.assertEqual((code, res["bad"]), (0, 0))
+        code, res = run("rigid", "still.png", "torn.png", "--box", "29,20,37,30")
+        self.assertEqual((code, res["bad"]), (1, 1))
+        self.assertIn("limb cut", res["hint"])
+
     def test_intact_ghost_flags_old_edge_left_behind(self):
         def fig(ghost):
             a = np.zeros((40, 40, 4), np.uint8)
