@@ -6,6 +6,13 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-102 · 2026-12-13 · Clean the cut figure's feet and leg gaps before rigging (`backdrop-left-at-the-feet`)
+- Hypothesis: once `bg` and `holes` pass, the cut still is clean enough to rig.
+- Rule: a background cut leaves backdrop in places the gates do not look at: the gap between the legs (enclosed, so the border flood never reaches it), haze and cast shadow under the feet and props, blood drips and shadow blobs on the floor, and 1-4 px see-through specks. A walk tears the leg gap into a strip and swings the floor bits with the feet as shards. Run `debris <cut> --bg-from <uncut> --fix` on every still before the rig and again on built frames (`--lying` for death and trip frames, where only pinholes are judged), and look at the feet at 4x. Cleaning moves the figure box, so keep hand-picked tables (hand boxes, arm lines) in still pixels, never fractions of the box; size limits for parts scale with height as well as width. Where a prop covers the legs (a mop across both shins), do not split the legs: sway the lower body as one piece.
+- Evidence: play report on a sprite-NPC game mod 2026-12-13 (janitor's legs tore around a backdrop strip, priest had stray pixels and see-through specks at the shoes, patient's shoe shed a shard by an IV pole). Fix pass: 29 of 33 stills had leftovers; after it 0 of 33 stills and 0 frames flagged, `intact` passes 33 of 33, the limb gates found 2 box-relative tables that had slid 6-7 px and were moved to still pixels.
+- Scope: skill (pixelwright, cutout rigs)
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-13
+
 ### L-101 · 2026-12-12 · Cut the limb, not a rectangle around it (`clothing-swings-with-arm`)
 - Hypothesis: an attack rig can swing every pixel right of the arm line, shoulder to hip, as "the arm".
 - Rule: that rectangle also holds the coat panel, shirt edge or jacket hem beside the sleeve, so the swing drags clothing along and the animation looks cheap. Cut a sleeve-wide band (about 1.35 x the hand's width) from the hand straight up to the shoulder, pivot it at the band's top, leave everything outside it on the body, and fill the torso behind the arm with the lightest colour beside the cut (the next pixel is often outline, which smears a dark block). Find the hand on a chroma-filtered skin vote (a white hat or a blue gown wins a plain vote) and measure it on the blob's bottom rows (bare forearms join it); a bent arm holding a prop swings the forearm only. Gate the piece with `limbcut <still> <mask> --hand <box>` (slab, side, cross).

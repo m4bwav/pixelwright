@@ -151,7 +151,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.29.0"
+VERSION = "1.30.0"
 
 try:
     import numpy as np
@@ -7235,6 +7235,102 @@ def cmd_islands(a):
         0 if ok else 1)
 
 
+def debris_scan(c, bg, upright=True):
+    """Backdrop leftovers on a cut figure (2026-12-13, a 33-sprite zombie cast). Returns masks:
+    pocket  - backdrop-coloured patches (>= 6 px, within 16 of bg, lavender-like: blue over green) in the bottom 45%:
+              the gap between the legs kept the backdrop, and a walk tears it into a strip.
+    fringe  - bottom 15%: unoutlined backdrop-like edge pixels (haze), and small backdrop-hue pieces darker than bg
+              in the floor-contact rows with open air beneath (cast shadow; a boot sole has its outline beneath).
+    floor   - bottom 20%: pieces of <= 160 px a 3x3 opening separates from the body (blood drips, shadow blobs).
+    pin     - enclosed see-through specks (1-4 px) and 1 px cracks (<= 40 px).
+    Lying frames (death, trip) pass upright=False: only pinholes are judged (their low band is the torso)."""
+    from scipy import ndimage as nd
+    a = c[..., 3] > 0
+    z = np.zeros_like(a)
+    if not a.any(): return z, z, z, z
+    ys = np.where(a.any(1))[0]; top, H = ys[0], ys[-1] - ys[0] + 1
+    ci = c[..., :3].astype(int); bg = np.asarray(bg, int)
+    d = np.abs(ci - bg).max(-1); d[ci[..., 2] - ci[..., 1] < 10] = 999
+    lum = ci.mean(-1)
+    def band(f): m = np.zeros_like(a); m[top + int(f * H):] = True; return m
+    pocket, fringe, floor = z.copy(), z.copy(), z.copy()
+    a2 = a.copy()
+    if upright:
+        lab, n = nd.label(a & band(0.55) & (d <= 16))
+        for k in range(1, n + 1):
+            if (lab == k).sum() >= 6: pocket |= lab == k
+        a2 &= ~pocket
+        b15 = band(0.85)
+        for _ in range(4):
+            edge = a2 & ~nd.binary_erosion(a2, np.ones((3, 3)))
+            dark = nd.binary_dilation(a2 & (lum < 40), np.ones((3, 3)))
+            f = edge & b15 & (lum > 70) & (d <= 30) & ~dark
+            if not f.any(): break
+            fringe |= f; a2 &= ~f
+        bl, bh = bg.mean(), bg[2] - bg[1]
+        sh = a2 & band(0.95) & (ci[..., 2] - ci[..., 1] >= 0.6 * bh) & (lum >= bl - 90) & (lum <= bl - 10)
+        below = np.zeros_like(a); below[:-1] = ~a[1:]; below[-1] = True
+        lab, n = nd.label(sh, np.ones((3, 3)))
+        for k in range(1, n + 1):
+            p = lab == k
+            if p.sum() <= 60 and (p & below).sum() >= 0.5 * p.sum(): fringe |= p; a2 &= ~p
+        core, m = nd.label(nd.binary_opening(a2, np.ones((3, 3))))
+        if m:
+            big = np.argmax(np.bincount(core.ravel())[1:]) + 1
+            body = nd.binary_dilation(core == big, np.ones((3, 3))) & a2
+            lab, n = nd.label(a2 & ~body, np.ones((3, 3)))
+            for k in range(1, n + 1):
+                p = lab == k
+                if p.sum() <= 160 and np.where(p.any(1))[0].mean() > top + 0.8 * H: floor |= p
+    return pocket, fringe, floor, debris_pinholes(c)
+
+
+def debris_pinholes(c):
+    from scipy import ndimage as nd
+    a = c[..., 3] > 0
+    lab, n = nd.label(~a); hole = np.zeros_like(a)
+    edge = set(np.unique(np.r_[lab[0], lab[-1], lab[:, 0], lab[:, -1]]).tolist())
+    for k in range(1, n + 1):
+        if k in edge: continue
+        p = lab == k; s = int(p.sum())
+        if s <= 4 or (s <= 40 and not nd.binary_opening(p, np.ones((2, 2))).any()): hole |= p
+    return hole
+
+
+def _debris_fill(c, hole):
+    for y, x in zip(*np.where(hole)):
+        nb = [tuple(p) for p in c[max(0, y - 1):y + 2, max(0, x - 1):x + 2].reshape(-1, 4) if p[3] > 0]
+        if nb: c[y, x] = max(set(nb), key=nb.count)
+
+
+def cmd_debris(a):
+    """Gate (and with --fix clean) cut figures for backdrop leftovers: pockets, haze, floor specks, pinholes."""
+    need_deps()
+    try:
+        import scipy  # noqa: F401
+    except ImportError:
+        fail("debris needs SciPy: python -m pip install scipy")
+    bg = None
+    if a.bg: bg = [int(a.bg.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4)]
+    elif a.bg_from: bg = list(np.array(Image.open(a.bg_from).convert("RGB"))[1, 1])
+    else: fail("give the backdrop colour: --bg RRGGBB or --bg-from <uncut image>")
+    lying = re.compile(a.lying) if a.lying else None
+    bad = []
+    for f in a.files:
+        f = Path(f); c = np.array(Image.open(f).convert("RGBA"))
+        up = not (lying and lying.search(f.name))
+        for _ in range(4 if a.fix else 1):
+            pk, fr, fl, pin = debris_scan(c, bg, up)
+            n = dict(pocket=int(pk.sum()), fringe=int(fr.sum()), floor=int(fl.sum()), pinhole=int(pin.sum()))
+            if not a.fix or not sum(n.values()): break
+            _debris_fill(c, pin); c[pk | fr | fl] = 0; _debris_fill(c, debris_pinholes(c))
+            Image.fromarray(c).save(f)
+        if sum(n.values()): bad.append(dict(file=f.name, **n))
+    ok = not bad
+    out(dict(ok=ok, files=len(a.files), bad=bad[:30],
+             hint=None if ok else "backdrop leftovers: run with --fix, then look at the feet at 4x"), 0 if ok else 1)
+
+
 def cmd_intact(a):
     """Frames made from one figure (cutout rig, shear, rotate) must keep it whole: no more pieces than the still,
     and no hue mass that grows or vanishes (a doubled arm adds sleeve and skin mass; a lost limb removes it)."""
@@ -10531,6 +10627,14 @@ def main(argv=None):
     c.add_argument("--reach", type=int, default=3, help="pieces this close (px) slide into contact")
     c.add_argument("--fix", action="store_true", help="rewrite the frames in place")
     c.set_defaults(fn=cmd_islands)
+    c = sub.add_parser("debris", help="gate/fix backdrop leftovers on cut figures: leg-gap pockets, floor haze and "
+                       "shadow, loose floor specks, pinholes and 1 px cracks")
+    c.add_argument("files", nargs="+", help="cut stills or frame PNGs")
+    c.add_argument("--bg", help="backdrop colour RRGGBB")
+    c.add_argument("--bg-from", help="read the backdrop colour from pixel (1,1) of this uncut image")
+    c.add_argument("--lying", help="regex on file names of lying frames (death, trip): only pinholes are judged")
+    c.add_argument("--fix", action="store_true", help="rewrite the files in place")
+    c.set_defaults(fn=cmd_debris)
     c = sub.add_parser("intact")
     c.add_argument("ref", help="the still the frames were made from")
     c.add_argument("frames", nargs="+", help="frame PNGs or folders")
