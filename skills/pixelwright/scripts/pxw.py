@@ -151,7 +151,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.28.0"
+VERSION = "1.29.0"
 
 try:
     import numpy as np
@@ -7283,6 +7283,36 @@ def cmd_intact(a):
                                   "a floor-length skirt, gown or robe into legs"), 0 if ok else 1)
 
 
+def cmd_limbcut(a):
+    """The piece a rig cuts out to swing (an arm for an attack) must be the limb only. A rectangle cut (every pixel
+    right of a line, shoulder to hip) also takes the coat panel, shirt edge or jacket hem beside the arm, and the
+    swing then drags clothing along (L-104). Takes the still, the piece mask (white = piece) and the hand box:
+      slab  = widest piece row / hand width (a sleeve is at most ~1.6 hands; outline 2 px allowed)
+      side  = piece pixels on the hand's rows outside the hand's columns (+-1) / those inside: a hem beside the hand
+      cross = share of the piece left of the figure's middle column (--facing right; mirrored for left): a chest slab"""
+    need_deps()
+    ref = load_u8(a.ref); m = load_u8(a.mask)
+    m = (m[..., 3] > 0) & (m[..., :3].max(-1) > 127) if m.ndim == 3 and m.shape[-1] == 4 else (m.reshape(m.shape[0], m.shape[1], -1)[..., 0] > 127)
+    if a.facing == "left": ref = ref[:, ::-1]; m = m[:, ::-1]
+    x0, y0, x1, y1 = (int(v) for v in a.hand.split(","))
+    if a.facing == "left": x0, x1 = ref.shape[1] - 1 - x1, ref.shape[1] - 1 - x0
+    al = ref[..., 3] >= 128; H = al.shape[0]
+    if not m.any():
+        out({"ok": False, "bad": 1, "hint": "empty piece"}, 1)
+    hw = x1 - x0 + 1
+    wmax = max(int(np.ptp(np.nonzero(m[y])[0])) + 1 for y in range(m.shape[0]) if m[y].any())
+    band = m[y0:y1 + 1]; inside = int(band[:, max(0, x0 - 1):x1 + 2].sum())
+    side = (int(band.sum()) - inside) / max(1, inside)
+    mid = int(np.median(np.nonzero(al[int(0.35 * H):int(0.7 * H)])[1]))
+    cross = float(m[:, :mid].sum() / m.sum()); slab = (wmax - 2) / hw
+    faults = [k for k, v, lim in (("slab", slab, a.slab), ("side", side, a.side), ("cross", cross, a.cross)) if v > lim]
+    res = {"ok": not faults, "slab": round(slab, 2), "side": round(side, 2), "cross": round(cross, 2), "bad": int(bool(faults)), "faults": faults}
+    if faults:
+        res["hint"] = ("the piece holds more than the limb (clothing beside the arm): cut a sleeve-wide band from the "
+                       "hand to the shoulder, leave panels and hems on the body, fill the torso behind the arm")
+    out(res, 1 if faults else 0)
+
+
 def cmd_rigid(a):
     """A part that should move as one piece (a hand, a forearm, a prop) must land at ONE offset in every frame.
     Takes the still's pixels inside --box, and per frame finds, row by row, the horizontal offset where that row's
@@ -10511,6 +10541,15 @@ def main(argv=None):
     c.add_argument("--speck", type=float, default=0.02, help="still pieces under this fraction of the figure are ignored")
     c.add_argument("--ghost", type=float, default=0, help="opt-in: flag inner dark outline growth over this fraction (old edge of a moved arm left behind); use on arm/upper-body frames, crossing legs raise it")
     c.set_defaults(fn=cmd_intact)
+    c = sub.add_parser("limbcut")
+    c.add_argument("ref", help="the still the piece was cut from")
+    c.add_argument("mask", help="PNG, white where the piece is (same size as the still)")
+    c.add_argument("--hand", required=True, help="x0,y0,x1,y1 of the hand (or the limb's end) in still pixels")
+    c.add_argument("--facing", choices=["right", "left"], default="right")
+    c.add_argument("--slab", type=float, default=1.8)
+    c.add_argument("--side", type=float, default=0.14)
+    c.add_argument("--cross", type=float, default=0.05)
+    c.set_defaults(fn=cmd_limbcut)
     c = sub.add_parser("rigid")
     c.add_argument("ref", help="the still the frames were made from")
     c.add_argument("frames", nargs="+", help="frame PNGs or folders")

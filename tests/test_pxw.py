@@ -3159,6 +3159,26 @@ class ClustersTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
 
 
+    def test_limbcut_flags_clothing_cut_with_the_arm(self):
+        a = np.zeros((60, 40, 4), np.uint8)
+        a[5:15, 12:28] = (90, 160, 90, 255)                      # head
+        a[15:45, 10:30] = (240, 240, 240, 255)                   # white coat, hem beside the hand
+        a[15:38, 30:35] = (230, 230, 230, 255)                   # sleeve
+        a[38:44, 30:35] = (90, 160, 90, 255)                     # hand
+        a[45:58, 14:28] = (60, 60, 90, 255)                      # legs
+        Image.fromarray(a).save(self.dir / "still.png")
+        good = np.zeros((60, 40), np.uint8); good[15:44, 30:35] = 255
+        rect = np.zeros((60, 40), np.uint8); rect[15:44, 24:40] = 255; rect[a[..., 3] == 0] = 0
+        Image.fromarray(good).save(self.dir / "good.png"); Image.fromarray(rect).save(self.dir / "rect.png")
+        def run(*x):
+            r = subprocess.run([sys.executable, str(SW), *x], capture_output=True, text=True, cwd=self.dir)
+            return r.returncode, json.loads(r.stdout)
+        code, res = run("limbcut", "still.png", "good.png", "--hand", "30,38,34,43")
+        self.assertEqual((code, res["bad"]), (0, 0))
+        code, res = run("limbcut", "still.png", "rect.png", "--hand", "30,38,34,43")
+        self.assertEqual((code, res["bad"]), (1, 1))
+        self.assertIn("side", res["faults"])
+
     def test_rigid_flags_a_part_torn_by_the_limb_cut(self):
         def fig(shift, cut):
             a = np.zeros((40, 40, 4), np.uint8)

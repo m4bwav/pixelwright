@@ -6,6 +6,13 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-101 · 2026-12-12 · Cut the limb, not a rectangle around it (`clothing-swings-with-arm`)
+- Hypothesis: an attack rig can swing every pixel right of the arm line, shoulder to hip, as "the arm".
+- Rule: that rectangle also holds the coat panel, shirt edge or jacket hem beside the sleeve, so the swing drags clothing along and the animation looks cheap. Cut a sleeve-wide band (about 1.35 x the hand's width) from the hand straight up to the shoulder, pivot it at the band's top, leave everything outside it on the body, and fill the torso behind the arm with the lightest colour beside the cut (the next pixel is often outline, which smears a dark block). Find the hand on a chroma-filtered skin vote (a white hat or a blue gown wins a plain vote) and measure it on the blob's bottom rows (bare forearms join it); a bent arm holding a prop swings the forearm only. Gate the piece with `limbcut <still> <mask> --hand <box>` (slab, side, cross).
+- Evidence: play report on a sprite-NPC game mod 2026-12-12 (a doctor's coat and a flannel jacket swinging with the arm). The rectangle cut failed 21 of 33 models on limbcut; the band cut 0 of 33, checked by eye on every peak frame; walks' `rigid` and `intact` still pass.
+- Scope: skill (pixelwright-animate, cutout rigs)
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-12
+
 ### L-100 · 2026-12-12 · A limb cut must not run through the part it moves (`limb-cut-through-hand`)
 - Hypothesis: the front arm starts at a fixed fraction of the figure box (0.8) and ends at the hip line.
 - Rule: a backpack, prop or hunched back widens the box, and the fixed line then runs through the hand: half the hand slides with the arm and half stays, so it stretches and shrinks every step. A hand hanging below the hip is also torn, its lower rows going to a leg. Measure the cut line from the part itself (the hand's back edge) and keep the whole part in one strip down to its lowest row. Gate with `rigid <still> <frames> --box <part>`: every row of the part must land at one offset. `intact` cannot see this, because the hue mass and the piece count do not change.

@@ -62,6 +62,9 @@ Two more faults `intact` was blind to by default, both seen in play:
 - A hand that pulses (grows and shrinks each step) means the limb cut runs through it: half moves, half stays.
   `intact` cannot see it (same hue mass, same pieces). Check `pxw.py rigid <still> <frames> --box <hand box>`, and
   cut the arm on a line measured from the hand's back edge, with the strip running to the hand's lowest row (L-100).
+- Clothing that swings with an attacking arm (a coat panel, a shirt edge, a jacket hem) means the rig cut a rectangle,
+  not the limb. Cut a sleeve-wide band from the hand up to the shoulder, leave the rest on the body, fill the torso
+  behind it, and gate the piece with `pxw.py limbcut <still> <mask> --hand <hand box>` (L-101).
 - **Split skirt.** A floor-length gown, robe or apron has no gap between the legs. A leg rig splits the cloth in two
   and swings the halves apart (darkening the far one), which reads as a torn dress. Keep the lower body one piece
   (a small pendulum sway for the walk; whole-figure rotations for falls and trips) and judge which figures have
