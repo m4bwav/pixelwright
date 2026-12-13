@@ -19,6 +19,7 @@ downloaded and no image is committed.
 
 Run from the repository root: python tests/test_pxw.py
 """
+import importlib.util
 import json
 import math
 import subprocess
@@ -3244,6 +3245,7 @@ class ClustersTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(res["dropped"] + res["joined"], 0)
 
+    @unittest.skipIf(importlib.util.find_spec('scipy') is None, 'debris needs SciPy')
     def test_debris_clears_leg_gap_backdrop_floor_specks_and_pinholes(self):
         bgc = (134, 128, 160)
         a = np.zeros((80, 50, 4), np.uint8)
