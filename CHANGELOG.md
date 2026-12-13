@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261212-29 · 2026-12-12 · 1.28.0: `rigid` gate for parts that must move as one piece
+- because: L-100 `limb-cut-through-hand` (a walk rig's fixed arm line ran through the hand, so the hand pulsed).
+- New `rigid STILL FRAMES --box x0,y0,x1,y1 [--match 0.85] [--torn 0.10] [--reach 8]`: each row of the boxed part must match exactly at one horizontal offset in every frame; it reports torn rows per frame. Use it on hands, forearms and props after any cutout rig.
+
 ### C-20261212-28 · 2026-12-12 · 1.27.0: shadows only on the floor; `islands` gate for animation frames
 - because: L-099 (a priest's dark cassock, the background's hue, cut away by `bg --shadow` and excused by the `holes` gate; loose blood drops and rotation crumbs flickering in death and trip frames).
 - `bg --shadow` and the `holes --source` gate count background-hued shade as cast shadow only in the bottom 12% of everything not background (figure plus shadow). Shade higher up is clothing and stays, or comes back with `holes --fill`.

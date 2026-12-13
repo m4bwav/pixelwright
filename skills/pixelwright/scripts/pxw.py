@@ -151,7 +151,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.27.0"
+VERSION = "1.28.0"
 
 try:
     import numpy as np
@@ -7283,6 +7283,65 @@ def cmd_intact(a):
                                   "a floor-length skirt, gown or robe into legs"), 0 if ok else 1)
 
 
+def cmd_rigid(a):
+    """A part that should move as one piece (a hand, a forearm, a prop) must land at ONE offset in every frame.
+    Takes the still's pixels inside --box, and per frame finds, row by row, the horizontal offset where that row's
+    pixels match exactly (colour and alpha). A row matching under --match at its best offset is torn; rows whose
+    best offset differs from the part's main offset are torn too. A limb cut that runs through the part (half moves,
+    half stays) makes it stretch and shrink every step: the 'pulsing hand' (L-100)."""
+    need_deps()
+    ref = load_u8(a.ref)
+    x0, y0, x1, y1 = (int(v) for v in a.box.split(","))
+    files = []
+    for f in a.frames:
+        q = Path(f)
+        files += sorted(q.glob("*.png")) if q.is_dir() else [q]
+    rows_ = [y for y in range(y0, y1) if (ref[y, x0:x1, 3] >= 128).sum() >= 3]
+    if not rows_:
+        out(dict(ok=False, error="no opaque pixels in --box"), 2)
+    rop = ref[..., 3] >= 128
+    ys, xs = np.nonzero(rop); T, L = ys.min(), xs.min()
+    hy = T + 3; hx = np.nonzero(rop[hy])[0]  # anchor: a top row of the figure (never sheared by a walk rig)
+    bad = []; rep = []
+    for f in files:
+        img = load_u8(str(f)); op = img[..., 3] >= 128
+        if not op.any():
+            continue
+        dy = int(np.nonzero(op)[0].min()) - int(T)
+        best_o, best_s = 0, -1
+        for o in range(-x1, img.shape[1]):
+            xx = hx + o
+            if xx.min() < 0 or xx.max() >= img.shape[1] or hy + dy >= img.shape[0]:
+                continue
+            s = int((img[hy + dy, xx] == ref[hy, hx]).all(1).sum())
+            if s > best_s: best_o, best_s = o, s
+        offs = []
+        for y in rows_:
+            xr = np.nonzero(ref[y, x0:x1, 3] >= 128)[0] + x0; seg = ref[y, xr]; yy = y + dy
+            sc = {}
+            for d in range(-a.reach, a.reach + 1):
+                xx = xr + best_o + d
+                if yy < 0 or yy >= img.shape[0] or xx.min() < 0 or xx.max() >= img.shape[1]:
+                    continue
+                sc[d] = int((img[yy, xx] == seg).all(1).sum())
+            if sc:
+                d = max(sc, key=sc.get)
+                offs.append(d if sc[d] >= a.match * len(xr) else None)
+            else:
+                offs.append(None)
+        known = [o for o in offs if o is not None]
+        main = max(set(known), key=known.count) if known else None
+        torn = sum(1 for o in offs if o is None or o != main) / len(offs)
+        rep.append(dict(frame=str(f), torn=round(torn, 2), offset=main))
+        if torn > a.torn:
+            bad.append(str(f))
+    ok = not bad
+    out(dict(ok=ok, rows=len(rows_), frames=len(rep), bad=len(bad), list=[r for r in rep if r["frame"] in bad][:20],
+             hint=None if ok else "a limb cut runs through this part, so half of it moves and half stays: measure the "
+                                  "cut line from the part (the hand's back edge), not a fixed fraction of the figure "
+                                  "box, and keep the whole part in one strip down to its lowest row"), 0 if ok else 1)
+
+
 def cmd_palette(a):
     need_deps()
     img = load_u8(a.input)
@@ -10452,6 +10511,14 @@ def main(argv=None):
     c.add_argument("--speck", type=float, default=0.02, help="still pieces under this fraction of the figure are ignored")
     c.add_argument("--ghost", type=float, default=0, help="opt-in: flag inner dark outline growth over this fraction (old edge of a moved arm left behind); use on arm/upper-body frames, crossing legs raise it")
     c.set_defaults(fn=cmd_intact)
+    c = sub.add_parser("rigid")
+    c.add_argument("ref", help="the still the frames were made from")
+    c.add_argument("frames", nargs="+", help="frame PNGs or folders")
+    c.add_argument("--box", required=True, help="x0,y0,x1,y1 in still pixels: the part that must move as one piece (a hand)")
+    c.add_argument("--match", type=float, default=0.85, help="share of a row's pixels that must match at its best offset")
+    c.add_argument("--torn", type=float, default=0.10, help="share of torn rows allowed per frame")
+    c.add_argument("--reach", type=int, default=8, help="largest sideways move of the part searched, px")
+    c.set_defaults(fn=cmd_rigid)
     c = sub.add_parser("palette")
     c.add_argument("input")
     c.add_argument("out")

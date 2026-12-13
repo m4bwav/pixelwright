@@ -6,6 +6,13 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-100 · 2026-12-12 · A limb cut must not run through the part it moves (`limb-cut-through-hand`)
+- Hypothesis: the front arm starts at a fixed fraction of the figure box (0.8) and ends at the hip line.
+- Rule: a backpack, prop or hunched back widens the box, and the fixed line then runs through the hand: half the hand slides with the arm and half stays, so it stretches and shrinks every step. A hand hanging below the hip is also torn, its lower rows going to a leg. Measure the cut line from the part itself (the hand's back edge) and keep the whole part in one strip down to its lowest row. Gate with `rigid <still> <frames> --box <part>`: every row of the part must land at one offset. `intact` cannot see this, because the hue mass and the piece count do not change.
+- Evidence: play report on a sprite-NPC game mod 2026-12-12 (a hand that pulsed while walking). The old walks tore the front arm on 20 of 33 models; after the measured line, 0 of 33. `rigid` fails the old walk and passes the new one.
+- Scope: skill (pixelwright-animate, cutout rigs)
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-12
+
 ### L-099 · 2026-12-12 · A cast shadow lies on the floor; every frame is one piece
 - Hypothesis: background-hued dark pixels joined to the background through a 3 px channel are the cast shadow.
 - Rule: dark clothing of the background's hue (cassock, black armour on lavender) can open to the background through a wide gap and pass that test. Only treat shade in the bottom band at the feet as shadow. Separately, gate every built animation frame with `islands --fix`. Specks the still carried (blood drops), and crumbs from rotation or shear, show as flickering loose pixels in play, even when `intact` passes the walk.
