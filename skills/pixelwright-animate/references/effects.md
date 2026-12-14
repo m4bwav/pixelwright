@@ -1,5 +1,6 @@
 # Effects
 <!-- harvestwright: sadfacerl-rain https://www.deviantart.com/sadfacerl/art/Animation-Tutorial---Rain-794696393 blog - 2026-12-05 (TestRain / Weather; written fresh) -->
+<!-- harvestwright: 1yko42b https://www.reddit.com/r/PixelArt/comments/1yko42b/time_on_pause/ post - 2026-12-14 (Snow under a lamp; written fresh) -->
 
 Checked 2026-10-23 against `sw.py` 0.5.0 (`pxw.py` since 0.6.0). Every track: `effect`, `region`, optional `curve` (one value per frame;
 missing = 1.0 every frame). Tracks run in order on a copy of the still, so a later track sees an earlier one's
@@ -160,6 +161,15 @@ What reviewers and failed gates taught. Read before writing tracks.
   scene; `--bg` warns when drops are too bright or vanish against light parts of the scene (then set `--base`,
   or `--adapt` to lift the scene pixel under each drop, for gradients and bright spots; the strip then fits that scene only).
   Method after SadfaceRL's rain card (CC BY-NC-ND 3.0), written fresh.
+
+- **Snow under a lamp** (`pxw.py snow OUTDIR --bg scene.png --light x,y[,spread,reach,width]`): in a night scene
+  snow shows only inside the light volume; outside it the flakes are still there but dark on dark, so leave them
+  out. Flakes are single pixels falling straight down in two depth layers (most at about 0.6 px a frame, a
+  thinner near layer about twice as fast, at 30 fps), no sideways drift, and each lifts the scene pixel under it, more where the light is
+  stronger (about 2.3 x near the lamp than at the cone's edge: `--lift 0.8 --falloff 1.5`), so flakes take the light's colour instead of
+  white. A lamp's cone starts as wide as its light bar and opens 45 to 65 degrees past its ends. The loop wraps
+  through the lit band only, so it stays short. Measured from a lamp-lit snow loop on r/PixelArt
+  ("Time on pause", 2026-12), written fresh.
 
 ## Natural construction
 

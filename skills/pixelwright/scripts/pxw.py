@@ -12,6 +12,7 @@
 # harvestwright: saint11-line-rhythm https://saint11.art/blog/pixel-art-tutorials/#Fundamentals2 blog - 2026-12-05 (lines; written fresh)
 # harvestwright: palette-snapper https://github.com/Hugo-Dz/spritefusion-palette-snapper repo (MIT) - 2026-12-11 (merge_reduce, palette --reduce merge; written fresh)
 # harvestwright: sadfacerl-rain https://www.deviantart.com/sadfacerl/art/Animation-Tutorial---Rain-794696393 blog - 2026-12-05 (rain, rain_frames; written fresh)
+# harvestwright: 1yko42b https://www.reddit.com/r/PixelArt/comments/1yko42b/time_on_pause/ post - 2026-12-14 (snow, light_map, snow_frames; measured from the video, written fresh)
 # harvestwright: saint11-ysort https://saint11.art/blog/pixel-art-tutorials/#TopDownTricks blog - 2026-12-05 (ysort; written fresh)
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
@@ -151,7 +152,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.30.0"
+VERSION = "1.31.0"
 
 try:
     import numpy as np
@@ -9885,6 +9886,122 @@ def cmd_rain(a):
     out(res, 0 if res["ok"] else 1)
 
 
+def light_map(h, w, lights):
+    """0..1 light volume of downward lamps: each (x, y, spread_deg, reach[, width]) lights the rows below a light
+    bar `width` px wide centred on x, y, within spread degrees of straight down past its ends, falling off linearly
+    to 0 at reach px from the bar. Max over lamps."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    m = np.zeros((h, w))
+    for lamp in lights:
+        x, y, spread, reach = lamp[:4]
+        half = (lamp[4] if len(lamp) > 4 else 0) / 2
+        dy = yy - y
+        dx = np.maximum(np.abs(xx - x) - half, 0)
+        inside = (dy >= 0) & (dx <= dy * np.tan(np.radians(spread)) + 1)
+        m = np.maximum(m, np.where(inside, np.clip(1 - np.hypot(dx, dy) / reach, 0, 1), 0))
+    return m
+
+
+def snow_frames(bg, light, flakes, frames, layers, lift, floor, drift, seed, count=None, falloff=1.5):
+    """Lit snow (after a lamp-lit snow loop on r/PixelArt, written fresh): 1 px flakes fall straight down and
+    show only where light > floor, each lifting the scene pixel under it in OKLab lightness by lift x light^falloff
+    (far layers at half lift, half speed). Flakes wrap through the lit band only (rows with light > floor), a
+    layer-k flake crossing it k times per loop, so frame `frames` equals frame 0. `count` renders more or fewer
+    frames of the same loop. Returns frames (RGB uint8) and the flake mask per frame."""
+    h, w = bg.shape[:2]
+    rows = np.nonzero((light > floor).any(1))[0]
+    top, band = (int(rows[0]), int(rows[-1] - rows[0] + 1)) if len(rows) else (0, h)
+    rng = np.random.default_rng(seed)
+    lab = oklab(bg[..., :3].astype(np.float64))
+    x0, y0 = rng.integers(0, w, flakes), rng.integers(0, band, flakes)
+    lay = rng.integers(1, layers + 1, flakes)  # 1 = far (slow, dim) .. layers = near
+    out_f, masks = [], []
+    for t in range(frames if count is None else count):
+        f = bg[..., :3].copy()
+        m = np.zeros((h, w), bool)
+        ys = top + (y0 + (t * lay * band) // frames) % band
+        xs = (x0 + (t * drift * w) // frames) % w
+        for x, y, k in zip(xs, ys, lay):
+            if light[y, x] <= floor:
+                continue
+            l2 = lab[y, x].copy()
+            l2[0] = min(1.0, l2[0] + lift * light[y, x] ** falloff * (0.5 + 0.5 * (k - 1) / max(layers - 1, 1)))
+            f[y, x] = np.clip(np.round(oklab_to_rgb(l2)), 0, 255).astype(np.uint8)
+            m[y, x] = True
+        out_f.append(f)
+        masks.append(m)
+    return out_f, masks
+
+
+def cmd_snow(a):
+    """Snow seen only in the light: 1 px flakes on straight slow falls, two depth layers, hidden outside the lamp
+    cones and lifted more the stronger the light. Writes snow.png (strip over the scene), loop.gif and JSON."""
+    # harvestwright: 1yko42b https://www.reddit.com/r/PixelArt/comments/1yko42b/time_on_pause/ post - 2026-12-14 (snow, light_map, snow_frames; measured from the video, written fresh)
+    need_deps()
+    bg = load_u8(a.bg)
+    h, w = bg.shape[:2]
+    if (a.frames and a.frames < 2) or a.flakes < 1 or a.layers < 1 or a.speed <= 0:
+        out(dict(ok=False, error="--frames >= 2, --flakes >= 1, --layers >= 1, --speed > 0"), 2)
+    lights = []
+    for s in a.light or []:
+        try:
+            v = [float(t) for t in s.split(",")]
+        except ValueError:
+            v = []
+        if len(v) < 2:
+            out(dict(ok=False, error="--light is x,y[,spread_deg,reach,width]"), 2)
+        lights.append((v[0], v[1], v[2] if len(v) > 2 else 45.0, v[3] if len(v) > 3 else h * 0.6,
+                       v[4] if len(v) > 4 else 0.0))
+    if a.mask:
+        light = load_u8(a.mask)[..., :3].mean(-1) / 255.0
+        if light.shape != (h, w):
+            out(dict(ok=False, error="--mask must match the scene size"), 2)
+    elif lights:
+        light = light_map(h, w, lights)
+    else:
+        light = np.ones((h, w))
+    rows = np.nonzero((light > a.floor).any(1))[0]
+    band = int(rows[-1] - rows[0] + 1) if len(rows) else h
+    a.frames = a.frames or max(2, round(band / a.speed))
+    frames, masks = snow_frames(bg, light, a.flakes, a.frames, a.layers, a.lift, a.floor, a.drift, a.seed,
+                                falloff=a.falloff)
+    again, _ = snow_frames(bg, light, a.flakes, a.frames, a.layers, a.lift, a.floor, a.drift, a.seed, a.frames + 1,
+                           falloff=a.falloff)
+    o = Path(a.outdir)
+    o.mkdir(parents=True, exist_ok=True)
+    strip = np.concatenate(frames, axis=1)
+    Image.fromarray(strip).save(o / f"{a.name}.png")
+    ims = [Image.fromarray(f).resize((w * a.scale, h * a.scale), Image.NEAREST) for f in frames]
+    ims[0].save(o / "loop.gif", save_all=True, append_images=ims[1:], duration=a.ms, loop=0)
+    allm = np.stack(masks)
+    lit = light > a.floor
+    shown = int(allm.sum())
+    Lb = oklab(bg[..., :3].astype(np.float64))[..., 0]
+    lifts = np.concatenate([oklab(f[m].astype(np.float64))[:, 0] - Lb[m] for f, m in zip(frames, masks) if m.any()]
+                           or [np.zeros(1)])
+    lv = np.concatenate([light[m] for m in masks if m.any()] or [np.zeros(1)])
+    corr = float(np.corrcoef(lv, lifts)[0, 1]) if len(lv) > 2 and lv.std() > 0 else 0.0
+    loops = bool(np.array_equal(again[a.frames], frames[0]))
+    res = dict(ok=loops, out=[(o / f"{a.name}.png").as_posix(), (o / "loop.gif").as_posix()], size=[w, h],
+               frames=a.frames, flakes=a.flakes, layers=a.layers, loops=loops,
+               lit_share_of_canvas=round(float(lit.mean()), 4),
+               flakes_shown_per_frame=round(shown / a.frames, 1),
+               shown_in_light=round(float((allm & lit).sum() / max(shown, 1)), 4),
+               mean_lift=round(float(lifts.mean()), 4), lift_light_corr=round(corr, 3),
+               lit_band_rows=band, fall_px_per_frame=sorted({round(k * band / a.frames, 3) for k in range(1, a.layers + 1)}))
+    warn = []
+    if shown == 0:
+        res["ok"] = False
+        warn.append("no flake is visible: the light misses the scene or --floor is too high")
+    elif shown / a.frames < 3:
+        warn.append("under 3 flakes visible a frame: more --flakes, a wider --light or a lower --floor")
+    if res["fall_px_per_frame"][-1] > 2:
+        warn.append("near layer falls over 2 px a frame: reads as rain; more --frames")
+    res["warnings"] = warn
+    (o / f"{a.name}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    out(res, 0 if res["ok"] else 1)
+
+
 def cmd_glitch(a):
     """Glitch loop with no new colours: horizontal strip shifts, a V-sync jump with a bar in the darkest or lightest
     colour, scanline shift, one noise frame (the sprite's own colours shuffled) and one blank frame per loop. Seeded;
@@ -11117,6 +11234,24 @@ def main(argv=None):
     c.add_argument("--ms", type=int, default=100, help="frame duration (default 100)")
     c.add_argument("--scale", type=int, default=4, help="loop.gif scale")
     c.set_defaults(fn=cmd_rain)
+    c = sub.add_parser("snow", help="snow seen only in the light: 1 px flakes, straight slow falls, depth layers, lifted by a lamp-cone light map")
+    c.add_argument("outdir")
+    c.add_argument("--bg", required=True, help="scene PNG the flakes lift (sets the size)")
+    c.add_argument("--light", action="append", help="lamp x,y[,spread_deg,reach,width]: light bar centre, half-angle past its ends (45), reach px (0.6 x height), bar width (0); repeat per lamp")
+    c.add_argument("--mask", help="grayscale light map PNG instead of --light (white = fully lit)")
+    c.add_argument("--flakes", type=int, default=120)
+    c.add_argument("--speed", type=float, default=0.6, help="far layer fall in px a frame (default 0.6; layer k falls k x as fast)")
+    c.add_argument("--frames", type=int, default=0, help="loop length (default: lit band height / speed)")
+    c.add_argument("--layers", type=int, default=2, help="depth layers: layer k falls k x as fast, nearer is brighter (default 2)")
+    c.add_argument("--lift", type=float, default=0.8, help="OKLab lightness added at full light (default 0.8; capped at white)")
+    c.add_argument("--falloff", type=float, default=1.5, help="lift follows light^falloff; above 1 keeps bright flakes near the lamp (default 1.5)")
+    c.add_argument("--floor", type=float, default=0.05, help="flakes hidden where light <= floor (default 0.05)")
+    c.add_argument("--drift", type=int, default=0, help="times a flake crosses the width per loop, so the loop still closes; negative goes left (default 0: straight down)")
+    c.add_argument("--seed", type=int, default=0)
+    c.add_argument("--name", default="snow")
+    c.add_argument("--ms", type=int, default=33, help="frame duration (default 33, the source's 30 fps)")
+    c.add_argument("--scale", type=int, default=4, help="loop.gif scale")
+    c.set_defaults(fn=cmd_snow)
     c = sub.add_parser("shine", help="slanted white band sweeping across a sprite's opaque pixels; palette plus one colour")
     c.add_argument("input")
     c.add_argument("outdir")

@@ -1,5 +1,6 @@
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
 # harvestwright: sadfacerl-rain https://www.deviantart.com/sadfacerl/art/Animation-Tutorial---Rain-794696393 blog - 2026-12-05 (TestRain / Weather; written fresh)
+# harvestwright: 1yko42b https://www.reddit.com/r/PixelArt/comments/1yko42b/time_on_pause/ post - 2026-12-14 (TestSnow; written fresh)
 """Offline tests for pxw.py's animation commands (the old sw.py). Fixtures are drawn in code; nothing is
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (LegibleTest; MIT, clean room)
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas test)
@@ -2889,6 +2890,59 @@ class TestShine(unittest.TestCase):
         self.assertIn("loop_seam_ok", res)
         Image.fromarray(np.zeros((4, 4, 4), np.uint8)).save(self.dir / "e.png")
         self.assertEqual(self.cli("shine", "e.png", "o2")[0], 1)
+
+
+class TestSnow(unittest.TestCase):
+    """snow: 1 px flakes hidden outside the lamp light, lifted more in stronger light, two fall speeds, a real loop."""
+    # harvestwright: 1yko42b https://www.reddit.com/r/PixelArt/comments/1yko42b/time_on_pause/ post - 2026-12-14 (written fresh)
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def scene(self):
+        a = np.zeros((40, 48, 3), np.uint8)
+        a[...] = (30, 30, 40)
+        Image.fromarray(a).save(self.dir / "s.png")
+        return a
+
+    def test_lit_only_and_loops(self):
+        bg = self.scene()
+        code, res = self.cli("snow", "o", "--bg", "s.png", "--light", "24,4,20,30,6", "--flakes", "200", "--speed", "0.5")
+        self.assertEqual(code, 0, res)
+        self.assertTrue(res["loops"])
+        self.assertEqual(res["fall_px_per_frame"], [0.5, 1.0])
+        sheet = np.array(Image.open(self.dir / "o" / "snow.png").convert("RGB"))
+        n = res["frames"]
+        self.assertEqual(sheet.shape[1], 48 * n)
+        light = sw.light_map(40, 48, [(24, 4, 20, 30, 6)])
+        changed = np.stack([(sheet[:, 48 * i:48 * (i + 1)] != bg).any(-1) for i in range(n)])
+        self.assertGreater(changed.sum(), 0)
+        self.assertFalse((changed & (light <= 0.05)).any())  # nothing outside the light
+        self.assertEqual(res["shown_in_light"], 1.0)
+        self.assertGreater(res["lift_light_corr"], 0.5)
+        lum = lambda x: x.astype(float) @ [0.299, 0.587, 0.114]  # noqa: E731
+        self.assertTrue((lum(sheet) >= lum(np.tile(bg, (1, n, 1))) - 0.5).all())  # flakes only lift the scene
+
+    def test_no_light_means_everywhere_and_bad_args(self):
+        self.scene()
+        code, res = self.cli("snow", "o", "--bg", "s.png", "--flakes", "50", "--frames", "40")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["lit_band_rows"], 40)
+        self.assertEqual(res["fall_px_per_frame"], [1.0, 2.0])
+        self.assertEqual(self.cli("snow", "o", "--bg", "s.png", "--light", "3")[0], 2)
+        self.assertEqual(self.cli("snow", "o", "--bg", "s.png", "--speed", "0")[0], 2)
+        self.assertEqual(self.cli("snow", "o", "--bg", "s.png", "--light", "abc")[0], 2)
+        code, res = self.cli("snow", "o", "--bg", "s.png", "--light", "500,500,10,5")  # lamp off the canvas
+        self.assertEqual(code, 1)
+        self.assertFalse(res["ok"])
+        code, res = self.cli("snow", "o", "--bg", "s.png", "--drift", "1", "--frames", "40")
+        self.assertEqual((code, res["loops"]), (0, True))
 
 
 class TestRain(unittest.TestCase):
