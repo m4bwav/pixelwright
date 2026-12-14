@@ -51,7 +51,7 @@ behind them: make's [recipe.md](../pixelwright-make/references/recipe.md) and an
 
 Motion: `squash` (each frame's opaque area against the rest frame; one-axis squash flagged). Effects: `shine`
 (slanted band sweep, palette plus one colour), `glitch` (seeded strip, V-sync, scanline, noise and blank frames,
-no new colours), `reflect` (water reflection below a sprite or scene: mirror, checker or Bayer dither mask, seeded single-row shifts and pixel drops, no new colours; hand-draw ripples after), `rain` (transparent loop of held, phase-offset streaks in faint shades with a rogue drop; `--bg`
+no new colours), `reflect` (water reflection below a sprite or scene: mirror, checker or Bayer dither mask, seeded single-row shifts and pixel drops, no new colours; hand-draw ripples after), `snow` (1 px flakes shown only inside lamp light cones, lifted by the light; `--light x,y,spread,reach,width`), `rain` (transparent loop of held, phase-offset streaks in faint shades with a rogue drop; `--bg`
 gates contrast). Cycles: `cycle-mirror` (half a run or walk to the whole, `--keep` parts unmirrored), `loopplan` (combined period of part
 loops, longer nearby lengths, start offsets for copies), `gait --quad LH LF RH RF` (four leg layers: walk footfall order). Rules
 behind them:

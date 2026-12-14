@@ -55,6 +55,11 @@ Effects from one still (frames briefs and commands):
 |:---:|:---:|:---:|:---:|
 | ![hit flash](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/hit-flash.gif) | ![palette and swap](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/palette-swaps.gif) | ![parallax loop](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/parallax.gif) | ![rain over a scene](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/rain.gif) |
 
+| `snow`: seen only in the lamp light |
+|:---:|
+| ![snow under a lamp](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/snow.gif) |
+| `pxw.py snow out --bg street.png --light 43,8,40,40,8` ([recipe](https://github.com/m4bwav/pixelwright/wiki/Recipes#snow-that-only-shows-in-the-light)) |
+
 ## Teach it in a card
 
 `pxw.py tutorial` turns a JSON spec into an animated tutorial card like the one below, for a README or wiki page.

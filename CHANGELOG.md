@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261214-32 · 2026-12-14 · 1.31.0: `snow` (snow seen only in the lamp light)
+- because: harvest 1yko42b (r/PixelArt "Time on pause"), measured from the video at its art size (6.8 screen px per art pixel, 158x198): flakes are 1 px, change every frame at 30 fps, fall straight down (most 2-3 px per 4 frames, a thinner fast group 5-8), 94.6% sit inside the two lamp light volumes, and they are lifted far more near the lamp (98.4 vs 42.7 luminance in strong vs weak light). pixelwright had rain and twinkle but no snow and nothing that hides particles outside a light. Written fresh; no art from the post.
+- New `snow OUTDIR --bg SCENE [--light x,y,spread,reach,width ...|--mask PNG] [--flakes 120] [--speed 0.6] [--layers 2] [--lift 0.8] [--falloff 1.5] [--floor 0.05] [--drift 0]`: `light_map`, `snow_frames`; flakes wrap through the lit rows only, the loop is checked, the JSON reports `shown_in_light` and `lift_light_corr`.
+- Measured with one script on the source's own scene: share of flakes inside the light 1.0 (source 0.946, `rain --adapt` 0.594); lift strong/weak light 102.7/39.3 (source 98.4/42.7, rain 21.3/23.2). Held-out scene drawn in code: 1.0 and 102.9/40.0 (rain 0.572, 21.7/20.8).
+- files: pxw.py (light_map, snow_frames, cmd_snow, parser, VERSION), tests/test_pxw.py (TestSnow), skills/pixelwright-animate/references/effects.md (Weather), skills/pixelwright/SKILL.md (command list), README.md (effects gallery), plugin.json; wiki: Effects Catalog 31, Gallery, Recipes.
+
 ### C-20261213-31 · 2026-12-13 · 1.30.0: `debris` gate for backdrop left on a cut figure
 - because: L-102 `backdrop-left-at-the-feet` (leg-gap backdrop, floor haze, shadow and specks, pinholes that the cut gates miss).
 - New `debris FILES (--bg RRGGBB | --bg-from UNCUT) [--lying REGEX] [--fix]`: flags and removes backdrop pockets in the legs' rows, unoutlined haze and floor cast shadow in the feet band, loose floor pieces, and fills enclosed see-through specks and 1 px cracks.
