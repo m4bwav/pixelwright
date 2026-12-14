@@ -2937,6 +2937,12 @@ class TestSnow(unittest.TestCase):
         self.assertEqual(res["fall_px_per_frame"], [1.0, 2.0])
         self.assertEqual(self.cli("snow", "o", "--bg", "s.png", "--light", "3")[0], 2)
         self.assertEqual(self.cli("snow", "o", "--bg", "s.png", "--speed", "0")[0], 2)
+        self.assertEqual(self.cli("snow", "o", "--bg", "s.png", "--light", "abc")[0], 2)
+        code, res = self.cli("snow", "o", "--bg", "s.png", "--light", "500,500,10,5")  # lamp off the canvas
+        self.assertEqual(code, 1)
+        self.assertFalse(res["ok"])
+        code, res = self.cli("snow", "o", "--bg", "s.png", "--drift", "1", "--frames", "40")
+        self.assertEqual((code, res["loops"]), (0, True))
 
 
 class TestRain(unittest.TestCase):

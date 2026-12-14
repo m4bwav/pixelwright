@@ -9920,7 +9920,7 @@ def snow_frames(bg, light, flakes, frames, layers, lift, floor, drift, seed, cou
         f = bg[..., :3].copy()
         m = np.zeros((h, w), bool)
         ys = top + (y0 + (t * lay * band) // frames) % band
-        xs = (x0 + (t * drift) // frames) % w
+        xs = (x0 + (t * drift * w) // frames) % w
         for x, y, k in zip(xs, ys, lay):
             if light[y, x] <= floor:
                 continue
@@ -9944,7 +9944,10 @@ def cmd_snow(a):
         out(dict(ok=False, error="--frames >= 2, --flakes >= 1, --layers >= 1, --speed > 0"), 2)
     lights = []
     for s in a.light or []:
-        v = [float(t) for t in s.split(",")]
+        try:
+            v = [float(t) for t in s.split(",")]
+        except ValueError:
+            v = []
         if len(v) < 2:
             out(dict(ok=False, error="--light is x,y[,spread_deg,reach,width]"), 2)
         lights.append((v[0], v[1], v[2] if len(v) > 2 else 45.0, v[3] if len(v) > 3 else h * 0.6,
@@ -9987,13 +9990,16 @@ def cmd_snow(a):
                mean_lift=round(float(lifts.mean()), 4), lift_light_corr=round(corr, 3),
                lit_band_rows=band, fall_px_per_frame=sorted({round(k * band / a.frames, 3) for k in range(1, a.layers + 1)}))
     warn = []
-    if shown / a.frames < 3:
+    if shown == 0:
+        res["ok"] = False
+        warn.append("no flake is visible: the light misses the scene or --floor is too high")
+    elif shown / a.frames < 3:
         warn.append("under 3 flakes visible a frame: more --flakes, a wider --light or a lower --floor")
     if res["fall_px_per_frame"][-1] > 2:
         warn.append("near layer falls over 2 px a frame: reads as rain; more --frames")
     res["warnings"] = warn
     (o / f"{a.name}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
-    out(res, 0 if loops else 1)
+    out(res, 0 if res["ok"] else 1)
 
 
 def cmd_glitch(a):
@@ -11240,7 +11246,7 @@ def main(argv=None):
     c.add_argument("--lift", type=float, default=0.8, help="OKLab lightness added at full light (default 0.8; capped at white)")
     c.add_argument("--falloff", type=float, default=1.5, help="lift follows light^falloff; above 1 keeps bright flakes near the lamp (default 1.5)")
     c.add_argument("--floor", type=float, default=0.05, help="flakes hidden where light <= floor (default 0.05)")
-    c.add_argument("--drift", type=int, default=0, help="px sideways per loop (default 0: straight down)")
+    c.add_argument("--drift", type=int, default=0, help="times a flake crosses the width per loop, so the loop still closes; negative goes left (default 0: straight down)")
     c.add_argument("--seed", type=int, default=0)
     c.add_argument("--name", default="snow")
     c.add_argument("--ms", type=int, default=33, help="frame duration (default 33, the source's 30 fps)")
