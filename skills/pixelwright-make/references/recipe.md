@@ -17,7 +17,7 @@ current folder). Steps run in this order and each is optional.
 | `snap` | `{"scale": "auto"}` | `{"scale": 5.35, "offset": [3, 3]}` to force; `false` skips (native art); `"elastic"` is auto, on or off (walks drifting cell edges; auto when coherence < 0.7) |
 | `background` | `"auto"` | the most common border colour, flood-filled from the border within `tol` 40 (OKLab x 255); `"R,G,B"`, `{"colour": ..., "tol": N, "holes": N, "fringe": F}`, `{"key": K, "ramp": [35, 90]}` (chroma key on green, magenta, blue or "R,G,B"; see bg below), or `"none"`. `holes` also clears enclosed patches of the background of N+ pixels (inside a ring or a handle, between an arm and the body; off by default, since a window that shows the sky may be meant). `fringe` F (try 2) peels up to two rings of edge pixels within F x tol of the background, the blend halo a soft render leaves; `fringe_left` is reported either way and a hint names `--fringe` when it is over 0. Skipped when the border is already transparent |
 | `fog` | none | `{"colour": "R,G,B", "amount": 0.4}`: blend toward the air colour before the palette step, which locks the result again; a far-layer or background variant. Start around 0.4 and inspect the result at native size. A high amount such as 0.8 with a sparse palette such as PICO-8 can collapse every opaque pixel to one colour; the gates still pass because the budget is only a maximum. Lower the amount or choose a palette with more steps near the air colour |
-| `palette` | none | `"pico-8"`, a `.hex`/`.txt`/`.gpl` file, `"from:a.png,b.png"`, an integer N, or `{"name": ...}` / `{"colours": N, "reduce": "merge", "merge_threshold": 0.03}` (`reduce` defaults to `median`) |
+| `palette` | none | `"pico-8"`, a `.hex`/`.txt`/`.gpl` file, `"from:a.png,b.png"`, an integer N, or `{"name": ...}` / `{"colours": N, "reduce": "merge", "merge_threshold": 0.03}` (`reduce` defaults to `median`); `"hue_gate": true` in the dict adds the gate `hue_kept` |
 | `dither` | none | `"bayer2"`, `"bayer4"` or `"bayer8"`, applied while quantising; or `{"pattern": "bayer4", "space": "linear", "max_step": 0.12}`: `linear` mixes each pixel's two nearest colours in the share that keeps its light (the default `srgb` nudge brightens: mid grey comes out 75% white on black and white instead of about 22%), `max_step` leaves pixels undithered where the pair differ by more than that OKLab lightness, so dither only joins neighbouring ramp steps |
 | `clean` | `{"alpha": 128, "orphans": true}` | an object you write replaces the default, so list `"orphans": true` to keep that step; `alpha` threshold (always applied unless `clean` is `false`), `orphans`, `thin`, `outline` (`auto`, `selective`, `"R,G,B"`), `light` (`top-left`, `top-right`, `top`, `none`), `corners` (`true` for the darkest colour, or `"R,G,B"`: pixel-perfect lines, after the outline) |
 | `crop` | none | `{"pad": 1, "size": "pow2" or "WxH", "anchor": "bottom" or "centre"}` |
@@ -32,7 +32,7 @@ Each step is also a command, for a quick try or a step the recipe does not cover
 pxw.py snap <in> <out> [--scale S] [--offset X,Y] [--max 64] [--elastic auto|on|off]
 pxw.py bg <in> <out> [--colour auto|R,G,B] [--tol 40] [--holes N]
 pxw.py bg <in> <out> --key green|magenta|blue|R,G,B [--ramp 35,90]
-pxw.py palette <in> <out> (--palette P | --colours N [--reduce median|merge] [--merge-threshold 0.03]) [--dither bayer4|fs|atkinson] [--dither-strength 0.5] [--dither-space linear] [--max-step 0.12] [--gpl pal.gpl] [--sort luma|hue|sat|val]
+pxw.py palette <in> <out> (--palette P | --colours N [--reduce median|merge] [--merge-threshold 0.03]) [--dither bayer4|fs|atkinson] [--dither-strength 0.5] [--dither-space linear] [--max-step 0.12] [--gpl pal.gpl] [--sort luma|hue|sat|val] [--hue-gate]
 pxw.py clean <in> <out> [--alpha 128] [--orphans] [--thin] [--corners] [--outline auto|selective|R,G,B] [--light top-left] [--outline-width N] [--outline-shape diamond|square|circle] [--inside]
 pxw.py swap <in.png|frames/> <out.png|out/> (--map map.json | --from a.gpl --to b.gpl | --ramp ramp.hex | --step +1|-1 [--mask m.png] [--palette P])
 pxw.py ramp (--base HEX [--steps 5] [--shift 25] [--top 0.85] [--gpl g.gpl] [--wheel 8 [--desat 0.25] [--png grid.png]] | --check ramp.hex [--ratio 0.8])
@@ -112,6 +112,15 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   colours by frequency and merges OKLab near-twins into the commoner one, so no colour is invented. Ordered dither adds the Bayer cell's offset before the match (`srgb`), or picks between the two
   nearest colours by the Bayer threshold against the pixel's position between them in linear light (`linear`).
   An ordered pattern is seen as the average of its light, so its mean belongs in linear light.
+  Both `palette` and make's palette step report `shift`, what the snap did to the colours: `mean_de` (OKLab
+  distance x 100; about 2 is just visible), `l_p5` (the darkest 5 % lightness before and after: a palette with no
+  near-black lifts the darks while the mean stays low) and `hue_areas` with the five largest `areas` (box, px, the
+  mean colour it `was`, the commonest colour it is `now`). A pixel moves when both colours are coloured (chroma
+  0.03+) and their hues differ by 30 degrees and 0.04 in a, b, or one is near grey and they differ by 0.07; an area
+  counts from 30 px at a 360 px shorter side, scaled by area, at least 4 (limits after pixelcore, MIT,
+  https://github.com/xikhar/pixelcore). A mean can hide a whole lamp pool: a warm pool snapped to a cool palette
+  measured mean 3.9 with one 885 px area gone blue-grey. Fix it with a ramp for that hue or a larger budget, not
+  dither; `--hue-gate` (recipe `"hue_gate": true`) fails on any area. Read it on the undithered snap.
 - **clean**: `orphans` gives a pixel with no same-colour 8-neighbour its neighbours' most common colour; a lone
   speck is cleared. `thin` removes the inner pixel of a two-pixel run of the outline colour (default the darkest
   colour) where it meets transparency. `outline` recolours the edge pixels (opaque, touching transparency on a

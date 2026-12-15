@@ -3,6 +3,7 @@
 # harvestwright: sg-pixel-unfake https://github.com/aldegad/sprite-gen/blob/main/docs/pixel-unfake.md tier - 2026-12-03 (TestRunLength)
 # harvestwright: grimoire-antialias https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-4-ff4bfcd2d085 blog - 2026-12-05 (TestGrimoire)
 # harvestwright: palette-snapper https://github.com/Hugo-Dz/spritefusion-palette-snapper repo - 2026-12-11 (merge_reduce tests)
+# harvestwright: xikhar-pixelcore https://github.com/xikhar/pixelcore tier - 2026-12-15 (TestSnapShift)
 # harvestwright: grimoire-color https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-6-a74f562a4056 blog - 2026-12-05 (TestGrimoire)
 # harvestwright: grimoire-lines https://medium.com/pixel-grimoire/how-to-start-making-pixel-art-7-e504bfa4ddf2 blog - 2026-12-05 (TestGrimoire)
 """Offline tests for pxw.py's make commands (snap, bg, palette, clean, crop, tile, make). Fixtures are drawn in code;
@@ -214,6 +215,69 @@ class TestPalette(Base):
     def test_usage_error_without_a_palette(self):
         code, _ = self.run_pxw("palette", "potion.png", "q.png")
         self.assertEqual(code, 2)
+
+
+class TestSnapShift(Base):
+    """A palette snap that cannot hold a hue is named as an area (after pixelcore's lamp-ramps reading, MIT)."""
+    COLD = ["1d2b53", "28365a", "3b4a78", "5f6f9e", "8a96bd", "c2c3c7", "fff1e8", "000000"]
+    WARM = COLD + ["7a5a48", "b37a4a", "e8a050", "ffb560"]
+
+    def lamp(self):
+        """A cool wall with a warm pool round a lamp, 64x64."""
+        yy, xx = np.mgrid[0:64, 0:64]
+        t = np.clip(1 - np.hypot(xx - 32, yy - 28) / 26.0, 0, 1)[..., None] ** 1.5
+        rgb = np.array([40, 52, 90]) * (1 - t) + np.array([255, 170, 70]) * t
+        return np.dstack([np.round(rgb), np.full((64, 64), 255)]).astype(np.uint8)
+
+    def snap(self, colours, *extra):
+        save(self.lamp(), self.dir / "lamp.png")
+        (self.dir / "p.hex").write_text("\n".join(colours) + "\n")
+        return self.run_pxw("palette", "lamp.png", "q.png", "--palette", "p.hex", *extra)
+
+    def test_a_cold_palette_turns_the_pool_grey_and_names_it(self):
+        code, res = self.snap(self.COLD)
+        self.assertEqual(code, 0, res)  # reported, not gated, without --hue-gate
+        sh = res["shift"]
+        self.assertEqual(sh["hue_areas"], 1, sh)
+        area = sh["areas"][0]
+        self.assertGreater(area["px"], 500)
+        x, y, w, h = area["box"]
+        self.assertTrue(x < 32 < x + w and y < 28 < y + h, area)  # round the lamp
+        self.assertEqual(area["now"], "5f6f9e")
+
+    def test_hue_gate_fails_the_cold_palette_and_passes_the_warm_one(self):
+        code, res = self.snap(self.COLD, "--hue-gate")
+        self.assertEqual(code, 1, res)
+        self.assertFalse(res["ok"])
+        code, res = self.snap(self.WARM, "--hue-gate")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["shift"]["hue_areas"], 0, res["shift"])
+
+    def test_identical_images_move_nothing_and_a_missing_black_lifts_the_darks(self):
+        a = self.lamp()
+        sh = pxw.snap_shift(a, a)
+        self.assertEqual((sh["mean_de"], sh["moved_px"], sh["hue_areas"]), (0.0, 0, 0))
+        dark = np.zeros((16, 16, 4), np.uint8)
+        dark[..., :3], dark[..., 3] = 12, 255
+        lifted = pxw.quantise(dark, np.array([[60, 60, 60], [200, 200, 200]], np.uint8))
+        lo, hi = pxw.snap_shift(dark, lifted)["l_p5"]
+        self.assertGreater(hi - lo, 20)
+
+    def test_make_reports_the_shift_and_gates_it_on_request(self):
+        save(self.lamp(), self.dir / "lamp.png")
+        (self.dir / "p.hex").write_text("\n".join(self.COLD) + "\n")
+        rec = {"id": "l", "input": "lamp.png", "snap": False, "background": False, "clean": False,
+               "palette": {"name": "p.hex"}}
+        (self.dir / "r.json").write_text(json.dumps(rec))
+        code, res = self.run_pxw("make", "r.json", "out", "--no-aw")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["steps"]["palette"]["shift"]["hue_areas"], 1)
+        self.assertNotIn("hue_kept", res["gates"])
+        rec["palette"]["hue_gate"] = True
+        (self.dir / "r.json").write_text(json.dumps(rec))
+        code, res = self.run_pxw("make", "r.json", "out", "--no-aw")
+        self.assertEqual(code, 1, res)
+        self.assertFalse(res["gates"]["hue_kept"])
 
 
 class TestClean(Base):
