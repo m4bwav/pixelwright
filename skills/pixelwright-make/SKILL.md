@@ -126,7 +126,7 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
 - Recolour variants (enemy tiers, team colours, night tiles): `pxw.py swap out/<id>.png v.png --map map.json`.
   A mirrored copy also mirrors the light: re-light it, or accept it knowingly.
 - Editing by hand: the user's Aseprite (`aseprite --batch in.png --palette out/<id>.gpl --color-mode indexed
-  --save-as x.aseprite`) or an Aseprite MCP server.
+  --save-as x.aseprite`) or an Aseprite MCP server. After the human's edit, `pxw.py touchup out/<id>.png edited.png` says what changed; ask why and write the rule down ([recipe](references/recipe.md#learning-from-the-humans-edit)).
 - Normal maps, only when the game moves lights over sprites (2.5D, torches, day cycles): `pxw.py normals
   out/<id>.png out --relit` (sheets: `--frame-size WxH`; GIFs: frames side by side) writes `<id>_n.png`; check the
   relit strip. Unity URP 2D: Sprite Editor Secondary Textures, name `_NormalMap`. Godot 4: a CanvasTexture's

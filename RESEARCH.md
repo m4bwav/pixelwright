@@ -96,6 +96,21 @@ SEO "best AI pixel art" lists, Kling and Pixa marketing pages, OnWorks mirrors, 
 
 Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P (practice), R-T (testing).
 
+### R-20261214-1 · 2026-12-14 · Learning rules from the human's hand edit (r/ClaudeGameDev 1yj8lh0, technique harvest)
+- Source: a solo developer's post on a Unity pixel-art game made with Claude Code (r/ClaudeGameDev, 2026-12) and
+  its 13 comments; field report, no numbers. Pipeline: lore and pixel-art rules docs read on every art prompt; a
+  render from Retro Diffusion (detailed but dirty colours); PixelLab edits from a written fault list, several rounds;
+  code fixes (centre, mirror for the light side, background, stray pixels); an Aseprite MCP pass; the human's own
+  final edit; then the agent studies the human's changes, they discuss why, and the agent writes the lesson into the
+  rules doc.
+- pixelwright already had every step but the last: snap, bg, clean (orphans, light side), crop anchors, the
+  Aseprite route, pad/unpad and locality for model edits. Nothing read a human's edit back as rules.
+- Adopted (C-20261214-33): `pxw.py touchup` (mirror and shift alignment, removed/added/recoloured, colour swaps,
+  orphans cleared, rim share, regions, hints) and the five-step loop in make's recipe.md. Measured on code-drawn
+  planted edits: 28 of 28 facts named, `locality` none (harvest notes 1yj8lh0).
+- Also from the thread: models do big images well and small props badly (the author redraws all but the shape),
+  and a smoothly shrunk drag icon broke the world's pixel size (already a shared rule: one pixel density).
+
 ### R-20261203-1 · 2026-12-03 · aldegad/sprite-gen (Apache-2.0): keying, grid pitch, loop repair, idle breath, recolor (technique harvest)
 - Source: github.com/aldegad/sprite-gen docs (chroma-alpha, pixel-unfake, loop-repair, breathing, recolor);
   ideas re-described in the harvest notes (technique-harvest ai-docs/sources/game/sg-*.md), code written fresh.
