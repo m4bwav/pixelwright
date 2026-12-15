@@ -156,7 +156,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.31.0"
+VERSION = "1.32.0"
 
 try:
     import numpy as np
@@ -4737,12 +4737,16 @@ def touchup_report(agent, human, shift=2, top=8):
         for dy in range(-shift, shift + 1):
             for dx in range(-shift, shift + 1):
                 mm, mc = _move(am, ac, mirror, dx, dy)
-                n = int(_differs(mm, mc, hm, hc).sum())
+                # pixels the move pushes off the canvas are gone from the human's sprite too: count them
+                n = int(_differs(mm, mc, hm, hc).sum()) + int(am.sum()) - int(mm.sum())
                 key = (n, abs(dx) + abs(dy) + (1 if mirror else 0), dx, dy, mirror)
                 if key < best:
                     best = key
     n, _, dx, dy, mirror = best
     m, c = _move(am, ac, mirror, dx, dy)
+    lone_a = _lone(am, ac)
+    off = int(am.sum()) - int(m.sum())  # agent pixels the alignment shifted out of frame: removed by the human
+    off_lone = int(lone_a.sum()) - int(_move(lone_a, ac, mirror, dx, dy)[0].sum())
     removed = m & ~hm
     added = hm & ~m
     recol = m & hm & (c != hc).any(-1)
@@ -4766,19 +4770,19 @@ def touchup_report(agent, human, shift=2, top=8):
                  "recoloured": int((piece & recol).sum())}
         regions.append({"box": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
                         "pixels": int(piece.sum()), "kind": max(kinds, key=lambda k: kinds[k]), **kinds})
-    nch = int(changed.sum())
+    nch = int(changed.sum()) + off  # off-canvas pixels sat on the canvas edge, so they count as rim edits
     rep = {
         "size": [int(agent.shape[1]), int(agent.shape[0])],
         "changed_raw": raw, "changed": nch,
-        "changed_share": round(nch / max(1, int((m | hm).sum())), 4),
+        "changed_share": round(nch / max(1, int((m | hm).sum()) + off), 4),
         "mirrored": bool(mirror), "shift": [int(dx), int(dy)],
-        "removed": int(removed.sum()), "added": int(added.sum()), "recoloured": int(recol.sum()),
+        "removed": int(removed.sum()) + off, "off_canvas": off, "added": int(added.sum()), "recoloured": int(recol.sum()),
         "colours_agent": len(a_cols), "colours_human": len(h_cols),
         "colours_dropped": sorted(a_cols - h_cols), "colours_new": sorted(h_cols - a_cols),
         "swaps": swap_rows[:top],
-        "orphans_agent": int(lone.sum()), "orphans_cleared": int((lone & changed).sum()),
+        "orphans_agent": int(lone.sum()), "orphans_cleared": int((lone & changed).sum()) + off_lone,
         "orphans_human": int(_lone(hm, hc).sum()),
-        "rim_share": round(int((changed & rim).sum()) / nch, 3) if nch else 0.0,
+        "rim_share": round((int((changed & rim).sum()) + off) / nch, 3) if nch else 0.0,
         "regions": regions,
     }
     hints = []

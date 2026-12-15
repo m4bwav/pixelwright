@@ -2044,6 +2044,19 @@ class TouchupTest(unittest.TestCase):
         self.assertEqual(size, (80, 80))
         self.assertTrue(any(h.startswith("mirrored") for h in out["hints"]))
 
+    def test_edge_strays_shifted_off_canvas_are_counted(self):
+        human = np.pad(draw_sprite(), ((3, 3), (3, 3), (0, 0)))
+        h, w = human.shape[:2]
+        agent = np.zeros_like(human); agent[:, 1:] = human[:, :-1]  # the agent's sprite sat 1 px right
+        stray = [255, 0, 255, 255]
+        agent[0, w // 2] = agent[h - 1, w // 2] = agent[h // 2, 0] = agent[h // 2, w - 1] = stray  # one per edge
+        code, out, _, _ = self.run_touchup(agent, human)
+        self.assertEqual(code, 0)
+        self.assertEqual(out["shift"], [-1, 0])
+        self.assertEqual(out["off_canvas"], 1)  # the right-edge stray leaves the frame on alignment
+        self.assertEqual((out["removed"], out["orphans_cleared"]), (4, 4))
+        self.assertEqual(out["changed"], 4)
+
     def test_sizes_must_match(self):
         s = draw_sprite()
         code, out, _, _ = self.run_touchup(s, np.pad(s, ((0, 2), (0, 0), (0, 0))))

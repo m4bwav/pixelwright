@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261215-33 · 2026-12-15 · 1.32.0: `touchup` (a human's hand edit read back as rules)
+- because: user request (harvest touchup); an independent re-run found that the alignment shift dropped agent pixels it pushed off the canvas, so edge strays went uncounted (1 of 4 on a held-out sprite with edge strays).
+- New `touchup AGENT HUMAN [--shift 2] [--top 8] [--diff D]`: aligns (mirror, shift), sorts changed pixels into removed, added and recoloured, lists colour swaps, orphans cleared, rim share and regions. Pixels the alignment shifts out of frame count in the alignment score, as `removed`, as `orphans_cleared` when lone, and are reported as `off_canvas`.
+- files: pxw.py (touchup_report, cmd_touchup, parser, VERSION), tests/test_make.py (TouchupTest), skills/pixelwright-make (SKILL.md, references/recipe.md), RESEARCH.md, plugin.json.
+
 ### C-20261214-32 · 2026-12-14 · 1.31.0: `snow` (snow seen only in the lamp light)
 - because: harvest 1yko42b (r/PixelArt "Time on pause"), measured from the video at its art size (6.8 screen px per art pixel, 158x198): flakes are 1 px, change every frame at 30 fps, fall straight down (most 2-3 px per 4 frames, a thinner fast group 5-8), 94.6% sit inside the two lamp light volumes, and they are lifted far more near the lamp (98.4 vs 42.7 luminance in strong vs weak light). pixelwright had rain and twinkle but no snow and nothing that hides particles outside a light. Written fresh; no art from the post.
 - New `snow OUTDIR --bg SCENE [--light x,y,spread,reach,width ...|--mask PNG] [--flakes 120] [--speed 0.6] [--layers 2] [--lift 0.8] [--falloff 1.5] [--floor 0.05] [--drift 0]`: `light_map`, `snow_frames`; flakes wrap through the lit rows only, the loop is checked, the JSON reports `shown_in_light` and `lift_light_corr`; no visible flake fails the run; `--drift` counts width crossings per loop so the loop still closes (independent check findings).
