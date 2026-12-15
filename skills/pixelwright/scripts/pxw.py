@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # harvestwright: 1yj8lh0 https://www.reddit.com/r/ClaudeGameDev/comments/1yj8lh0/how_im_building_my_game_with_claude_code_and_my/ tier - 2026-12-14 (touchup; method only, written fresh)
+# harvestwright: xikhar-pixelcore https://github.com/xikhar/pixelcore tier - 2026-12-15 (snap_shift, palette --hue-gate, recipe hue_gate; MIT, limits confirmed, written fresh)
 # harvestwright: rd-1bit-reflection https://www.reddit.com/comments/1yds0kl/ tier - 2026-12-12 (reflect; ideas only, written fresh)
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
 # harvestwright: saint11-squash https://saint11.art/blog/pixel-art-tutorials/#Squash blog - 2026-12-05 (squash; written fresh)
@@ -57,7 +58,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
           [--key green|magenta|R,G,B [--ramp 35,90]]       chroma key instead: alpha from the key channel's excess,
                                                              binary unless --ramp, spill clamped on kept pixels
   palette <in.png> <out.png> (--palette P | --colours N [--reduce merge]) [--dither bayer4] [--dither-space linear] [--max-step L]
-          [--gpl OUT]                                        lock or extract colours
+          [--gpl OUT] [--hue-gate]                           lock or extract colours; shift: mean dE, darks,
+                                                             areas whose hue moved at the snap
   clean   <in.png> <out.png> [--alpha 128] [--orphans] [--thin] [--corners|--square-lines] [--outline auto|selective|R,G,B]
   swap    <in> <out> (--map map.json | --from a.gpl --to b.gpl)  recolour variants; every colour must be mapped
   crop    <in.png> <out.png> [--pad 0] [--size pow2|WxH] [--anchor bottom|centre]
@@ -7002,8 +7004,10 @@ def run_make(rec, root, outdir, use_aw=True):
             pal = load_palette(p["name"], root)
         d = rec.get("dither")
         d = d if isinstance(d, dict) else {"pattern": d}
+        pre = a
         a = quantise(a, pal, d.get("pattern"), d.get("space", "srgb"), d.get("max_step"))
-        steps["palette"] = dict(colours=int(len(pal)), used=int(len(opaque_colours(a))), dither=rec.get("dither"))
+        steps["palette"] = dict(colours=int(len(pal)), used=int(len(opaque_colours(a))), dither=rec.get("dither"),
+                                shift=snap_shift(pre, a))
     cl = rec.get("clean", {"alpha": 128, "orphans": True})
     if cl is not False:
         cl = cl or {}
@@ -7054,13 +7058,16 @@ def run_make(rec, root, outdir, use_aw=True):
     if rec.get("tile"):
         g["seam_ratio"] = seam_ratio(a)
         g["seam_ok"] = g["seam_ratio"] <= 1.5
+    if p and p.get("hue_gate"):
+        g["hue_kept"] = steps["palette"]["shift"]["hue_areas"] == 0
     if use_aw:
         aw = aw_pixel(pngPath, budget, bool(rec.get("tile")))
         item = (aw.get("items") or [aw])[0]
         g["aw_pixel"] = {k: item.get(k) for k in ("clean_pixel_art", "problems", "near_duplicate_colour_pairs",
                                                   "orphans", "skipped", "raw") if k in item} or aw
     ok = g["alpha_binary"] and g.get("colours_outside_palette", 0) == 0 and g.get("within_budget", True) \
-        and g.get("size_ok", True) and g.get("seam_ok", True) and g.get("aw_pixel", {}).get("clean_pixel_art") is not False
+        and g.get("size_ok", True) and g.get("seam_ok", True) and g.get("hue_kept", True) \
+        and g.get("aw_pixel", {}).get("clean_pixel_art") is not False
     res = dict(ok=bool(ok), id=rid, out=pngPath.as_posix(), preview=prevPath.as_posix(),
                size=[a.shape[1], a.shape[0]], steps=steps, gates=g)
     (outdir / f"{rid}.make.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
@@ -7628,6 +7635,48 @@ def cmd_rigid(a):
                                   "box, and keep the whole part in one strip down to its lowest row"), 0 if ok else 1)
 
 
+# A pixel MOVES at the palette snap when both colours are coloured (OKLab chroma 0.03+) and their hues differ by
+# 30 degrees and 0.04 in the a, b plane, or when one is near grey and they differ by 0.07 there. A connected area of
+# such pixels from SNAP_AREA px at a 360 px shorter side (scaled by area, at least SNAP_AREA_MIN) is a hue the
+# palette cannot hold: a warm lamp pool turned grey or blue, skin turned pink. Limits after pixelcore (MIT).
+SNAP_HUE, SNAP_CHROMA, SNAP_AB, SNAP_GREY, SNAP_AREA, SNAP_AREA_MIN = 30.0, 0.03, 0.04, 0.07, 30, 4
+
+
+def snap_shift(before, after, keep=5):
+    """What a palette snap did to an image's colours: mean OKLab distance x 100 (about 2 is just visible), the
+    darkest 5 % lightness before and after (a palette with no near-black lifts it while the mean stays low), and the
+    connected areas whose hue moved (hue_areas, the largest first: box x, y, w, h, px, mean colour before, commonest
+    colour after). Pixels opaque in both images only; read it on the undithered snap, since dither moves single
+    pixels on purpose."""
+    op = (before[..., 3] > 0) & (after[..., 3] > 0)
+    h, w = op.shape
+    res = dict(mean_de=0.0, l_p5=[0.0, 0.0], moved_px=0, hue_areas=0, areas=[])
+    if not op.any():
+        return res
+    la, lb = oklab(before[..., :3]), oklab(after[..., :3])
+    res["mean_de"] = round(float(np.linalg.norm(la - lb, axis=-1)[op].mean()) * 100, 2)
+    res["l_p5"] = [round(float(np.percentile(la[..., 0][op], 5)) * 100, 1),
+                   round(float(np.percentile(lb[..., 0][op], 5)) * 100, 1)]
+    ca, cb = np.hypot(la[..., 1], la[..., 2]), np.hypot(lb[..., 1], lb[..., 2])
+    dab = np.hypot(la[..., 1] - lb[..., 1], la[..., 2] - lb[..., 2])
+    dh = np.abs(np.degrees(np.arctan2(la[..., 2], la[..., 1]) - np.arctan2(lb[..., 2], lb[..., 1])))
+    dh = np.where(dh > 180, 360 - dh, dh)
+    coloured = (ca >= SNAP_CHROMA) & (cb >= SNAP_CHROMA)
+    moved = op & np.where(coloured, (dh >= SNAP_HUE) & (dab >= SNAP_AB), dab >= SNAP_GREY)
+    res["moved_px"] = int(moved.sum())
+    need = max(SNAP_AREA_MIN, int(round(SNAP_AREA * (min(h, w) / 360.0) ** 2)))
+    found = sorted(_blobs(moved, need - 1), key=lambda t: -t[0])
+    res["hue_areas"], res["area_min_px"] = len(found), need
+    for n, (x0, y0, x1, y1) in found[:keep]:
+        box = np.zeros_like(moved)
+        box[y0:y1 + 1, x0:x1 + 1] = True
+        m = moved & box
+        cols, counts = np.unique(after[..., :3][m], axis=0, return_counts=True)
+        res["areas"].append(dict(box=[int(x0), int(y0), int(x1 - x0 + 1), int(y1 - y0 + 1)], px=int(n),
+                                 was=_hex(np.round(before[..., :3][m].mean(0))), now=_hex(cols[counts.argmax()])))
+    return res
+
+
 def cmd_palette(a):
     need_deps()
     img = load_u8(a.input)
@@ -7645,8 +7694,10 @@ def cmd_palette(a):
     pal = sort_palette(pal, a.sort)
     if a.gpl:
         write_gpl(pal, a.gpl, Path(a.out).stem)
-    out(dict(ok=True, out=a.out, palette=[_hex(c) for c in pal], used=int(len(opaque_colours(q))),
-             before=int(len(opaque_colours(img)))))
+    shift = snap_shift(img, q)
+    ok = not (a.hue_gate and shift["hue_areas"])
+    out(dict(ok=ok, out=a.out, palette=[_hex(c) for c in pal], used=int(len(opaque_colours(q))),
+             before=int(len(opaque_colours(img))), shift=shift), 0 if ok else 1)
 
 
 def cmd_clean(a):
@@ -10953,6 +11004,8 @@ def main(argv=None):
     c.add_argument("--reduce", choices=["median", "merge"], default="median",
                    help="--colours picker: median cut (averaged boxes) or merge (frequency-ordered OKLab, no invented colours)")
     c.add_argument("--merge-threshold", type=float, default=0.03, help="OKLab distance that joins a colour to a cluster")
+    c.add_argument("--hue-gate", action="store_true",
+                   help="exit 1 when an area changes hue at the snap (shift.hue_areas; always reported)")
     c.set_defaults(fn=cmd_palette)
     c = sub.add_parser("clean")
     c.add_argument("input")

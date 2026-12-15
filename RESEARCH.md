@@ -1,4 +1,5 @@
 # Research: pixelwright (formerly spritewright)
+<!-- harvestwright: xikhar-pixelcore https://github.com/xikhar/pixelcore tier - 2026-12-15 (R-20261215-1) -->
 <!-- harvestwright: sg-breathe-recolor https://github.com/aldegad/sprite-gen/blob/main/docs/breathing.md tier - 2026-12-03 (recolor note R-20261203-1) -->
 
 Findings that back [README.md](README.md). Changes they caused are logged in [CHANGELOG.md](CHANGELOG.md); procedural lessons live in [LEARNINGS.md](LEARNINGS.md); test runs and their evidence in [TESTS.md](TESTS.md); schedule and state in `evergreen.json`. Protocol: MAINTENANCE.md.
@@ -110,6 +111,21 @@ Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P 
   planted edits: 28 of 28 facts named, `locality` none (harvest notes 1yj8lh0).
 - Also from the thread: models do big images well and small props badly (the author redraws all but the shape),
   and a smoothly shrunk drag icon broke the world's pixel size (already a shared rule: one pixel density).
+### R-20261215-1 · 2026-12-15 · xikhar/pixelcore (MIT): what a palette snap does to hue (technique harvest)
+- Source: github.com/xikhar/pixelcore, an agent skill with a WebGL2 light engine that snaps every lit frame to a
+  palette; its checks reference and measure module compare the frame before the snap with the frame after it.
+- Finding: a mean colour distance hides a lost hue. pixelcore names each connected area whose hue moves 30 degrees
+  or more at the snap (both colours coloured, chroma 0.03+; or one near grey and 0.07 apart), from 30 px at a 360
+  px shorter side, and warns that a palette with no near-black lifts the darks while the mean stays low.
+  Measured here: a warm lamp pool on a cool wall snapped to a cool 8-colour palette scored mean 3.9 (about 2 is
+  just visible) with one 885 px area gone blue-grey; with four warm colours added, no area. On a generated desert
+  scene, PICO-8 turned a 3278 px peach sky grey and arch shadows purple (130 areas, darks crushed from L 13.3 to
+  0); its own 24 median-cut colours moved 10 small areas (largest 17 px, an olive saddle cloth turned orange).
+- Adopted in C-20261215-34: `shift` in `palette` and make's palette step, `palette --hue-gate`, recipe `hue_gate`.
+- Not adopted: the engine itself (pixelwright makes pixels from renders and stills, not from a light engine),
+  the ring count round a known lamp (needs the lamp's position; `aa` already flags concentric bands), the rigid
+  background check (pixelwright's `parallax` loops are rigid by construction), loop seam and cadence (covered by
+  `loopcheck`, `cadence_uneven`).
 
 ### R-20261203-1 · 2026-12-03 · aldegad/sprite-gen (Apache-2.0): keying, grid pitch, loop repair, idle breath, recolor (technique harvest)
 - Source: github.com/aldegad/sprite-gen docs (chroma-alpha, pixel-unfake, loop-repair, breathing, recolor);
