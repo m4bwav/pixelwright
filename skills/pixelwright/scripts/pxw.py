@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# harvestwright: 1yj8lh0 https://www.reddit.com/r/ClaudeGameDev/comments/1yj8lh0/how_im_building_my_game_with_claude_code_and_my/ tier - 2026-12-14 (touchup; method only, written fresh)
 # harvestwright: xikhar-pixelcore https://github.com/xikhar/pixelcore tier - 2026-12-15 (snap_shift, palette --hue-gate, recipe hue_gate; MIT, limits confirmed, written fresh)
 # harvestwright: rd-1bit-reflection https://www.reddit.com/comments/1yds0kl/ tier - 2026-12-12 (reflect; ideas only, written fresh)
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
@@ -118,6 +119,9 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   nineslice <panel.png> [--margins L,T,R,B] [--size WxH --out P]  9-slice gate: smallest margins whose middle
                                                              strips repeat exactly, broken columns/rows, preview
   overlap <guide.png> <repaint.png>... [--warn 0.85] [--fail 0.70]  repaint silhouette IoU vs its guide
+  touchup <agent.png> <human.png> [--shift 2] [--top 8] [--diff d.png]  what a human's hand edit
+                                                             changed: mirror, shift, removed, added, recoloured,
+                                                             colour swaps, orphans cleared, rim share, regions
   normals <in> <outdir> [--frame-size WxH] [--relit] [--green-down]  normal map <name>_n.png for 2D lights
   font    <atlas.png> <out.ttf> --grid CxR --chars S [--px WxH] [--baseline N] [--mono]
                                                              atlas to TTF (needs fontTools); empty cells = missing
@@ -154,7 +158,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.31.0"
+VERSION = "1.32.0"
 
 try:
     import numpy as np
@@ -4669,6 +4673,161 @@ def cmd_overlap(a):
     bad = [r["file"] for r in rows if r["verdict"] == "fail"]
     out(dict(ok=not bad, guide=Path(a.guide).name, warn_below=a.warn, fail_below=a.fail, results=rows, failed=bad,
              warned=[r["file"] for r in rows if r["verdict"] == "warn"]), 0 if not bad else 1)
+
+
+def _opaque_rgb(a):
+    """RGBA u8 to (opaque mask, RGB with clear pixels zeroed): alpha 128 and up counts as opaque."""
+    m = a[..., 3] >= 128
+    rgb = np.where(m[..., None], a[..., :3], 0).astype(np.int32)
+    return m, rgb
+
+
+def _move(m, rgb, mirror, dx, dy):
+    """The sprite mirrored left-right, then moved by (dx, dy) with clear pixels coming in (no wrap)."""
+    if mirror:
+        m, rgb = m[:, ::-1], rgb[:, ::-1]
+    h, w = m.shape
+    m2, rgb2 = np.zeros_like(m), np.zeros_like(rgb)
+    ys, yd = (slice(0, h - dy), slice(dy, h)) if dy >= 0 else (slice(-dy, h), slice(0, h + dy))
+    xs, xd = (slice(0, w - dx), slice(dx, w)) if dx >= 0 else (slice(-dx, w), slice(0, w + dx))
+    m2[yd, xd], rgb2[yd, xd] = m[ys, xs], rgb[ys, xs]
+    return m2, rgb2
+
+
+def _differs(m1, c1, m2, c2):
+    return (m1 != m2) | (m1 & m2 & (c1 != c2).any(-1))
+
+
+def _hexes(rgb, m):
+    return {"%02x%02x%02x" % tuple(int(v) for v in p) for p in rgb[m]}
+
+
+def _lone(m, rgb):
+    """Opaque pixels with no 8-neighbour of the same colour (orphans)."""
+    h, w = m.shape
+    pm = np.zeros((h + 2, w + 2), bool)
+    pm[1:-1, 1:-1] = m
+    pc = np.full((h + 2, w + 2, 3), -1, np.int32)
+    pc[1:-1, 1:-1] = rgb
+    same = np.zeros((h, w), bool)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy or dx:
+                nm = pm[1 + dy:h + 1 + dy, 1 + dx:w + 1 + dx]
+                nc = pc[1 + dy:h + 1 + dy, 1 + dx:w + 1 + dx]
+                same |= nm & (nc == rgb).all(-1)
+    return m & ~same
+
+
+def _rim(m):
+    """Opaque pixels with a clear 4-neighbour or on the canvas border."""
+    p = np.pad(m, 1, constant_values=False)
+    inner = p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    return m & ~inner
+
+
+def touchup_report(agent, human, shift=2, top=8):
+    """What a human's hand edit changed in an agent's sprite, at native scale. Aligns first (mirror, then a shift
+    of up to `shift` px, kept only when it explains strictly more pixels), then sorts each changed pixel into
+    removed, added or recoloured, lists the colour swaps, colours dropped and new, orphans the edit cleared, the
+    share of edits on the silhouette rim, and the changed regions. A report for the talk about why, not a gate."""
+    am, ac = _opaque_rgb(agent)
+    hm, hc = _opaque_rgb(human)
+    raw = int(_differs(am, ac, hm, hc).sum())
+    best = (raw, 0, 0, 0, False)  # (changed, |shift|, dx, dy, mirror): identity wins ties
+    for mirror in (False, True):
+        for dy in range(-shift, shift + 1):
+            for dx in range(-shift, shift + 1):
+                mm, mc = _move(am, ac, mirror, dx, dy)
+                # pixels the move pushes off the canvas are gone from the human's sprite too: count them
+                n = int(_differs(mm, mc, hm, hc).sum()) + int(am.sum()) - int(mm.sum())
+                key = (n, abs(dx) + abs(dy) + (1 if mirror else 0), dx, dy, mirror)
+                if key < best:
+                    best = key
+    n, _, dx, dy, mirror = best
+    m, c = _move(am, ac, mirror, dx, dy)
+    lone_a = _lone(am, ac)
+    off = int(am.sum()) - int(m.sum())  # agent pixels the alignment shifted out of frame: removed by the human
+    off_lone = int(lone_a.sum()) - int(_move(lone_a, ac, mirror, dx, dy)[0].sum())
+    removed = m & ~hm
+    added = hm & ~m
+    recol = m & hm & (c != hc).any(-1)
+    changed = removed | added | recol
+    swaps = {}
+    for y, x in zip(*np.nonzero(recol)):
+        k = ("%02x%02x%02x" % tuple(int(v) for v in c[y, x]), "%02x%02x%02x" % tuple(int(v) for v in hc[y, x]))
+        swaps[k] = swaps.get(k, 0) + 1
+    a_cols, h_cols = _hexes(ac, am), _hexes(hc, hm)
+    swap_rows = []
+    for (f, t), k in sorted(swaps.items(), key=lambda kv: (-kv[1], kv[0])):
+        fm = m & (c == np.array([int(f[i:i + 2], 16) for i in (0, 2, 4)])).all(-1)
+        swap_rows.append({"from": f, "to": t, "pixels": k, "share_of_from": round(k / max(1, int(fm.sum())), 3),
+                          "from_gone": f not in h_cols})
+    lone = _lone(m, c)
+    rim = _rim(m) | _rim(hm)
+    regions = []
+    for piece in _pieces8(changed)[:top]:
+        ys, xs = np.nonzero(piece)
+        kinds = {"removed": int((piece & removed).sum()), "added": int((piece & added).sum()),
+                 "recoloured": int((piece & recol).sum())}
+        regions.append({"box": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
+                        "pixels": int(piece.sum()), "kind": max(kinds, key=lambda k: kinds[k]), **kinds})
+    nch = int(changed.sum()) + off  # off-canvas pixels sat on the canvas edge, so they count as rim edits
+    rep = {
+        "size": [int(agent.shape[1]), int(agent.shape[0])],
+        "changed_raw": raw, "changed": nch,
+        "changed_share": round(nch / max(1, int((m | hm).sum()) + off), 4),
+        "mirrored": bool(mirror), "shift": [int(dx), int(dy)],
+        "removed": int(removed.sum()) + off, "off_canvas": off, "added": int(added.sum()), "recoloured": int(recol.sum()),
+        "colours_agent": len(a_cols), "colours_human": len(h_cols),
+        "colours_dropped": sorted(a_cols - h_cols), "colours_new": sorted(h_cols - a_cols),
+        "swaps": swap_rows[:top],
+        "orphans_agent": int(lone.sum()), "orphans_cleared": int((lone & changed).sum()) + off_lone,
+        "orphans_human": int(_lone(hm, hc).sum()),
+        "rim_share": round((int((changed & rim).sum()) + off) / nch, 3) if nch else 0.0,
+        "regions": regions,
+    }
+    hints = []
+    if mirror:
+        hints.append("mirrored: the light side or the facing was wrong; write which side the light comes from")
+    if dx or dy:
+        hints.append("moved: centring or the feet anchor was off; write the anchor rule")
+    if rep["orphans_cleared"]:
+        hints.append("stray pixels cleared that the clean step left; consider clean --orphans on renders")
+    if any(r["from_gone"] and r["share_of_from"] >= 0.9 for r in swap_rows):
+        hints.append("a colour replaced everywhere: a palette choice to write down")
+    if rep["colours_new"]:
+        hints.append("colours added outside the agent's set: the palette or budget may be short")
+    if nch and rep["rim_share"] >= 0.6:
+        hints.append("edits mostly on the silhouette rim: outline or shape rules")
+    rep["hints"] = hints
+    return rep, (m, removed, added, recol)
+
+
+def cmd_touchup(a):
+    """Report what a human's hand edit changed in the agent's sprite, for the agent to learn rules from."""
+    need_deps()
+    for p in (a.agent, a.human):
+        if not Path(p).exists():
+            fail(f"not found: {p}")
+    agent, human = load_u8(a.agent), load_u8(a.human)
+    if agent.shape != human.shape:
+        fail(f"sizes differ: {agent.shape[1]}x{agent.shape[0]} vs {human.shape[1]}x{human.shape[0]}; compare at "
+             "native scale (pxw.py snap or crop both first)")
+    if a.shift < 0:
+        fail("--shift must be 0 or more")
+    rep, (m, removed, added, recol) = touchup_report(agent, human, a.shift, a.top)
+    rep = dict(ok=True, agent=Path(a.agent).name, human=Path(a.human).name, **rep)
+    if a.diff:
+        z = max(1, a.zoom)
+        g = human[..., :3].astype(np.float32).mean(-1, keepdims=True)
+        img = np.where(human[..., 3:] >= 128, 96 + g * 0.4, 255).repeat(3, -1)
+        img[removed], img[added], img[recol] = (220, 40, 40), (40, 170, 60), (230, 180, 20)
+        big = np.repeat(np.repeat(img.astype(np.uint8), z, 0), z, 1)
+        Path(a.diff).parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(big, "RGB").save(a.diff)
+        rep["diff"] = a.diff
+    out(rep)
 
 
 def _anchor(m):
@@ -11374,6 +11533,14 @@ def main(argv=None):
     c.add_argument("--fail", type=float, default=SIL_FAIL, help="fail below this raw IoU")
     c.add_argument("--tol", type=float, default=60, help="border-colour key tolerance (sum of RGB differences)")
     c.set_defaults(fn=cmd_overlap)
+    c = sub.add_parser("touchup", help="what a human's hand edit changed in the agent's sprite (native scale)")
+    c.add_argument("agent", help="the sprite as the agent delivered it")
+    c.add_argument("human", help="the same sprite after the human's edit, same size")
+    c.add_argument("--shift", type=int, default=2, help="largest move in px tried when aligning (mirror always tried)")
+    c.add_argument("--top", type=int, default=8, help="how many swaps and regions to list")
+    c.add_argument("--diff", help="write a diff PNG: removed red, added green, recoloured yellow over the human's grey")
+    c.add_argument("--zoom", type=int, default=8, help="nearest zoom of the diff PNG")
+    c.set_defaults(fn=cmd_touchup)
     c = sub.add_parser("reflect", help="water reflection: mirror below the sprite, dither mask, seeded row shifts and pixel drops")
     c.add_argument("input", help="sprite (alpha) or scene on a flat background")
     c.add_argument("--out", required=True)

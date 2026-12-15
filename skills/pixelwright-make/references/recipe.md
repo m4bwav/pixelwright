@@ -38,6 +38,7 @@ pxw.py swap <in.png|frames/> <out.png|out/> (--map map.json | --from a.gpl --to 
 pxw.py ramp (--base HEX [--steps 5] [--shift 25] [--top 0.85] [--gpl g.gpl] [--wheel 8 [--desat 0.25] [--png grid.png]] | --check ramp.hex [--ratio 0.8])
 pxw.py isolines <img> [--ratio 2] [--min-len 6] [--color HEX] [--tile 32x16] [--json r.json]
 pxw.py isocircle <out> [--w 16] [--plane top|left|right] [--fill HEX]
+pxw.py touchup <agent.png> <human.png> [--shift 2] [--top 8] [--diff d.png] [--zoom 8]
 pxw.py fit <img> --target nes [--sprite | --scene] [--shared 000000]
 pxw.py parallax <far.png> ... <near.png> <outdir> --width W [--speeds 0,1,2] [--overlay sheet.png:N] [--delay 80] [--scale 4] | --width W --plan
 pxw.py screen [--native WxH] [--display WxH]... [--tile 16] [--sprite s.png]
@@ -187,6 +188,33 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   `clean --square-lines` fills diagonal-only joins (the mirror of `--corners`).
 - Export: engine files stay 1x PNG (the engine scales, sequences or sheets, never video or JPEG); previews scale by
   a whole number only, and to fit a slot use the largest whole scale below and pad the canvas.
+
+## Learning from the human's edit
+
+<!-- harvestwright: 1yj8lh0 https://www.reddit.com/r/ClaudeGameDev/comments/1yj8lh0/how_im_building_my_game_with_claude_code_and_my/ tier - 2026-12-14 (touchup loop; method only) -->
+A solo developer's account (r/ClaudeGameDev post 1yj8lh0, 2026-12; field report, unmeasured) closes the loop after
+every sprite: the human finishes it by hand, the agent studies what changed, they talk about why, and the agent
+writes the agreed lesson into the project's own pixel-art rules file, which every later art prompt reads. Rules
+then grow from real corrections instead of guesses.
+
+1. Keep the agent's delivered sprite (`out/<id>.png`) and the human's finished copy apart; overwrite neither.
+2. `pxw.py touchup out/<id>.png finished.png --diff d.png`, both at native scale (snap or crop first when sizes
+   differ). It tries a left-right mirror and shifts up to `--shift` px (default 2), keeps the alignment that
+   explains the most pixels, then reports `removed`, `added` and `recoloured` pixels; `swaps` (from, to, pixels,
+   `share_of_from`, `from_gone` when the old colour left the sprite); `colours_dropped` and `colours_new`;
+   `orphans_cleared` (lone pixels of the agent's version that the edit changed); `rim_share` (edits on the
+   silhouette rim); and up to `--top` changed `regions` with box and kind. `hints` names the likely rule (mirrored:
+   light side or facing; moved: anchor; a colour replaced everywhere: a palette choice). A report, never a gate.
+3. Show the human the diff and ask why for the biggest items, one question each; never guess the reason.
+4. Write each agreed lesson as one rule in the project's art rules file, naming the sprite it came from. A rule that
+   holds for every project (a recipe default, a clean step) is a pixelwright change instead.
+5. Before the next sprite, read the rules file and carry it into the recipe (`clean.light`, `palette: from:`,
+   `crop.anchor`) as well as the prompt.
+
+On four code-drawn edits (a mirror, a 1 px shift, up to 4 cleared stray pixels, one colour swapped, up to 3 rim
+pixels added) `touchup` named 28 of 28 planted facts; `locality` reports changed shares only and named none.
+The same account found that image models draw big pictures (backgrounds) well and small props (bottles, quills)
+badly enough to redraw all but the shape: for small props try the code-drawn route in the hub skill first.
 
 ## Built-in palettes
 

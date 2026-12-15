@@ -1,3 +1,4 @@
+# harvestwright: 1yj8lh0 https://www.reddit.com/r/ClaudeGameDev/comments/1yj8lh0/how_im_building_my_game_with_claude_code_and_my/ tier - 2026-12-14 (TouchupTest)
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
 # harvestwright: sg-chroma-alpha https://github.com/aldegad/sprite-gen/blob/main/docs/chroma-alpha.md tier - 2026-12-03 (TestMeasuredKey)
 # harvestwright: sg-pixel-unfake https://github.com/aldegad/sprite-gen/blob/main/docs/pixel-unfake.md tier - 2026-12-03 (TestRunLength)
@@ -2066,6 +2067,65 @@ class BlocksTest(unittest.TestCase):
             self.assertEqual(r.returncode, 1)
             self.assertIn("size_mismatch", res)
             self.assertEqual(Image.open(Path(d) / "f.png").size, (40, 40))
+
+
+class TouchupTest(unittest.TestCase):
+    """touchup: a human's hand edit of the agent's sprite is aligned and sorted into what changed."""
+
+    def run_touchup(self, agent, human, *extra):
+        with tempfile.TemporaryDirectory() as d:
+            pxw.save_u8(agent, f"{d}/a.png"); pxw.save_u8(human, f"{d}/h.png")
+            r = subprocess.run([sys.executable, str(PXW), "touchup", f"{d}/a.png", f"{d}/h.png", *extra],
+                               capture_output=True, text=True, cwd=d)
+            return r.returncode, json.loads(r.stdout), d, (Path(d) / "diff.png").exists() and Image.open(
+                Path(d) / "diff.png").size
+
+    def test_identical_reports_nothing(self):
+        s = np.pad(draw_sprite(), ((2, 2), (2, 2), (0, 0)))
+        code, out, _, _ = self.run_touchup(s, s.copy())
+        self.assertEqual(code, 0)
+        self.assertEqual((out["changed"], out["mirrored"], out["shift"]), (0, False, [0, 0]))
+        self.assertEqual(out["hints"], [])
+
+    def test_mirror_shift_specks_and_swap_are_recovered(self):
+        human = np.pad(draw_sprite(), ((2, 2), (2, 2), (0, 0)))
+        human[(human[..., :3] == PINK).all(-1)] = [240, 150, 170, 255]  # the human's new highlight colour
+        human[19, 6] = INK + [255]  # one rim pixel added
+        agent = np.pad(draw_sprite(), ((2, 2), (2, 2), (0, 0)))
+        agent[14, 9] = agent[16, 11] = [255, 0, 255, 255]  # two stray pixels the human cleared
+        moved = np.zeros_like(agent); moved[:, :-1] = agent[:, 1:]  # the agent's sprite sat 1 px left ...
+        agent = moved[:, ::-1].copy()  # ... and faced the other way
+        code, out, d, size = self.run_touchup(agent, human, "--diff", "diff.png", "--zoom", "4")
+        self.assertEqual(code, 0)
+        self.assertTrue(out["mirrored"])
+        self.assertEqual(out["shift"], [1, 0])
+        self.assertGreater(out["changed_raw"], out["changed"])
+        self.assertEqual((out["removed"], out["added"], out["recoloured"]), (0, 1, 6))
+        self.assertEqual(out["orphans_cleared"], 2)
+        top = out["swaps"][0]
+        self.assertEqual((top["from"], top["to"], top["pixels"], top["from_gone"]), ("e06f8b", "f096aa", 4, True))
+        self.assertEqual(out["colours_new"], ["f096aa"])
+        self.assertEqual(size, (80, 80))
+        self.assertTrue(any(h.startswith("mirrored") for h in out["hints"]))
+
+    def test_edge_strays_shifted_off_canvas_are_counted(self):
+        human = np.pad(draw_sprite(), ((3, 3), (3, 3), (0, 0)))
+        h, w = human.shape[:2]
+        agent = np.zeros_like(human); agent[:, 1:] = human[:, :-1]  # the agent's sprite sat 1 px right
+        stray = [255, 0, 255, 255]
+        agent[0, w // 2] = agent[h - 1, w // 2] = agent[h // 2, 0] = agent[h // 2, w - 1] = stray  # one per edge
+        code, out, _, _ = self.run_touchup(agent, human)
+        self.assertEqual(code, 0)
+        self.assertEqual(out["shift"], [-1, 0])
+        self.assertEqual(out["off_canvas"], 1)  # the right-edge stray leaves the frame on alignment
+        self.assertEqual((out["removed"], out["orphans_cleared"]), (4, 4))
+        self.assertEqual(out["changed"], 4)
+
+    def test_sizes_must_match(self):
+        s = draw_sprite()
+        code, out, _, _ = self.run_touchup(s, np.pad(s, ((0, 2), (0, 0), (0, 0))))
+        self.assertEqual(code, 1)
+        self.assertIn("sizes differ", out["error"])
 
 
 if __name__ == "__main__":
