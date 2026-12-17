@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261217-35 · 2026-12-17 · 1.33.1: `find` 1x route tightened; report JSON fixed
+- because: the full wallpaper run (photowright 0.31.1) showed the 1x route passing ink drawings, comics and flags, and the report crashed on numpy bools.
+- 1x art needs a long edge of 512 px or less, edge hardness 0.85+ and 64 or fewer colours for full score; scores are plain floats.
+- files: pxfind.py, pxw.py (VERSION), plugin.json.
+
 ### C-20261217-34 · 2026-12-17 · 1.33.0: `find` (pixel art in a folder, study copies at native size) and `tech` (techniques read off finished art)
 - because: user request: pixel art sorted out of a wallpaper folder for a later technique harvest; photowright got the sorter (`pixelart`), pixelwright the study side.
 - New `find PATHS [--threshold 0.75] [--study DIR] [--move-to DIR --apply] [--report R]` (pxfind.py): the photowright detector (calibrated on 600 real wallpapers: hits 0.82-1.0, best false positive 0.66) plus `--study`, which snaps hits to native pixels with `snap_with_fallback`. New `tech PATHS [--json J] [--md M]` (pxtech.py): palette and 90% cover, hue-family ramps with hue shift toward yellow in the lights, outline style (single dark vs selout), checkerboard dither share, AA share, cluster size and orphans, value contrast; aggregate with best examples per technique.
