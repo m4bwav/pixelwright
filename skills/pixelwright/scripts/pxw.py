@@ -162,7 +162,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.33.1"
+VERSION = "1.34.0"
 
 try:
     import numpy as np
@@ -8073,7 +8073,72 @@ def _fit(v, w, h):
     return v[ys][:, xs]
 
 
-def carve_views(top, side, front, back, slices=None, rnd=False, side_nose="left"):
+def _box_sum(m, r):
+    """Sum of m over the (2r+1)^3 cube round each voxel, zero outside."""
+    a = np.pad(m.astype(np.int32), r)
+    for ax in range(3):
+        c = np.cumsum(a, ax)
+        c = np.concatenate([np.zeros_like(np.take(c, [0], ax)), c], ax)
+        n = a.shape[ax] - 2 * r
+        a = np.take(c, np.arange(2 * r + 1, 2 * r + 1 + n), ax) - np.take(c, np.arange(0, n), ax)
+    return a
+
+
+def _bevel_corners(vol, n):
+    """Chamfer outer box corners n voxels deep: a voxel goes when it is open to the outside along all three axes
+    and sits in a thick region (at least 20 of the 125 voxels in its 5x5x5 cube are solid), so flat
+    walls (open on one axis) and edges (two) stay, and thin fins and antennas (sparse cubes) keep their tips.
+    Idea from danielwh2/sprite-stacking --bevel (MIT); written fresh."""
+    v = vol.copy()
+    for _ in range(int(n)):
+        p = np.pad(v, 1)
+        open_ax = []
+        for ax in range(3):
+            lo = np.take(p, np.arange(0, v.shape[ax]), ax)
+            hi = np.take(p, np.arange(2, v.shape[ax] + 2), ax)
+            sl = [slice(1, -1)] * 3
+            sl[ax] = slice(None)
+            open_ax.append(~lo[tuple(sl)] | ~hi[tuple(sl)])
+        corner = v & open_ax[0] & open_ax[1] & open_ax[2] & (_box_sum(v, 2) >= 20)
+        if not corner.any():
+            break
+        v &= ~corner
+    return v
+
+
+def _strip_outline(img, jump=20):
+    """Drop a drawn 1 px dark outline from a view before carving: an edge pixel (next to background) goes only
+    when it is at least jump luma darker than a brighter inside neighbour, so solid dark parts (tyres, barrels,
+    dark hulls) keep their edge. Idea from danielwh2/sprite-stacking (MIT); written fresh."""
+    a = img.copy()
+    op = a[..., 3] > 0
+    lum = (0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]).astype(float)
+    p = np.pad(op, 1)
+    edge = op & ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:])
+    lp = np.pad(np.where(op & ~edge, lum, -1), 1, constant_values=-1)
+    inner = np.maximum.reduce([lp[:-2, 1:-1], lp[2:, 1:-1], lp[1:-1, :-2], lp[1:-1, 2:]])
+    drop = edge & (inner >= 0) & (inner - lum >= jump)
+    # outline corners touch only other outline pixels: drop them too when every opaque neighbour went
+    keep = np.pad(op & ~drop, 1)
+    lone = edge & ~drop & ~(keep[:-2, 1:-1] | keep[2:, 1:-1] | keep[1:-1, :-2] | keep[1:-1, 2:])
+    nd = np.pad(drop, 1)
+    drop |= lone & (nd[:-2, 1:-1] | nd[2:, 1:-1] | nd[1:-1, :-2] | nd[1:-1, 2:])
+    if drop.any():
+        # outline squeezed between two parts touches no background: spread from the dropped pixels through
+        # touching pixels of the outline's exact colour
+        cols, cnt = np.unique(a[drop][:, :3], axis=0, return_counts=True)
+        same = op & (a[..., :3] == cols[cnt.argmax()]).all(-1)
+        while True:
+            nd = np.pad(drop, 1)
+            grow = same & ~drop & (nd[:-2, 1:-1] | nd[2:, 1:-1] | nd[1:-1, :-2] | nd[1:-1, 2:])
+            if not grow.any():
+                break
+            drop |= grow
+    a[drop] = 0
+    return a, int(drop.sum())
+
+
+def carve_views(top, side, front, back, slices=None, rnd=False, side_nose="left", bevel=0):
     """Visual hull: a voxel stays only where TOP, SIDE, FRONT and BACK all cover it. Axes: x across (TOP's
     columns), y along (TOP's rows, front at the bottom), z up. SIDE has the front on side_nose; FRONT is seen
     from the front so it is TOP mirrored; BACK reads like TOP. Each visible voxel takes the colour of the view
@@ -8103,32 +8168,37 @@ def carve_views(top, side, front, back, slices=None, rnd=False, side_nose="left"
             cy, ry = (sy.min() + sy.max()) / 2, (np.ptp(sy) + 1) / 2
             e = ((xx[z] - cx) / rx) ** 2 + ((yy[z] - cy) / ry) ** 2 <= 1.0
             vol[z] &= e
+    if bevel:
+        vol = _bevel_corners(vol, bevel)
     out_ = np.zeros((Z, Y, X, 4), np.uint8)
     if not vol.any():
         return list(out_), vol
-    # distance from each voxel to the outside along each axis, the view on the shortest one paints it
+    # distance from each voxel to the outside along each axis; the view on the shortest one paints it. A view
+    # only counts if nothing farther out on its ray hides the voxel (a footing under an eave is not seen from
+    # above); voxels no view sees fall back to the plain run lengths.
     big = 10 ** 6
-    up = np.full(vol.shape, big)
-    acc = np.zeros(vol.shape[1:], int)
-    for z in range(Z - 1, -1, -1):
-        acc = np.where(vol[z], acc + 1, 0)
-        up[z] = acc
     def run(axis, rev):
         d = np.full(vol.shape, big)
+        v = np.full(vol.shape, big)
         n = vol.shape[axis]
-        acc = None
+        acc = cum = None
         rng = range(n - 1, -1, -1) if rev else range(n)
         for i in rng:
             sl = [slice(None)] * 3
             sl[axis] = i
             cur = vol[tuple(sl)]
             acc = np.where(cur, (acc + 1) if acc is not None else 1, 0)
+            cum = (cum if cum is not None else 0) + cur
             d[tuple(sl)] = acc
-        return d
-    dfront, dback = run(1, True), run(1, False)
-    dside = np.minimum(run(2, False), run(2, True))
+            v[tuple(sl)] = np.where(cur & (cum == acc), acc, big)
+        return d, v
+    (up, vup), (dfront, vfront), (dback, vback) = run(0, True), run(1, True), run(1, False)
+    (dl, vl), (dr, vr) = run(2, False), run(2, True)
+    dside, vside = np.minimum(dl, dr), np.minimum(vl, vr)
     zi, yi, xi = np.nonzero(vol)
-    choice = np.argmin(np.stack([up[vol] - 0.5, dfront[vol], dback[vol], dside[vol]]), 0)
+    seen = np.stack([vup[vol] - 0.5, vfront[vol], vback[vol], vside[vol]])
+    plain = np.stack([up[vol] - 0.5, dfront[vol], dback[vol], dside[vol]])
+    choice = np.where(seen.min(0) < big - 1, np.argmin(seen, 0), np.argmin(plain, 0))
     col = np.where(choice[:, None] == 0, top[yi, xi],
           np.where(choice[:, None] == 1, front[zi, xi],
           np.where(choice[:, None] == 2, back[zi, xi], side[zi, yi])))
@@ -8390,8 +8460,11 @@ def cmd_carve(a):
             views.append(_crop_view(img, _view_mask(img, a.bg_tol)))
     else:
         views = _split_views(load_u8(a.input), a.bg_tol)
+    if a.strip_outline:
+        views = [_strip_outline(v, a.strip_outline)[0] for v in views]
+        views = [_crop_view(v, v[..., 3] > 0) for v in views]
     top, side, front, back = views
-    sl, vol = carve_views(top, side, front, back, a.slices, a.round, a.side_nose)
+    sl, vol = carve_views(top, side, front, back, a.slices, a.round, a.side_nose, a.bevel)
     save_u8(np.concatenate(sl, 0), a.out)
     h, w = sl[0].shape[:2]
     warn = []
@@ -11269,6 +11342,11 @@ def main(argv=None):
     c.add_argument("--round", action="store_true", help="clip each slice to the ellipse of its spans (towers, pots)")
     c.add_argument("--side-nose", default="left", choices=["left", "right"], help="which way SIDE's front faces")
     c.add_argument("--bg-tol", type=int, default=28, help="colour distance from the corner that counts as background")
+    c.add_argument("--bevel", type=int, default=0, help="chamfer outer box corners N voxels deep (1-2); walls, edges "
+                   "and thin fins stay")
+    c.add_argument("--strip-outline", type=int, nargs="?", const=20, default=0, metavar="JUMP",
+                   help="drop the views' drawn 1 px dark outline first (an edge pixel goes when JUMP, default 20, "
+                   "luma darker than its inside); solid dark parts keep their edge")
     c.set_defaults(fn=cmd_carve)
     c = sub.add_parser("tileset", help="dedupe cells (flip-aware) to tiles.png + tilemap.json")
     c.add_argument("input")

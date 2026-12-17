@@ -140,6 +140,9 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
   finished stack once. Slices: the user's, a voxel export, or `pxw.py carve views.png slices.png [--round]` from
   four same-scale orthographic views in a row (TOP front down, SIDE front left, FRONT, BACK), a visual hull;
   `--round` for towers and pots narrower than their base; hidden hollows fill in; draw posts 2 px wide.
+  `--strip-outline` first when the views carry a drawn dark outline (else the model grows a dark shell);
+  `--bevel 1` chamfers boxy corners (not for round shapes). For showcase video, 36-56 slices at 4-6x integer
+  scale; tiny stacks blown up 7-9x wobble.
 - Retro console limits (Game Boy, NES): `pxw.py fit out/<id>.png --target gb|nes [--flip]` counts unique 8x8
   tiles and colours per tile or attribute area and fails when over; lock to `--palette gameboy` first.
 - Editing an existing sprite with an image-edit model (Klein, Qwen-Edit): `pxw.py pad in.png p.png` puts it on

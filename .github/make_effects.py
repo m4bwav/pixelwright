@@ -188,24 +188,84 @@ def slime():
     return a
 
 
-def crate_slices(n=10):
-    """Bottom-first slices of a little cottage for a sprite stack."""
-    s = 14
+def crate_slices(n=None):
+    """Bottom-first slices of a cottage for a sprite stack: stone plinth, timber-framed walls with windows and a
+    door, a tiled gable roof with an overhang, and a chimney. 36 px footprint, 34 slices, faces shaded by hand
+    (stack does no lighting)."""
+    s, W0, W1 = 36, 7, 29            # footprint, wall box from W0 to W1-1
+    wall_h, roof_h = 16, 13
+    n = 3 + wall_h + roof_h + 2      # plinth + walls + roof + chimney top
     out = np.zeros((s * n, s, 4), np.uint8)
+    yy, xx = np.mgrid[0:s, 0:s]
+
+    def box(a, x0, y0, x1, y1, col, edge=None):
+        a[y0:y1, x0:x1] = col
+        if edge is not None:
+            a[y0:y1, x0:x1][[0, -1], :] = edge
+            a[y0:y1, x0:x1][:, [0, -1]] = edge
+
     for i in range(n):
         a = np.zeros((s, s, 4), np.uint8)
-        if i < 6:  # walls
-            a[2:12, 2:12] = [150, 96, 60, 255]
-            a[3:11, 3:11] = [150, 96, 60, 255]  # solid wall: a lighter interior peeks out between offset slices
-            a[2:12, 2:12][[0, -1], :] = [110, 66, 40, 255]
-            a[2:12, 2:12][:, [0, -1]] = [110, 66, 40, 255]
-            if 1 <= i <= 3:
-                a[6:8, 2] = [90, 160, 230, 255]   # window
-                a[11, 6:8] = [70, 40, 30, 255]    # door
-        else:  # roof shrinking upward
-            m = i - 6
-            a[1 + m:13 - m, 1 + m:13 - m] = [180, 50, 50, 255]
-            a[2 + m:12 - m, 2 + m:12 - m] = [220, 80, 70, 255]
+        if i < 3:  # stone plinth, a course pattern so it reads as stone
+            box(a, W0 - 1, W0 - 1, W1 + 1, W1 + 1, [128, 124, 118, 255], [92, 88, 84, 255])
+            ring = ((xx == W0 - 1) | (xx == W1) | (yy == W0 - 1) | (yy == W1)) & (a[..., 3] > 0)
+            a[ring & ((xx + yy + i * 3) % 5 == 0)] = [150, 146, 138, 255]
+            # path stones in front of the door
+            if i == 0:
+                for k, x in enumerate(range(15, 21, 2)):
+                    a[W1 + 1:W1 + 4, x:x + 2] = [140 - k * 6, 132 - k * 6, 120, 255]
+        elif i < 3 + wall_h:  # walls
+            h = i - 3
+            plaster, timber = [228, 214, 186, 255], [92, 58, 38, 255]
+            box(a, W0, W0, W1, W1, plaster, timber)
+            a[W0 + 1:W1 - 1, W0 + 1:W1 - 1] = [200, 186, 160, 255]  # interior shows between slices
+            if h in (0, 7, 15):  # sill and top beams run all round
+                box(a, W0, W0, W1, W1, timber, [70, 42, 28, 255])
+                a[W0 + 1:W1 - 1, W0 + 1:W1 - 1] = [200, 186, 160, 255]
+            for x in (W0, W0 + 7, W0 + 14, W1 - 1):  # posts on the long faces
+                a[W0, x] = a[W1 - 1, x] = timber
+            for y in (W0, W0 + 11, W1 - 1):
+                a[y, W0] = a[y, W1 - 1] = timber
+            if 3 <= h <= 6 or 9 <= h <= 13:  # windows with a frame and a glint
+                glass = [70, 120, 170, 255] if h not in (5, 12) else [150, 200, 235, 255]
+                for x0 in (W0 + 2, W1 - 6):
+                    a[W1 - 1, x0:x0 + 4] = glass
+                    a[W0, x0:x0 + 4] = glass
+                    a[W1 - 1, x0 - 1] = a[W1 - 1, x0 + 4] = timber
+                for y0 in (W0 + 4, W0 + 15):
+                    a[y0:y0 + 3, W0] = glass
+                    a[y0:y0 + 3, W1 - 1] = glass
+            if h <= 9:  # door, centred on the south face
+                a[W1 - 1, 16:20] = [120, 72, 40, 255] if h < 9 else timber
+                if h == 4:
+                    a[W1 - 1, 19] = [230, 200, 90, 255]  # knob
+            if h in (3, 10):  # flower boxes under the south windows
+                for x0 in (W0 + 2, W1 - 6):
+                    a[W1, x0 - 1:x0 + 5] = [110, 70, 40, 255] if h == 3 else [0, 0, 0, 0]
+            if h == 4:
+                for x0 in (W0 + 2, W1 - 6):
+                    for k in range(5):
+                        a[W1, x0 + k] = [[220, 70, 90, 255], [250, 200, 60, 255], [90, 170, 80, 255]][k % 3]
+        elif i < 3 + wall_h + roof_h:  # gable roof, ridge east-west, 2 px overhang, tile courses
+            m = i - 3 - wall_h
+            y0, y1 = W0 - 2 + m, W1 + 2 - m
+            if y1 - y0 >= 2:
+                tile = [176, 64, 52, 255] if m % 2 else [150, 52, 44, 255]
+                a[y0:y1, W0 - 2:W1 + 2] = tile
+                a[y0 + 1:y1 - 1, W0 - 1:W1 + 1] = [120, 44, 38, 255]
+                a[y0, W0 - 2:W1 + 2] = [206, 90, 70, 255]        # lit south-facing eave edge
+                a[y1 - 1, W0 - 2:W1 + 2] = [206, 90, 70, 255]
+                a[y0:y1, [W0 - 2, W1 + 1]] = [100, 36, 30, 255]  # verge boards
+                if y1 - y0 <= 3:
+                    a[y0:y1, W0 - 2:W1 + 2] = [96, 34, 28, 255]  # ridge cap
+                # gable ends: plaster triangle inside the roof
+                a[max(y0, W0) + 1:min(y1, W1) - 1, W0] = [228, 214, 186, 255]
+                a[max(y0, W0) + 1:min(y1, W1) - 1, W1 - 1] = [228, 214, 186, 255]
+        # chimney rises through the roof on the east side
+        if i >= 3 + wall_h + 2:
+            box(a, 23, 11, 27, 15, [140, 84, 70, 255], [96, 56, 48, 255])
+            if i == n - 1:
+                a[12:14, 24:26] = [30, 24, 24, 255]
         out[i * s:(i + 1) * s] = a
     return out
 
@@ -335,19 +395,45 @@ def hires_art():
 
 
 def tower_views():
-    """TOP, SIDE, FRONT, BACK of a little round tower, one row with gaps on white."""
-    s = 16
+    """TOP, SIDE, FRONT, BACK of a round stone tower with a shingled cone roof and a pennant, one row with gaps
+    on white. 40 px views, so carve makes a 40 px tall strip."""
+    s = 40
     out = np.full((s, 4 * s + 3 * 4, 4), 255, np.uint8)
     yy, xx = np.mgrid[0:s, 0:s]
+    c = (s - 1) / 2
+    r = np.hypot(xx - c, yy - c)
     top = np.full((s, s, 4), 255, np.uint8)
-    top[np.hypot(xx - 7.5, yy - 7.5) <= 6.5] = [180, 70, 60, 255]
-    top[np.hypot(xx - 7.5, yy - 7.5) <= 3] = [220, 110, 90, 255]
+    ang = np.degrees(np.arctan2(yy - c, xx - c))
+    top[r <= 15.5] = [150, 60, 54, 255]
+    top[(r > 14.5) & (r <= 15.5)] = [120, 46, 42, 255]                 # eave edge
+    top[(r <= 15.5) & (r.astype(int) % 3 == 0)] = [184, 78, 64, 255]   # shingle rings
+    top[(r <= 15.5) & ((ang + 360) % 30 < 3)] = [120, 46, 42, 255]       # roof ribs
+    top[r <= 1.5] = [230, 200, 90, 255]                                  # finial
     side = np.full((s, s, 4), 255, np.uint8)
-    side[6:16, 2:14] = [150, 140, 130, 255]
-    side[6:16, [2, 13]] = [100, 90, 90, 255]
-    side[9:12, 7:9] = [60, 60, 90, 255]
-    for r in range(6):
-        side[r, 1 + r:15 - r] = [180, 70, 60, 255]
+    body0 = 17                                                           # roof rows 0..16, body below
+    for y in range(body0, s):
+        side[y, 6:34] = [158, 150, 140, 255]
+        if (y - body0) % 3 == 2:
+            side[y, 6:34] = [128, 122, 114, 255]                         # stone courses
+        else:
+            off = 0 if ((y - body0) // 3) % 2 else 3
+            side[y, 6 + off:34:6] = [128, 122, 114, 255]                 # staggered joints
+        side[y, 6:9] = [112, 106, 100, 255]                              # shaded flank
+        side[y, 31:34] = [186, 178, 168, 255]                            # lit flank
+    side[s - 3:s, 5:35] = [110, 104, 98, 255]                            # footing
+    side[body0:body0 + 2, 5:35] = [96, 90, 86, 255]                      # corbel band under the roof
+    for y0 in (22, 30):                                                  # arched windows
+        side[y0:y0 + 4, 18:22] = [46, 52, 84, 255]
+        side[y0 - 1, 19:21] = [46, 52, 84, 255]
+        side[y0 + 1, 19:21] = [240, 210, 120, 255]                       # warm light
+    side[s - 7:s - 3, 18:22] = [96, 60, 36, 255]                         # door
+    for row in range(body0):                                             # cone roof with an eave flare
+        half = 3 + int(round(13 * row / (body0 - 1)))
+        if row == body0 - 1:
+            half = 16
+        col = [184, 78, 64, 255] if row % 3 else [150, 60, 54, 255]
+        side[row, int(c) - half + 1:int(c) + half + 1] = col
+    side[0:3, 19:21] = [230, 200, 90, 255]                               # finial
     for i, v in enumerate((top, side, side, side)):
         out[:, i * (s + 4):i * (s + 4) + s] = v
     return out
@@ -418,9 +504,9 @@ def main2():
     save(tower_views(), "views.png")
     pxw("carve", "views.png", "tower.png", "--round")
     n = Image.open(WORK / "tower.png").height // Image.open(WORK / "tower.png").width
-    pxw("stack", "tower.png", "tstack.png", "--angles", "24", "--count", n, "--squash", "0.7",
+    pxw("stack", "tower.png", "tstack.png", "--angles", "48", "--count", n, "--squash", "0.7",
         "--outline", "281c24", "--gif", "tower.gif", "--ms", "90")
-    gif(gifframes(WORK / "tower.gif"), "carve-stack.gif", k=6, ms=90, bg=(214, 208, 222, 255))
+    gif(gifframes(WORK / "tower.gif"), "carve-stack.gif", k=4, ms=60, bg=(214, 208, 222, 255))
 
     # 16 pixelize: flat hi-res art into pixel art
     hires_art().save(WORK / "potion.png")
@@ -675,7 +761,7 @@ def main():
 
     # 5 sprite stack turn
     save(crate_slices(), "house.png")
-    pxw("stack", "house.png", "stack.png", "--angles", "24", "--count", "10", "--squash", "0.75",
+    pxw("stack", "house.png", "stack.png", "--angles", "48", "--count", str(crate_slices().shape[0] // 36), "--squash", "0.75",
         "--outline", "281c24", "--gif", "stack-raw.gif", "--ms", "90")
     raw = Image.open(WORK / "stack-raw.gif")
     fr = []
@@ -685,7 +771,7 @@ def main():
             raw.seek(raw.tell() + 1)
     except EOFError:
         pass
-    gif(fr, "sprite-stack.gif", k=6, ms=90)
+    gif(fr, "sprite-stack.gif", k=4, ms=60)
 
     # 6 parallax loop with a walking woman on top
     ls = layers()
