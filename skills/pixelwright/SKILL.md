@@ -64,6 +64,10 @@ Half-vector renders: an image model asked for pixel art often paints some parts 
 Wrong pixel density, or pixel art in only part of the picture: `blocks RENDER [--expect 32x48] [--heatmap H.png] [--fix OUT]` finds the block size from run lengths (the stretches between colour steps are whole multiples of it; when that is only a guess it tries every size 2-32 and keeps the one that holds in the most tiles), then judges each 8x8-block tile: edges on the block lines, blocks of one colour, no gradient inside blocks. Verdict `pixel` (5 % of tiles or fewer fail), `mixed` or `not-pixel`; `--expect` fails when the blocks give another native size. Correcting: `size_mismatch` or `mixed` with small failing patches: `--fix` snaps the whole picture to the found grid (elastic edges for a weak grid), then `fit` or `palette`; big painted areas: `offgrid --fix` (pixelize) or re-render; no size holds anywhere (`not-pixel`, every size over 0.5): re-render, snapping cannot rescue it. On Boogu walk sheets it finds the 4 px grid auto `snap` misses: pass that scale on.
 Top-down: `ysort` (sort offset where a prop meets the ground; `--split` cuts tall or L-shaped props into pieces, `--span` caps a slope's drift, `--overhang` joins arms and canopies to their post, `--float` for hovering ones).
 
+## Studying found pixel art
+
+Learning from art in a folder (wallpapers, downloads, a harvest): `pxw.py find DIR --study STUDY [--move-to DIR/pixel-art --apply]` scores every still and animated GIF/WebP (grid on whole or fractional scales, block purity against screentone, hardness against JPEG tiles; 0.75 threshold), and `--study` snaps each hit back to native pixels (up to 4 frames) with `study.json` (scale, colours, top palette). Then `pxw.py tech STUDY --md techniques.md` measures palette size, ramps and hue shift, outline style (dark or selout), dither, AA, cluster size and contrast, and names the best example of each so a harvest opens those first. photowright's `pixelart` is the same detector for sorting without study copies.
+
 ## Tutorial cards
 
 `pxw.py tutorial card.json out --name X` renders an animated tutorial card (title band, labelled panels that
