@@ -44,6 +44,9 @@ pxw.py parallax <far.png> ... <near.png> <outdir> --width W [--speeds 0,1,2] [--
 pxw.py screen [--native WxH] [--display WxH]... [--tile 16] [--sprite s.png]
 pxw.py rotate <in> <out> --deg D [--pivot X,Y] [--method rotsprite|nearest]
 pxw.py stack <slices.png|dir> <out> [--angles 16] [--shift 0,-1] [--method nearest|rotsprite] [--count N] [--gif G] [--ms 80]
+pxw.py carve <views.png> <slices.png> [--round] [--strip-outline [JUMP]] [--bevel N]
+#   --strip-outline: views with a drawn dark outline (else the model grows a dark shell); --bevel 1: chamfer boxy
+#   corners (not round shapes). Showcase video: 36-56 slices at 4-6x integer scale; 7-9x wobbles.
 pxw.py tileset <in> <outdir> [--cell 8] [--flip] [--columns 16]
 pxw.py crop <in> <out> [--pad N] [--size pow2|WxH] [--anchor bottom|centre]
 pxw.py tile <in> <out> [--band N]
