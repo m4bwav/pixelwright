@@ -2,7 +2,7 @@
 
 Run from the repository root:
     python .github/make_effects.py ../pixelwright.wiki/images/effects
-Needs numpy and Pillow. Writes GIF files into that folder, replacing the ones there.
+Needs numpy and Pillow. Writes GIF files into that folder, overwriting its own and leaving any others.
 """
 import colorsys
 import json
@@ -17,13 +17,102 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_gallery import knight, mushroom  # noqa: E402  same sprites as the README gallery
+from make_gallery import mushroom  # noqa: E402  same sprite as the README gallery
 
 HERE = Path(sys.argv[1] if len(sys.argv) > 1 else "effects").resolve()
 HERE.mkdir(parents=True, exist_ok=True)
 PXW = Path(__file__).resolve().parents[1] / "skills" / "pixelwright" / "scripts" / "pxw.py"
 WORK = Path(tempfile.mkdtemp(prefix="pxw-effects-"))
 BG = (30, 30, 42, 255)
+MIN_SIDE = 384  # every GIF is at least this wide or tall: no postage stamps in the catalog
+
+# The heroine's colours, light from the upper left: ink, hair (3), skin (3), dress (3), belt, boots, eyes.
+INK = [38, 24, 34, 255]
+HAIR = [[96, 52, 34, 255], [150, 86, 48, 255], [196, 128, 70, 255]]
+SKIN = [[198, 128, 104, 255], [238, 178, 146, 255], [255, 216, 186, 255]]
+DRESS = [[34, 74, 120, 255], [52, 112, 170, 255], [96, 160, 214, 255]]
+BELT, BOOT, EYE = [224, 176, 72, 255], [70, 46, 40, 255], [40, 64, 96, 255]
+
+
+def outline(a, ink=INK):
+    """Add a one-pixel ink outline around every opaque shape (4-neighbour), the classic sprite edge."""
+    on = a[..., 3] > 0
+    ring = np.zeros_like(on)
+    ring[1:] |= on[:-1]
+    ring[:-1] |= on[1:]
+    ring[:, 1:] |= on[:, :-1]
+    ring[:, :-1] |= on[:, 1:]
+    a[ring & ~on] = ink
+    return a
+
+
+def woman(lf=0, rf=0, bob=0):
+    """A 32x48 woman in a blue dress: neck row 16, chest row 21, hips row 28.
+
+    lf, rf shift the left and right leg sideways (a stride); bob lifts the body one row for a step."""
+    a = np.zeros((48, 32, 4), np.uint8)
+    yy, xx = np.mgrid[0:48, 0:32]
+    # long hair behind the shoulders
+    back = (((xx - 15.5) / 8.5) ** 2 + ((yy - 10) / 9) ** 2 <= 1) | ((xx >= 8) & (xx <= 23) & (yy >= 10) & (yy <= 22))
+    a[back] = HAIR[0]
+    a[back & (xx < 13)] = HAIR[1]
+    # arms
+    for x0 in (7, 22):
+        a[17:31, x0:x0 + 3] = SKIN[1]
+        a[17:31, x0 + 2 if x0 == 22 else x0] = SKIN[0] if x0 == 22 else SKIN[2]
+    # dress: bodice, belt, flared skirt
+    a[17:27, 10:22] = DRESS[1]
+    a[17:27, 10:13] = DRESS[2]
+    a[17:27, 19:22] = DRESS[0]
+    a[17, 10:22] = DRESS[2]
+    a[27:29, 10:22] = BELT
+    for y in range(29, 40):
+        f = (y - 29) // 3
+        x0, x1 = 10 - f, 22 + f
+        a[y, x0:x1] = DRESS[1]
+        a[y, x0:x0 + 3] = DRESS[2]
+        a[y, x1 - 3:x1] = DRESS[0]
+        a[y, 15:17] = DRESS[0] if y > 31 else DRESS[1]  # a centre fold
+    a[39, 7:25] = DRESS[0]
+    # legs and boots
+    for x0, d, toe in ((12, lf, -1), (17, rf, 1)):
+        x = x0 + d
+        a[40:45, x:x + 3] = SKIN[1]
+        a[40:45, x] = SKIN[2]
+        a[45:48, min(x, x + toe):max(x + 3, x + 3 + toe)] = BOOT
+    # neck and face
+    a[14:17, 14:18] = SKIN[0]
+    face = (((xx - 15.5) / 5.2) ** 2 + ((yy - 9) / 6) ** 2 <= 1)
+    a[face] = SKIN[1]
+    a[face & (xx <= 13) & (yy <= 9)] = SKIN[2]
+    a[face & (xx >= 19)] = SKIN[0]
+    a[9:11, 12] = EYE
+    a[9:11, 18] = EYE
+    a[8, 12] = a[8, 18] = INK
+    a[12, 15:17] = [190, 80, 86, 255]  # mouth
+    a[11, 11] = a[11, 19] = [236, 150, 140, 255]  # blush
+    # fringe over the brow and a parting
+    fringe = (((xx - 15.5) / 6.8) ** 2 + ((yy - 6) / 4.6) ** 2 <= 1) & (yy <= 6)
+    a[fringe] = HAIR[1]
+    a[fringe & (xx <= 13) & (yy <= 4)] = HAIR[2]
+    a[2:5, 16] = HAIR[0]
+    a[7, 10] = a[7, 21] = HAIR[1]
+    a = outline(a)
+    if bob:
+        a = np.concatenate([a[bob:], np.zeros((bob, 32, 4), np.uint8)])
+        a[40:] = outline_legs(lf, rf)[40:]
+    return a
+
+
+def outline_legs(lf, rf):
+    """Legs only, so a bobbing body keeps its feet on the ground."""
+    a = np.zeros((48, 32, 4), np.uint8)
+    for x0, d, toe in ((12, lf, -1), (17, rf, 1)):
+        x = x0 + d
+        a[39:45, x:x + 3] = SKIN[1]
+        a[39:45, x] = SKIN[2]
+        a[45:48, min(x, x + toe):max(x + 3, x + 3 + toe)] = BOOT
+    return outline(a)
 
 
 def pxw(*args):
@@ -59,6 +148,7 @@ def gif(ims, name, k=8, ms=100, bg=BG, pad=2):
     ims = [i.convert("RGBA") for i in ims]
     w = max(i.width for i in ims) + 2 * pad
     h = max(i.height for i in ims) + 2 * pad
+    k = max(k, -(-MIN_SIDE // max(w, h)))
     out = []
     for im in ims:
         c = Image.new("RGBA", (w, h), bg)
@@ -120,7 +210,7 @@ def crate_slices(n=10):
     return out
 
 
-def layers(w=96, h=48):
+def layers(w=192, h=96):
     """Back-to-front parallax layers: sky, far hills, near hills, grass."""
     yy, xx = np.mgrid[0:h, 0:w]
     sky = np.zeros((h, w, 4), np.uint8)
@@ -130,16 +220,20 @@ def layers(w=96, h=48):
     sky[(xx * 7 + yy * 13) % 97 == 0] = [255, 250, 220, 255]
     sky = (sky // 16) * 16  # banded, few colours
     far = np.zeros((h, w, 4), np.uint8)
-    top = (22 + 6 * np.sin(xx * 2 * np.pi / w * 2) + 3 * np.sin(xx * 2 * np.pi / w * 5)).astype(int)
+    u = h / 48
+    top = (u * 22 + u * 6 * np.sin(xx * 2 * np.pi / w * 2) + u * 3 * np.sin(xx * 2 * np.pi / w * 5)).astype(int)
     far[yy >= top] = [70, 80, 140, 255]
     near = np.zeros((h, w, 4), np.uint8)
-    top2 = (32 + 5 * np.sin(xx * 2 * np.pi / w * 3 + 1)).astype(int)
+    top2 = (u * 32 + u * 5 * np.sin(xx * 2 * np.pi / w * 3 + 1)).astype(int)
     near[yy >= top2] = [40, 110, 80, 255]
     near[yy == top2] = [80, 160, 100, 255]
     ground = np.zeros((h, w, 4), np.uint8)
-    ground[yy >= 42] = [60, 40, 30, 255]
-    ground[yy == 42] = [110, 190, 80, 255]
-    ground[(yy == 41) & (xx % 6 == 0)] = [110, 190, 80, 255]
+    g = int(u * 42)
+    ground[yy >= g] = [60, 40, 30, 255]
+    ground[(yy >= g + 2) & ((xx * 5 + yy * 3) % 11 == 0)] = [84, 58, 42, 255]
+    ground[(yy == g) | (yy == g + 1)] = [110, 190, 80, 255]
+    ground[(yy == g - 1) & (xx % 6 == 0)] = [110, 190, 80, 255]
+    ground[(yy == g - 2) & (xx % 12 == 0)] = [150, 220, 110, 255]
     return [save(a, n) for a, n in ((sky, "l0.png"), (far, "l1.png"), (near, "l2.png"), (ground, "l3.png"))]
 
 
@@ -214,19 +308,6 @@ def write_sheet(frames, name):
     return WORK / (name + ".json")
 
 
-def stick(pose):
-    """A 16x24 stick walker: pose = (left foot dx, right foot dx, bob)."""
-    lf, rf, bob = pose
-    im = Image.new("RGBA", (16, 24), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    y0 = 1 + bob
-    d.ellipse((5, y0, 10, y0 + 5), fill=(236, 188, 148, 255), outline=(60, 40, 40, 255))
-    d.rectangle((6, y0 + 6, 9, y0 + 13), fill=(200, 70, 60, 255))
-    d.line((7, y0 + 14, 7 + lf, 23), fill=(56, 92, 168, 255), width=2)
-    d.line((8, y0 + 14, 8 + rf, 23), fill=(36, 60, 120, 255), width=2)
-    return np.asarray(im)
-
-
 def panel(w, h):
     a = np.zeros((h, w, 4), np.uint8)
     a[...] = [70, 60, 90, 255]
@@ -295,20 +376,20 @@ def strike_frames():
 
 def main2():
     # 11 breathe: sleeping loop from a lying-down frame
-    save(np.rot90(knight(), -1).copy(), "prone.png")
+    save(np.rot90(woman(), -1).copy(), "prone.png")
     pxw("breathe", "prone.png", "sleep", "--frames", "8", "--head", "right", "--name", "sleep")
     sl = frames_in(WORK / "sleep", "sleep") or sheet(next((WORK / "sleep").rglob("*.json")))
     gif(sl, "sleep-breathe.gif", k=8, ms=150, bg=(70, 70, 96, 255))
 
     # 12 cycle-mirror: half a walk into a full one
-    half = [stick(p) for p in ((-3, 3, 0), (-1, 1, 1), (1, -1, 0), (3, -3, 1))]
+    half = [woman(*p) for p in ((-3, 3, 0), (-1, 1, 1), (1, -1, 0), (3, -3, 1))]
     pxw("cycle-mirror", write_sheet(half, "half").name, "mirror", "--name", "walk", "--ms", "110")
     full = sheet(next((WORK / "mirror").rglob("walk*.json")))
     pair = []
     for i, f in enumerate(full):
-        c = Image.new("RGBA", (16 * 2 + 6, 24), (0, 0, 0, 0))
+        c = Image.new("RGBA", (32 * 2 + 10, 48), (0, 0, 0, 0))
         c.alpha_composite(Image.fromarray(half[i % len(half)]), (0, 0))
-        c.alpha_composite(f, (22, 0))
+        c.alpha_composite(f, (42, 0))
         pair.append(c)
     gif(pair, "cycle-mirror.gif", k=8, ms=130, bg=(214, 208, 222, 255))
 
@@ -568,9 +649,7 @@ def main3():
 
 
 def main():
-    for p in HERE.glob("*.gif"):
-        p.unlink()
-
+    # Overwrite in place: the catalog also holds GIFs made elsewhere (snow.gif), so never clear the folder.
     # 1 hit flash
     save(slime(), "slime.png")
     pxw("flash", "slime.png", "flash", "--red")
@@ -585,14 +664,14 @@ def main():
     gif(sheet(WORK / "shine" / "gem.json") + [WORK / "gem.png"] * 6, "shine-sweep.gif", k=10, ms=70)
 
     # 3 glitch
-    save(knight(), "knight.png")
-    pxw("glitch", "knight.png", "glitch", "--frames", "10", "--amount", "3", "--seed", "4", "--name", "knight")
-    gif(sheet(WORK / "glitch" / "knight.json") + [WORK / "knight.png"] * 6, "glitch.gif", k=8, ms=70)
+    save(woman(), "woman.png")
+    pxw("glitch", "woman.png", "glitch", "--frames", "10", "--amount", "4", "--seed", "4", "--name", "woman")
+    gif(sheet(WORK / "glitch" / "woman.json") + [WORK / "woman.png"] * 6, "glitch.gif", k=8, ms=70)
 
     # 4 idle breathe
-    pxw("idle-breathe", "knight.png", "idle", "--frames", "8", "--neck-row", "8", "--chest-row", "11",
-        "--hip-row", "15", "--name", "knight")
-    gif(frames_in(WORK / "idle", "knight"), "idle-breathe.gif", k=8, ms=140)
+    pxw("idle-breathe", "woman.png", "idle", "--frames", "8", "--neck-row", "16", "--chest-row", "21",
+        "--hip-row", "28", "--name", "woman")
+    gif(frames_in(WORK / "idle", "woman"), "idle-breathe.gif", k=8, ms=140)
 
     # 5 sprite stack turn
     save(crate_slices(), "house.png")
@@ -608,18 +687,11 @@ def main():
         pass
     gif(fr, "sprite-stack.gif", k=6, ms=90)
 
-    # 6 parallax loop with a walking knight on top
+    # 6 parallax loop with a walking woman on top
     ls = layers()
-    walk = []
-    kn = knight()
-    for f in range(4):  # tiny bob + leg swap so the overlay reads as a walk
-        a = np.zeros((25, 16, 4), np.uint8)
-        a[1 - (f % 2):25 - (f % 2)] = kn
-        if f % 2:
-            a[17:25, 4:7], a[17:25, 9:12] = kn[16:24, 9:12], kn[16:24, 4:7]
-        walk.append(a)
+    walk = [woman(*p) for p in ((-2, 2, 0), (0, 0, 1), (2, -2, 0), (0, 0, 1))]
     save(np.concatenate(walk, 1), "walk.png")
-    pxw("parallax", *[p.name for p in ls], "par", "--width", "96", "--height", "48", "--speeds", "0,1,2,4",
+    pxw("parallax", *[p.name for p in ls], "par", "--width", "192", "--height", "96", "--speeds", "0,1,2,4",
         "--overlay", "walk.png:4", "--delay", "70", "--scale", "1")
     pg = WORK / "par" / "loop.gif"
     raw = Image.open(pg)
@@ -630,7 +702,7 @@ def main():
             raw.seek(raw.tell() + 1)
     except EOFError:
         pass
-    gif(fr, "parallax.gif", k=5, ms=70, pad=0)
+    gif(fr, "parallax.gif", k=3, ms=70, pad=0)
 
     # 7 RotSprite spin, no new colours
     m = np.zeros((32, 32, 4), np.uint8)
@@ -648,21 +720,23 @@ def main():
     gif(lit(nm, WORK / "mush.png"), "normal-map-light.gif", k=8, ms=70, bg=(14, 14, 20, 255))
 
     # 9 palette swaps: same sprite, four palettes
-    pals = [("knight.png", None)]
-    pxw("palette", "knight.png", "k-pico.png", "--palette", "pico-8")
-    pxw("palette", "knight.png", "k-gb.png", "--palette", "gameboy")
-    pxw("swap", "knight.png", "k-dark.png", "--step", "-1")
-    pxw("swap", "knight.png", "k-light.png", "--step", "+1")
+    pals = [("woman.png", None)]
+    pxw("palette", "woman.png", "w-pico.png", "--palette", "pico-8")
+    pxw("palette", "woman.png", "w-gb.png", "--palette", "gameboy")
+    pxw("swap", "woman.png", "w-dark.png", "--step", "-1")
+    pxw("swap", "woman.png", "w-light.png", "--step", "+1")
     hues = []
-    k = knight()
-    for sh in (0.33, 0.66):  # hue rotate the cloth only, a team-colour swap
+    k = woman()
+    for sh in (0.33, 0.66):  # hue rotate the dress only, a team-colour swap
         a = k.copy()
-        cl = (a[..., 0] == 56) & (a[..., 1] == 92)
-        r, g, b = colorsys.hsv_to_rgb((colorsys.rgb_to_hsv(56 / 255, 92 / 255, 168 / 255)[0] + sh) % 1, 0.67, 0.66)
-        a[cl] = [int(r * 255), int(g * 255), int(b * 255), 255]
-        hues.append(save(a, "k-h%d.png" % int(sh * 100)))
-    seq = [WORK / "knight.png", *hues, WORK / "k-pico.png", WORK / "k-gb.png", WORK / "k-dark.png",
-           WORK / "k-light.png"]
+        for c in DRESS:
+            cl = (a[..., :3] == c[:3]).all(-1)
+            hh, ss, vv = colorsys.rgb_to_hsv(*(v / 255 for v in c[:3]))
+            r, g, b = colorsys.hsv_to_rgb((hh + sh) % 1, ss, vv)
+            a[cl] = [int(r * 255), int(g * 255), int(b * 255), 255]
+        hues.append(save(a, "w-h%d.png" % int(sh * 100)))
+    seq = [WORK / "woman.png", *hues, WORK / "w-pico.png", WORK / "w-gb.png", WORK / "w-dark.png",
+           WORK / "w-light.png"]
     gif(seq, "palette-swaps.gif", k=8, ms=500)
 
     # 10 model GIF -> clean pixel animation (before | after)
