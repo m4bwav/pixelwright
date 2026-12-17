@@ -60,6 +60,24 @@ def _labels(codes):
     return sizes
 
 
+def _hue_sat(rgb):
+    """hue in degrees and HSV saturation for an (..., 3) array of 0..255 values"""
+    mx, mn = rgb.max(-1), rgb.min(-1)
+    d = np.where(mx - mn == 0, 1, mx - mn)
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    h = np.where(mx == r, (g - b) / d % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
+    return h, np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-9), 0)
+
+
+SUSPECT_COLOURS = 256      # more distinct colours than this: likely a photo, a scan or a smoothed resize
+
+
+def source_of(path):
+    """one key per source picture: frames saved as name.f003.native.png share name"""
+    import re
+    return re.sub(r"(?:[.]f[0-9]+)?(?:[.]native)?$", "", Path(path).stem)
+
+
 def profile(path):
     im = Image.open(path).convert("RGBA")
     a = np.asarray(im)
@@ -111,15 +129,29 @@ def profile(path):
         n = (~np.isnan(stk)).sum(axis=0)
         nb = np.where(n > 0, np.nansum(stk, axis=0) / np.maximum(n, 1), np.nan)
         ok = edge & ~np.isnan(nb)
-        darker = float((L[ok] < nb[ok] - 0.08).mean()) if ok.any() else 0.0
+        isdark = L < nb - 0.08
+        darker = float(isdark[ok].mean()) if ok.any() else 0.0
+        # selout: the edge is a darker tone of the colour inside it (same hue), not one ink colour, so a lit
+        # side may be lighter; count edge pixels that are darker AND within 30 degrees of their inner hue
+        Cp = np.pad(np.where(inner[..., None], rgb, 0).astype(np.float64), ((1, 1), (1, 1), (0, 0)))
+        csum = Cp[:-2, 1:-1] + Cp[2:, 1:-1] + Cp[1:-1, :-2] + Cp[1:-1, 2:]
+        nrgb = csum / np.maximum(n, 1)[..., None]
+        h1, s1 = _hue_sat(rgb.astype(np.float64))
+        h2, s2 = _hue_sat(nrgb)
+        dh = np.abs((h1 - h2 + 180) % 360 - 180)
+        tone = isdark & (s1 > 0.12) & (s2 > 0.12) & (dh < 30)
+        same_hue = float(tone[ok].mean()) if ok.any() else 0.0
         ecols, ecnt = np.unique(codes[edge], return_counts=True)
         top = ecnt.max() / ecnt.sum()
         style = "none"
-        if darker > 0.6:
-            style = "single dark outline" if top > 0.6 else "selective outline (selout)"
+        if darker > 0.6 and top > 0.6:
+            style = "single dark outline"
+        elif same_hue > 0.35 and top <= 0.6:
+            style = "selective outline (selout)"
         elif darker > 0.3:
             style = "partial outline"
-        outline.update(darker_share=round(darker, 3), main_colour_share=round(float(top), 3), style=style)
+        outline.update(darker_share=round(darker, 3), same_hue_darker=round(same_hue, 3),
+                       main_colour_share=round(float(top), 3), style=style)
 
     # dither: 2x2 windows a-b / b-a with a != b
     c = codes
@@ -140,7 +172,8 @@ def profile(path):
         "ramps": ramps[:6], "ramp_count": len(ramps),
         "mean_hue_shift": round(st.mean(r["hue_shift"] for r in ramps), 1) if ramps else None,
         "outline": outline, "dither": round(dither, 4), "aa": round(aa, 3),
-        "clusters": {"mean_size": round(float(sizes.mean()), 1), "orphans": round(float((sizes == 1).mean()), 3)},
+        "clusters": {"mean_size": round(float(sizes.mean()), 1) if len(sizes) else 0.0,
+                     "orphans": round(float((sizes == 1).mean()), 3) if len(sizes) else 0.0},
         "contrast": {"L_range": round(float(L[fg].max() - L[fg].min()), 3) if fg.any() else 0,
                      "dark": round(float((L[fg] < 0.15).mean()), 3) if fg.any() else 0,
                      "light": round(float((L[fg] > 0.85).mean()), 3) if fg.any() else 0},
@@ -156,9 +189,20 @@ def files(paths):
 
 
 def aggregate(rows):
-    ok = [r for r in rows if "error" not in r]
-    if not ok:
+    """medians and best examples over sources, not frames: each animation counts once (its first frame for the
+    medians, its strongest frame for a best-example list), and pictures with more than SUSPECT_COLOURS colours
+    are set aside, since they are rarely native pixel art"""
+    good = [r for r in rows if "error" not in r]
+    if not good:
         return {}
+    suspect = {source_of(r["path"]) for r in good if r["palette"]["colours"] > SUSPECT_COLOURS}
+    good = [r for r in good if source_of(r["path"]) not in suspect]
+    first = {}
+    for r in good:
+        first.setdefault(source_of(r["path"]), r)
+    ok = list(first.values())
+    if not ok:
+        return {"images": 0, "frames": 0, "suspect_sources": len(suspect)}
 
     def med(get):
         v = [x for x in (get(r) for r in ok) if x is not None]
@@ -168,10 +212,16 @@ def aggregate(rows):
     for r in ok:
         styles[r["outline"].get("style", "n/a")] = styles.get(r["outline"].get("style", "n/a"), 0) + 1
 
-    def top(key, n=5):
-        return [Path(r["path"]).name for r in sorted(ok, key=key, reverse=True)[:n]]
+    def top(key, n=5, keep=lambda r: True):
+        out, seen = [], set()
+        for r in sorted((r for r in good if keep(r)), key=key, reverse=True):
+            k = source_of(r["path"])
+            if k not in seen:
+                seen.add(k)
+                out.append(Path(r["path"]).name)
+        return out[:n]
     return {
-        "images": len(ok),
+        "images": len(ok), "frames": len(good), "suspect_sources": len(suspect),
         "colours": med(lambda r: r["palette"]["colours"]),
         "cover90": med(lambda r: r["palette"]["cover90"]),
         "ramp_length": med(lambda r: st.mean(x["length"] for x in r["ramps"]) if r["ramps"] else None),
@@ -183,14 +233,16 @@ def aggregate(rows):
             "hue_shifted_ramps": top(lambda r: r["mean_hue_shift"] or -1e9),
             "dithering": top(lambda r: r["dither"]),
             "anti_aliasing": top(lambda r: r["aa"]),
-            "tight_palette": top(lambda r: -r["palette"]["colours"]),
-            "selout": [Path(r["path"]).name for r in ok if "selout" in r["outline"].get("style", "")][:5],
+            "tight_palette": top(lambda r: -r["palette"]["colours"], keep=lambda r: r["palette"]["colours"] >= 4),
+            "selout": top(lambda r: r["outline"].get("same_hue_darker", 0),
+                          keep=lambda r: "selout" in r["outline"].get("style", "")),
         },
     }
 
 
 def to_md(agg, rows):
-    out = ["# Pixel-art technique profile", "", f"{agg.get('images', 0)} images measured by pxtech.py.", "",
+    out = ["# Pixel-art technique profile", "", (f"{agg.get('images', 0)} pictures measured by pxtech.py ({agg.get('frames', 0)} frames; "
+            f"{agg.get('suspect_sources', 0)} set aside with over {SUSPECT_COLOURS} colours)."), "",
            "| Measure | Median | Range |", "|---|---|---|"]
     for k in ("colours", "cover90", "ramp_length", "hue_shift", "dither", "aa", "cluster_size"):
         v = agg.get(k)

@@ -3389,6 +3389,42 @@ class FindTechTest(unittest.TestCase):
             self.assertGreater(prof["dither"], 0.01)
             self.assertGreater(prof["palette"]["colours"], 3)
 
+    def test_tech_selout_and_sources(self):
+        """a sprite edged in darker tones of its own fills (lit side lighter) reads as selout; frames of one
+        animation count once and fill one best-example slot; a many-colour picture is set aside"""
+        import json as _j
+        import subprocess
+        import tempfile
+        import numpy as np
+        from PIL import Image
+        scripts = Path(__file__).resolve().parent.parent / "skills" / "pixelwright" / "scripts"
+        a = np.zeros((32, 32, 4), np.uint8)
+        fills = [((200, 60, 60), (120, 30, 30)), ((60, 160, 70), (30, 90, 35))]
+        for i, (fill, dark) in enumerate(fills):
+            x0 = 2 + i * 15
+            a[4:28, x0:x0 + 13] = (*dark, 255)                    # edge: a darker tone of the fill
+            a[5:27, x0 + 1:x0 + 12] = (*fill, 255)
+            a[4, x0 + 2:x0 + 11] = (*[min(255, c + 50) for c in fill], 255)   # lit top edge: lighter
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            for f in range(3):
+                Image.fromarray(a).save(td / f"anim.f00{f}.native.png")
+            y, x = np.mgrid[0:64, 0:64]
+            many = np.stack([x * 4, y * 4, (x * y) % 256], -1).astype(np.uint8)
+            Image.fromarray(many).save(td / "photo.native.png")
+            r = subprocess.run([sys.executable, str(scripts / "pxw.py"), "tech", str(td / "anim.f000.native.png")],
+                               capture_output=True, text=True)
+            self.assertIn("selout", _j.loads(r.stdout)["profile"]["outline"]["style"])
+            r = subprocess.run([sys.executable, str(scripts / "pxw.py"), "tech", str(td)],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            agg = _j.loads(r.stdout)
+            agg = agg.get("aggregate", agg)
+            self.assertEqual(agg["images"], 1)
+            self.assertEqual(agg["frames"], 3)
+            self.assertEqual(agg["suspect_sources"], 1)
+            self.assertEqual(len(agg["best_examples"]["selout"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
