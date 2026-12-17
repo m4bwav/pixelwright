@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261217-37 · 2026-12-17 · 1.35.0: `tech` counts sources, sets non-pixel pictures aside, finds selout
+- because: the first `tech` run over a 168-file wallpaper folder (405 study frames) gave best-example lists filled with frames of one GIF, a 1-colour blank frame as the "tight palette" pick, a greyscale photo as the top anti-aliasing example, and selout once in 495 images. Harvest note: ai-docs/notes/2026-12-17-pixelart-techniques-harvest.md.
+- medians and best examples now count each source picture once (frames `name.fNNN.native.png` share a source); pictures with over 256 colours are set aside and counted (`suspect_sources`); the tight-palette list needs 4+ colours; selout is an edge that is darker than the fill inside it and within 30 degrees of its hue (`same_hue_darker`), so a lighter lit side no longer hides it; empty foregrounds no longer warn.
+- files: pxtech.py, pxw.py (VERSION), plugin.json, tests/test_pxw.py (test_tech_selout_and_sources).
 ### C-20261217-36 · 2026-12-17 · 1.34.0: `carve --bevel`, `--strip-outline`, overhang colour fix; denser 3D examples
 - because: danielwh2/sprite-stacking rescan (harvest 2026-12-17). Measured on five ground-truth shapes (technique-harvest tests/sprite-stacking/measure2.py): carve now paints a voxel only from a view that can see it, so a footing under an eave no longer takes the roof colour (correct surface colour: lamp 0.872 -> 1.0, balloon 0.955 -> 1.0, others unchanged); `--strip-outline` makes outlined views carve exactly like clean ones on all five (without it the model comes out one voxel too big each way); `--bevel 1` removes only box corners (car 36 voxels, IoU 0.993).
 - changed: pxw.py carve (`--bevel N`, `--strip-outline [JUMP]`, occlusion-aware painting), pixelwright-make SKILL.md, wiki catalog GIFs sprite-stack and carve-stack rebuilt denser (cottage 36 px x 34 slices, tower 40 px views, 48 angles) by .github/make_effects.py.
