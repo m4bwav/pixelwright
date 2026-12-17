@@ -1193,6 +1193,37 @@ class TestStack(Base):
         inner = body & ~ring
         self.assertFalse((ring[1:-1, 1:-1] & inner[:-2, 1:-1] & inner[2:, 1:-1] & inner[1:-1, :-2] & inner[1:-1, 2:]).any())
 
+    def test_carve_overhang_hides_footing_from_top(self):
+        # wide red roof slab over a narrower grey post with a grey footing under the eave
+        roof, grey = [200, 40, 40], [120, 120, 120]
+        top = np.zeros((10, 10, 4), np.uint8); top[:] = roof + [255]
+        side = np.zeros((8, 10, 4), np.uint8)
+        side[0:2] = roof + [255]; side[2:7, 3:7] = grey + [255]; side[7, 1:9] = grey + [255]
+        sl, vol = pxw.carve_views(top, side, side, side)
+        foot = sl[0]
+        self.assertTrue((foot[..., 3] > 0).any())
+        opaque = foot[foot[..., 3] > 0][:, :3]
+        self.assertFalse((opaque == roof).all(-1).any())  # the footing is never painted with the roof
+
+    def test_carve_bevel_cuts_box_corners_but_keeps_walls_and_a_thin_antenna(self):
+        vol = np.zeros((14, 12, 12), bool)
+        vol[0:10, 1:11, 1:11] = True        # 10x10x10 box
+        vol[10:14, 5:7, 5:7] = True         # 2x2 antenna on top
+        out = pxw._bevel_corners(vol, 1)
+        self.assertFalse(out[0, 1, 1] or out[9, 10, 10])   # outer corners gone
+        self.assertTrue(out[5, 1, 5] and out[0, 5, 5])     # wall middles stay
+        self.assertTrue(out[13, 5:7, 5:7].all())           # antenna tip stays
+        self.assertEqual(int((vol & ~out).sum()), 8)       # only the eight corners
+
+    def test_carve_strip_outline_drops_dark_border_not_dark_solid(self):
+        img = np.zeros((12, 20, 4), np.uint8)
+        img[1:11, 1:9] = [30, 20, 30, 255]; img[2:10, 2:8] = [200, 180, 150, 255]  # outlined light part
+        img[1:11, 11:19] = [35, 35, 40, 255]                                         # solid dark tyre
+        out, n = pxw._strip_outline(img)
+        self.assertEqual(n, 32)                                                      # the light part's whole ring
+        self.assertFalse(out[1, 1:9, 3].any() or out[1:11, 1, 3].any())
+        self.assertTrue((out[1:11, 11:19, 3] == 255).all())                          # tyre intact
+
     def test_carve_round_leaves_a_square_base_square(self):
         # square base 8x8 two tall, round-able 4x4 column above it
         top = np.full((8, 8, 3), 255, np.uint8); top[:] = [90, 90, 90]

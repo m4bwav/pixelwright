@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261217-36 · 2026-12-17 · 1.34.0: `carve --bevel`, `--strip-outline`, overhang colour fix; denser 3D examples
+- because: danielwh2/sprite-stacking rescan (harvest 2026-12-17). Measured on five ground-truth shapes (technique-harvest tests/sprite-stacking/measure2.py): carve now paints a voxel only from a view that can see it, so a footing under an eave no longer takes the roof colour (correct surface colour: lamp 0.872 -> 1.0, balloon 0.955 -> 1.0, others unchanged); `--strip-outline` makes outlined views carve exactly like clean ones on all five (without it the model comes out one voxel too big each way); `--bevel 1` removes only box corners (car 36 voxels, IoU 0.993).
+- changed: pxw.py carve (`--bevel N`, `--strip-outline [JUMP]`, occlusion-aware painting), pixelwright-make SKILL.md, wiki catalog GIFs sprite-stack and carve-stack rebuilt denser (cottage 36 px x 34 slices, tower 40 px views, 48 angles) by .github/make_effects.py.
+- tests: test_carve_overhang_hides_footing_from_top, test_carve_bevel_cuts_box_corners_but_keeps_walls_and_a_thin_antenna, test_carve_strip_outline_drops_dark_border_not_dark_solid.
+
 ### C-20261217-35 · 2026-12-17 · 1.33.1: `find` 1x route tightened; report JSON fixed
 - because: the full wallpaper run (photowright 0.31.1) showed the 1x route passing ink drawings, comics and flags, and the report crashed on numpy bools.
 - 1x art needs a long edge of 512 px or less, edge hardness 0.85+ and 64 or fewer colours for full score; scores are plain floats.
