@@ -49,6 +49,10 @@ still's own palette plus the brief's declared extra colours, so a frame can neve
 
 Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, which prints argparse's usage text):
   make    <recipe.json> <outdir> [--root DIR] [--no-aw]      the whole make pipeline from one recipe, then gates
+  find    <dir|file>... [--threshold 0.75] [--study DIR] [--move-to DIR --apply] [--report r.json]  pixel art
+                                                             in a folder (stills, GIF/WebP); --study snaps hits to native
+  tech    <native.png|dir>... [--json J] [--md M]           techniques off finished art: palette, ramps + hue
+                                                             shift, outline/selout, dither, AA, clusters, contrast
   snap    <in.png> <out.png> [--scale S] [--offset X,Y] [--elastic auto|on|off]  detect the pixel grid; one
                                                              pixel per block (mode); elastic walks drifting grids
   intact  <still.png> <frames...> [--mass 0.25]   frames of one figure stay whole: no loose limb, no doubled arm
@@ -158,7 +162,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.32.0"
+VERSION = "1.33.0"
 
 try:
     import numpy as np
@@ -10907,6 +10911,12 @@ def cmd_screen(a):
 
 
 
+def _delegate(mod, rest):
+    """find and tech live in their own modules beside pxw.py (pxfind.py, pxtech.py); same JSON contract."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    __import__(mod).main(rest)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="pxw.py", description=__doc__.split("\n")[0])
     p.add_argument("--version", action="version", version=VERSION)
@@ -10917,6 +10927,11 @@ def main(argv=None):
     c.add_argument("--root", default=".")
     c.add_argument("--no-aw", action="store_true")
     c.set_defaults(fn=cmd_make)
+    for name, mod, hlp in (("find", "pxfind", "find pixel art in folders; --study writes native-pixel copies"),
+                           ("tech", "pxtech", "read techniques (palette, ramps, outline, dither, AA) off native art")):
+        c = sub.add_parser(name, help=hlp, add_help=False)
+        c.add_argument("rest", nargs=argparse.REMAINDER)
+        c.set_defaults(fn=lambda a, mod=mod: _delegate(mod, a.rest))
     c = sub.add_parser("snap")
     c.add_argument("input")
     c.add_argument("out")

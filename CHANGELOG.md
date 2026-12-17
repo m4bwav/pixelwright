@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261217-34 · 2026-12-17 · 1.33.0: `find` (pixel art in a folder, study copies at native size) and `tech` (techniques read off finished art)
+- because: user request: pixel art sorted out of a wallpaper folder for a later technique harvest; photowright got the sorter (`pixelart`), pixelwright the study side.
+- New `find PATHS [--threshold 0.75] [--study DIR] [--move-to DIR --apply] [--report R]` (pxfind.py): the photowright detector (calibrated on 600 real wallpapers: hits 0.82-1.0, best false positive 0.66) plus `--study`, which snaps hits to native pixels with `snap_with_fallback`. New `tech PATHS [--json J] [--md M]` (pxtech.py): palette and 90% cover, hue-family ramps with hue shift toward yellow in the lights, outline style (single dark vs selout), checkerboard dither share, AA share, cluster size and orphans, value contrast; aggregate with best examples per technique.
+- files: pxfind.py, pxtech.py, pxw.py (find/tech delegates, help, VERSION), tests/test_pxw.py (FindTechTest), skills/pixelwright/SKILL.md, plugin.json.
+
 ### C-20261215-33 · 2026-12-15 · 1.32.0: `touchup` (a human's hand edit read back as rules)
 - because: user request (harvest touchup); an independent re-run found that the alignment shift dropped agent pixels it pushed off the canvas, so edge strays went uncounted (1 of 4 on a held-out sprite with edge strays).
 - New `touchup AGENT HUMAN [--shift 2] [--top 8] [--diff D]`: aligns (mirror, shift), sorts changed pixels into removed, added and recoloured, lists colour swaps, orphans cleared, rim share and regions. Pixels the alignment shifts out of frame count in the alignment score, as `removed`, as `orphans_cleared` when lone, and are reported as `off_canvas`.

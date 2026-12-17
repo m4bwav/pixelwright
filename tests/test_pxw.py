@@ -3339,5 +3339,56 @@ class ClustersTest(unittest.TestCase):
         self.assertGreater(c[21:47, 14:27, 3].min(), 127)   # robe kept
         self.assertLess(c[55, 4:8, 3].max(), 128)           # floor shadow beside the feet cleared
 
+class FindTechTest(unittest.TestCase):
+    """find spots a nearest-upscaled sprite and ignores a noisy gradient; --study gives it back at native size;
+    tech sees the dark outline, a checkerboard dither patch and a hue-shifted ramp."""
+
+    def _sprite(self):
+        import numpy as np
+        a = np.zeros((40, 40, 4), np.uint8)
+        a[4:36, 4:36] = (20, 20, 40, 255)                        # dark outline ring
+        ramp = [(60, 40, 120), (120, 60, 110), (190, 110, 90), (250, 200, 120)]   # purple shadows -> warm lights
+        for i, c in enumerate(ramp):
+            a[5:35, 5 + i * 7:12 + i * 7] = (*c, 255)
+        yy, xx = np.mgrid[20:30, 6:16]                           # dither: a two-colour checkerboard patch
+        a[20:30, 6:16, :3] = np.where(((xx + yy) % 2 == 0)[..., None], (250, 200, 120), (60, 40, 120))
+        return a
+
+    def test_find_study_tech(self):
+        import json as _j
+        import subprocess
+        import tempfile
+        import numpy as np
+        from PIL import Image
+        scripts = Path(__file__).resolve().parent.parent / "skills" / "pixelwright" / "scripts"
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            src = td / "src"
+            src.mkdir()
+            sp = self._sprite()
+            big = np.repeat(np.repeat(sp, 4, 0), 4, 1)
+            bg = np.zeros(big.shape, np.uint8)
+            bg[..., 3] = 255
+            bg[..., :3] = 90
+            bg[big[..., 3] > 0] = big[big[..., 3] > 0]
+            Image.fromarray(bg[..., :3]).save(src / "art.png")
+            y, x = np.mgrid[0:400, 0:600]
+            g = np.stack([x * 0.4, y * 0.6, (x + y) * 0.2], -1) + np.random.default_rng(1).normal(0, 6, (400, 600, 3))
+            Image.fromarray(np.clip(g, 0, 255).astype(np.uint8)).save(src / "photo.png")
+            r = subprocess.run([sys.executable, str(scripts / "pxw.py"), "find", str(src), "--study", str(td / "st")],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            res = _j.loads(r.stdout)
+            self.assertEqual([Path(i["path"]).name for i in res["items"]], ["art.png"])
+            self.assertEqual(res["items"][0]["study"], [40, 40])
+            Image.fromarray(sp).save(td / "sprite.png")
+            r = subprocess.run([sys.executable, str(scripts / "pxw.py"), "tech", str(td / "sprite.png")],
+                               capture_output=True, text=True)
+            prof = _j.loads(r.stdout)["profile"]
+            self.assertIn("outline", prof["outline"]["style"])
+            self.assertGreater(prof["dither"], 0.01)
+            self.assertGreater(prof["palette"]["colours"], 3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
