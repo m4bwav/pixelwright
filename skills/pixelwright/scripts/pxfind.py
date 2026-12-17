@@ -22,7 +22,8 @@ EXTS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".tif", ".tif
 CROP = 768          # analyse at most this many px per side (centre crop, full resolution: no resampling)
 MAX_K = 16
 FRAC_MIN = 0.15     # share of edge-profile power in one period's peak that counts as a grid
-NATIVE_MAX = 1024    # long edge above this: only the upscaled (grid) test can say yes
+NATIVE_MAX = 512     # long edge above this: only the upscaled (grid) test can say yes (1x hits above it were
+                     # nearly all ink drawings, comics and flags in a 32k-wallpaper run)
 
 
 def _frames(im, n=4):
@@ -177,6 +178,8 @@ def score_array(a, full_size=None):
     s = 0.40 * _colour_term(colours) + 0.30 * hardness + 0.30 * min(1.0, equal / 0.6)
     if hardness < 0.6:                                 # soft steps everywhere: anti-aliased or painted
         s *= 0.6
+    if hardness < 0.85 or colours > 64:               # 1x needs crisp edges and a small palette to count
+        s *= 0.75
     return {"score": round(s * 0.95, 3), "kind": "native", "scale": 1, "grid": round(grid, 3),
             "colours95": colours, "flat": round(equal, 3), "hardness": round(hardness, 3)}
 
@@ -271,6 +274,7 @@ def main(argv=None):
             r = score_file(f)
         except Exception as e:  # noqa: BLE001 - a bad file is reported, the rest finish
             r = {"score": 0.0, "kind": "error", "error": str(e)[:200]}
+        r["score"] = float(r["score"])
         r.update(path=str(f), root=str(root))
         rows.append(r)
         if r["score"] >= a.threshold:
