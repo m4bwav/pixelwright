@@ -9,6 +9,7 @@ later session can read techniques (palette size, ramps, outlines, dithering, fra
 
   python pxfind.py <dir-or-file>... [--threshold 0.75] [--study DIR] [--move-to DIR --apply] [--report r.json]
 """
+# harvestwright: pixelart-neon-rain local private folder - 2026-12-18 (video frames; written fresh)
 import argparse
 import json
 import shutil
