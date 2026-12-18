@@ -1,4 +1,5 @@
-"""pxfind reads videos as well as stills (a 2026-12 wallpaper run skipped every mp4)."""
+"""harvestwright: pixelart-neon-rain local private folder - 2026-12-18 (video frames; written fresh)
+pxfind reads videos as well as stills (a 2026-12 wallpaper run skipped every mp4)."""
 import contextlib
 import io
 import json
