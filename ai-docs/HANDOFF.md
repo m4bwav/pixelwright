@@ -2,6 +2,14 @@
 
 ## Pixel-art technique harvest (2026-12-17)
 
+1.38.0 (PR #168) closed every open line for the wallpaper source: eleven new effects (foam, bolt, dissolve, wipe,
+relight, mirror, billow, stipple, bokeh, sway; glint scan) plus `snow --wobble` and `glitch --split`. Log:
+`log/2026-12-17-motion-effects-2.md`. Left: bolt, dissolve, relight, bokeh, wobble and split were not measured
+against a real piece (no clean piece found); measure them when one turns up. The source is closed unless Mark
+points at another piece.
+
+Earlier:
+
 1.35.0 and 1.36.0 measured stills only and missed what moves. After Mark pointed at a spinning moon and lava-lamp
 crystals, 1.37.0 added `spin`, `flow` and `tech --sheets` (PR #166). A read of every animated piece found 10 effects
 pixelwright lacks; they are `left:` lines in harvest-local/candidates/local-pixelart-motion.md. Next:
