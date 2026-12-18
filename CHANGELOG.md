@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261217-39 · 2026-12-17 · 1.37.0: `spin` and `flow` effects; `tech --sheets` to look at every animated piece
+- because: harvest items pixelart-sphere-spin, pixelart-lava-flow and pixelart-motion-sheets (local folder). The first pass over the wallpaper corpus measured numbers only and missed a spinning moon, a turning galaxy and lava-lamp crystals that Mark pointed out; per-frame measures cannot see motion.
+- `spin`: a ball turns on its vertical axis; front unwrapped by longitude, far side mirrored, loops in one turn. Against true sphere renders (held-out seeds): 72.6% of ball pixels right, vs 16.7% for `scroll` and 15.3% for a still.
+- `flow`: lava-lamp blobs inside a region from crossing travelling waves plus the painted value, cut into the region's own colours with a light 4x4 dither; outline and highlight stay. Held-out crystal: 31.3% of pixels change per eighth of a loop vs 35.2% in the real piece (before: none).
+- `tech --sheets DIR`: contact sheets of every animated source, 4 frames and a red map of every pixel that moves; `animated_sources` in the aggregate. A tilted disc turning (a galaxy) is `rotate` with `plane` (effects.md now says so).
+- files: pxw.py (fx_spin, fx_flow, VERSION), pxtech.py, pixelwright-animate/references/effects.md, plugin.json, tests/test_pxw.py.
 ### C-20261217-38 · 2026-12-17 · 1.36.0: `tech` measures hue shift per ramp step
 - because: harvest item pixelart-hue-step (local folder). artwright-pixel says ramps hue-shift "up to about 20 degrees a step", and `tech` grouped colours into 30-degree families, so it could not test that. Harvest note: ai-docs/notes/2026-12-17-pixelart-techniques-harvest.md.
 - each coloured palette entry is linked to its nearest darker neighbour (hue, value, saturation; within 60 degrees); `hue_step` per picture gives the median step, the largest and the share over 20 degrees; the aggregate reports both medians. On 108 wallpaper pieces split in two halves: median step 6.2 and 6.8 degrees, 14.8% and 16.7% of steps over 20.

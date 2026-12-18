@@ -232,6 +232,8 @@ class TestEffects(Base):
                      "curve": [1, 0.7, 0.3, 0]},
             "fill": {"effect": "fill", "region": "cells", "hot": [255, 240, 200], "curve": [0, 0.4, 0.8, 1]},
             "scroll": {"effect": "scroll", "region": "belt", "period": 4, "curve": [0, 0.25, 0.5, 0.75]},
+            "spin": {"effect": "spin", "region": "body", "curve": [0, 0.25, 0.5, 0.75]},
+            "flow": {"effect": "flow", "region": "body", "scale": 4, "curve": [0, 0.25, 0.5, 0.75]},
         }
         for name, t in tracks.items():
             with self.subTest(name):
@@ -250,6 +252,20 @@ class TestEffects(Base):
         # content only changes phase: the belt keeps the same colour counts
         belt = s.regions["belt"]
         self.assertEqual(sorted(map(tuple, frames[1][belt].tolist())), sorted(map(tuple, self.still[belt].tolist())))
+
+    def test_spin_full_turn_returns_to_still(self):
+        anim = {"frames": 5, "tracks": [{"effect": "spin", "region": "body", "curve": [0, 0.25, 0.5, 0.75, 1.0]}]}
+        s, frames = self.make(anim)
+        self.assertTrue((frames[0] == self.still).all())
+        self.assertTrue((frames[4] == self.still).all())
+        self.assertFalse((frames[2] == self.still).all())
+
+    def test_flow_loops_and_moves(self):
+        anim = {"frames": 5, "tracks": [{"effect": "flow", "region": "body", "scale": 4,
+                                         "curve": [0, 0.25, 0.5, 0.75, 1.0]}]}
+        s, frames = self.make(anim)
+        self.assertTrue((frames[0] == frames[4]).all())
+        self.assertFalse((frames[0] == frames[2]).all())
 
     def test_shift_moves_part_whole_pixels(self):
         anim = {"frames": 3, "tracks": [{"effect": "shift", "part": "arm", "region": "armzone", "by": [0, -2],
@@ -3424,6 +3440,12 @@ class FindTechTest(unittest.TestCase):
             self.assertEqual(agg["frames"], 3)
             self.assertEqual(agg["suspect_sources"], 1)
             self.assertEqual(len(agg["best_examples"]["selout"]), 1)
+            self.assertEqual(agg["animated_sources"], 0)          # three identical frames: no motion
+            r = subprocess.run([sys.executable, str(scripts / "pxw.py"), "tech", str(td), "--sheets", str(td / "sh")],
+                               capture_output=True, text=True)
+            sh = _j.loads(r.stdout)["sheets"]
+            self.assertEqual([x["sources"] for x in sh], [["anim"]])
+            self.assertTrue(Path(sh[0]["sheet"]).exists())
 
     def test_tech_hue_step(self):
         """a ramp of 4 colours stepping 10 degrees each reads 10 per step, none over 20; a 40-degree jump
