@@ -60,7 +60,7 @@ Effects from one still (frames briefs and commands):
 | ![snow under a lamp](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/snow.gif) |
 | `pxw.py snow out --bg street.png --light 43,8,40,40,8` ([recipe](https://github.com/m4bwav/pixelwright/wiki/Recipes#snow-that-only-shows-in-the-light)) |
 
-Scene loops new in 1.37 and 1.38, 24 frames at 20 fps ([Effects catalog](https://github.com/m4bwav/pixelwright/wiki/Effects-Catalog#32-a-moon-turns), sections 32 to 45):
+Scene loops new in 1.37 to 1.39, 24 frames at 20 fps ([Effects catalog](https://github.com/m4bwav/pixelwright/wiki/Effects-Catalog#32-a-moon-turns), sections 32 to 46):
 
 | `spin`: a moon turns | `flow`: light in a crystal | `foam`: rapids round rocks | `bolt`: lightning |
 |:---:|:---:|:---:|:---:|
@@ -73,6 +73,11 @@ Scene loops new in 1.37 and 1.38, 24 frames at 20 fps ([Effects catalog](https:/
 | `dissolve` and back | `stipple`: a spirit of dots | `bokeh` in a forest | `wipe`: block transition |
 |:---:|:---:|:---:|:---:|
 | ![dissolve` and back](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/dissolve.gif) | ![a spirit of dots](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/stipple-spirit.gif) | ![bokeh` in a forest](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/bokeh.gif) | ![block transition](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/block-wipe.gif) |
+
+| `neonrain`: neon city in the rain (1.39) |
+|:---:|
+| ![neon rain into a mirrored pool](https://raw.githubusercontent.com/wiki/m4bwav/pixelwright/images/effects/neon-rain.gif) |
+| `pxw.py neonrain out --bg city.png --floor 34` ([catalog](https://github.com/m4bwav/pixelwright/wiki/Effects-Catalog#46-neon-rain-into-a-mirrored-pool)) |
 
 ## Teach it in a card
 

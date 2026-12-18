@@ -1,4 +1,4 @@
-"""Rebuild the wiki Effects Catalog: forty-five animated GIFs, every one drawn here in code and run through pxw.py.
+"""Rebuild the wiki Effects Catalog: forty-six animated GIFs, every one drawn here in code and run through pxw.py.
 
 Run from the repository root:
     python .github/make_effects.py ../pixelwright.wiki/images/effects
@@ -835,6 +835,29 @@ def wheat():
     return a
 
 
+def neon_city():
+    """A night street of dark blocks hung with neon signs: the scene neonrain mirrors into its pool."""
+    h, w = 52, 96
+    a = np.zeros((h, w, 4), np.uint8)
+    a[:] = [14, 12, 28, 255]
+    for y in range(34):  # sky fades to a violet haze at the skyline
+        t = y / 33
+        a[y, :, :3] = [int(14 + 22 * t), int(12 + 6 * t), int(28 + 26 * t)]
+    for x0, x1, top, c in ((0, 18, 8, (26, 22, 40)), (18, 34, 16, (32, 26, 48)), (34, 52, 4, (24, 20, 38)),
+                           (52, 66, 12, (30, 24, 44)), (66, 82, 6, (26, 22, 42)), (82, 96, 14, (32, 26, 48))):
+        a[top:34, x0:x1, :3] = c
+        for yy in range(top + 3, 32, 4):  # dim windows
+            for xx in range(x0 + 2, x1 - 2, 4):
+                if (xx * 7 + yy * 3) % 5 == 0:
+                    a[yy, xx, :3] = (60, 54, 86)
+    signs = [((10, 4, 13, 14), (255, 60, 170)), ((20, 22, 30, 24), (60, 230, 255)), ((37, 10, 49, 12), (255, 200, 60)),
+             ((55, 18, 57, 28), (120, 255, 120)), ((69, 10, 79, 13), (190, 90, 255)), ((85, 20, 93, 22), (255, 110, 60))]
+    for (x0, y0, x1, y1), c in signs:
+        a[y0:y1, x0:x1, :3] = c
+    a[34:, :, :3] = (10, 10, 20)  # wet street: neonrain fills it with the mirrored signs
+    return a
+
+
 def main4():
     n = 24
     loop = [i / n for i in range(n)]
@@ -915,6 +938,11 @@ def main4():
     # 45 glitch with an RGB split
     pxw_any("glitch", "woman.png", "gl-split", "--split", "1", "--frames", "16", "--amount", "3", "--seed", "2", "--name", "woman")
     gif(sheet(WORK / "gl-split" / "woman.json") + [WORK / "woman.png"] * 8, "glitch-split.gif", k=10, ms=FPS_MS + 10)
+    # 46 neonrain: multicolour rain into a pool that mirrors the signs (1.39)
+    save(neon_city(), "neon-city.png")
+    pxw_any("neonrain", "neonrain", "--bg", "neon-city.png", "--floor", "34", "--drops", "100", "--depth", "1",
+            "--seed", "3", "--scale", "1")
+    gif(gifframes(WORK / "neonrain" / "loop.gif"), "neon-rain.gif", k=6, ms=60, pad=0)
 
 
 def main3():

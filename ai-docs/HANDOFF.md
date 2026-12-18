@@ -1,5 +1,7 @@
 # pixelwright handoff
 
+2026-12-18 later: `neonrain` is in the wiki Effects Catalog (section 46), Gallery, Recipes and README. Log: ai-docs/log/2026-12-18-gallery-neonrain.md. The wallpaper harvest has no open lines; next work only if Mark points at a new piece.
+
 2026-12-18: 1.39.0 `neonrain` (multicolour rain into mirrored colour pools, adopt-partly) and `find` reads videos. 6 pixel-art videos added to the private folder. Open: neonrain pool denser under objects plus sideways glow smear; wider rain palette. Nothing waits on Mark. Log: ai-docs/log/2026-12-18-video-miss-neonrain.md.
 
 ## Gallery (2026-12-17)
