@@ -32,7 +32,14 @@ and names the better key, when the subject comes too close to the background.
   it grows only through channels 3 px wide: before that it also took dark clothes of the background hue (navy
   jeans, black armour on lavender) through 1-2 px outline gaps.
 - Matting models (BiRefNet, RMBG in ComfyUI) work for photos and soft edges. They also clear enclosed
-  background-coloured areas, so run `holes` after them too.
+  background-coloured areas, so run `holes` after them too. ComfyUI's native `RemoveBackground` node loads
+  BiRefNet v1 (`birefnet.safetensors`, MIT) and, since 0.48, BiRefNet v2 (`birefnet_v2_dis5k_bf16`, DINOv3-L
+  backbone). Measured 2026-12-17 (LEARNINGS `birefnet-v2-keeps-strands`): v2 keeps hair and fur strands v1
+  drops, and on a sprite with known alpha its edge error was 4x lower (0.010 vs 0.045 on a flat key; 0.010 vs
+  0.039 on a painted backdrop, where `bg` fails outright). The v2 weights are under Meta's DINOv3 License
+  (commercial use allowed, weapons and military uses barred, "Built with DINOv3" if redistributed): use v1 by
+  default until the owner accepts that licence. Neither model makes glass see-through: it comes out opaque
+  with the background baked in.
 
 ## Detect and fix
 
