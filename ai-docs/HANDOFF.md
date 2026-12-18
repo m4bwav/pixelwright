@@ -1,5 +1,11 @@
 # pixelwright handoff
 
+## Gallery (2026-12-17)
+
+PR #169: every 1.37/1.38 effect is in the wiki Effects Catalog (sections 32 to 45, 20 fps loops), the Gallery, a new
+Recipes section and three README rows; all catalog GIFs are now at least 512 px. Log: `log/2026-12-17-gallery-motion-loops.md`.
+Nothing left.
+
 ## Pixel-art technique harvest (2026-12-17)
 
 1.38.0 (PR #168) closed every open line for the wallpaper source: eleven new effects (foam, bolt, dissolve, wipe,
