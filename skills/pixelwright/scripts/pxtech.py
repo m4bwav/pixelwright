@@ -16,7 +16,7 @@ what a pixel artist would note when studying a piece:
 
 --sheets DIR: one contact sheet per 6 animated sources (4 frames each, then a
 red map of every pixel that changes); per-frame measures cannot see what
-moves, so open every sheet (harvest item pixelart-sphere-spin). Provenance: hue_step from harvest item pixelart-hue-step (local study of a private pixel-art folder, 2026-12-17).
+moves, so open every sheet (harvest item pixelart-motion-sheets, local folder). Provenance: hue_step from harvest item pixelart-hue-step (local study of a private pixel-art folder, 2026-12-17).
 
   python pxtech.py <image-or-dir>... [--json out.json] [--md out.md]
 
