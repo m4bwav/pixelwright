@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261218-1 · 2026-12-18 · 1.39.0: `neonrain`; `find` reads videos
+- because: harvest item pixelart-neon-rain. A wallpaper loop has rain in every colour of its lights falling into pools of horizontal colour dashes; the earlier pass closed it as covered by `rain`, which makes one faint shade and no pool (moving-pixel measure: rain 1 colour vs 62 in the piece). `neonrain` matched the piece on held-out frames (dash median 4 vs 4, streak median 2 vs 2, rain and pool share all colours) and a real-over-ours strip. `find` skipped every video in the folder: 6 of 22 mp4s were pixel art (harvestwright L-091).
+- files: pxw.py (neonrain, neon_palette, neonrain_frames, neon_stats), pxfind.py (VIDEO_EXTS, video_frames, `videos` list), SKILL.md, tests/test_pxw.py, tests/test_pxfind.py, plugin.json
+
 ### C-20261217-42 · 2026-12-17 · 1.38.1: BiRefNet v2 measured against v1 in transparent-assets
 - because: harvest item comfy-org-birefnet-v2 (L `birefnet-v2-keeps-strands`): v2 cut sprite edges 4x cleaner and kept hair and fur strands v1 dropped; licence is Meta's DINOv3 License, so it is documented, not made the default.
 - files: skills/pixelwright/references/transparent-assets.md, LEARNINGS.md, plugin.json, pxw.py (VERSION only)

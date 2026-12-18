@@ -18,7 +18,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageSequence
 
-EXTS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".m4v", ".avi"}
+EXTS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".tif", ".tiff"} | VIDEO_EXTS
+# Videos are read as 4 frames through ffmpeg. Codec blur smears the blocks, so a pixel-art video often scores low:
+# every video is listed under "videos" in the result for a look by eye (a 2026-12 run had missed all of them).
 CROP = 768          # analyse at most this many px per side (centre crop, full resolution: no resampling)
 MAX_K = 16
 FRAC_MIN = 0.15     # share of edge-profile power in one period's peak that counts as a grid
@@ -208,7 +211,40 @@ def _colour_term(c):
     return float(1 - (np.log2(c) - 5) / 4)
 
 
+def video_frames(path, n=4):
+    """n RGB frames spread over a video, via ffmpeg/ffprobe on PATH. Raises RuntimeError without them."""
+    import subprocess
+    import tempfile
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        raise RuntimeError("video needs ffmpeg and ffprobe on PATH")
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True).stdout.strip()
+    dur = float(out) if out.replace(".", "", 1).isdigit() else 1.0
+    frames = []
+    with tempfile.TemporaryDirectory() as td:
+        for i in range(n):
+            o = Path(td, f"f{i}.png")
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{dur * (i + 0.5) / n:.3f}", "-i", str(path),
+                            "-frames:v", "1", str(o)], capture_output=True)
+            if o.exists():
+                with Image.open(o) as im:
+                    frames.append(im.convert("RGB"))
+    if not frames:
+        raise RuntimeError("ffmpeg read no frames")
+    return frames
+
+
 def score_file(path):
+    if Path(path).suffix.lower() in VIDEO_EXTS:
+        frs = video_frames(path)
+        best = None
+        for fr in frs:
+            r = score_array(fr, fr.size)
+            if best is None or r["score"] > best["score"]:
+                best = r
+        best["frames"] = len(frs)
+        best["video"] = True
+        return best
     with Image.open(path) as im:
         frames = getattr(im, "n_frames", 1)
         best = None
@@ -231,16 +267,36 @@ def iter_files(paths, exclude=()):
                     yield (t if t.is_dir() else t.parent), p
 
 
+class _Null:
+    def __enter__(self):
+        return None
+
+    def __exit__(self, *a):
+        return False
+
+
 def study(path, dest, info):
     """Native-pixel copies of a hit: up to 4 frames, snapped with pxw's snap at the detected scale."""
     sys.path.insert(0, str(Path(__file__).parent))
     import pxw
     dest.mkdir(parents=True, exist_ok=True)
     outs = []
-    with Image.open(path) as im:
-        n = getattr(im, "n_frames", 1)
+    if Path(path).suffix.lower() in VIDEO_EXTS:
+        sc = info.get("scale", 1) or 1
+        frs = video_frames(path)
+        for i, fr in enumerate(frs):
+            a = np.asarray(fr.convert("RGBA"), np.uint8)
+            img = pxw.snap_with_fallback(a, float(sc))[0] if sc > 1 else a
+            o = dest / f"{path.stem}.f{i:03d}.native.png"
+            Image.fromarray(img).save(o)
+            outs.append(o)
+        n = len(frs)
+    else:
+        n = None
+    with (Image.open(path) if n is None else _Null()) as im:
+        n = n if n is not None else getattr(im, "n_frames", 1)
         idx = sorted({int(i * n / 4) for i in range(min(4, n))})
-        for i, fr in enumerate(ImageSequence.Iterator(im)):
+        for i, fr in enumerate(ImageSequence.Iterator(im) if im is not None else ()):
             if i in idx:
                 a = np.asarray(fr.convert("RGBA"), np.uint8)
                 sc = info.get("scale", 1) or 1
@@ -304,7 +360,10 @@ def main(argv=None):
     print(json.dumps({"ok": True, "scanned": len(rows), "hits": len(hits), "threshold": a.threshold,
                       ("moved" if a.apply else "would_move"): len(moves),
                       "items": [{"score": r["score"], "scale": r.get("scale"), "path": r["path"],
-                                 "study": r.get("study", {}).get("native_size")} for r in hits]}, indent=1))
+                                 "study": r.get("study", {}).get("native_size")} for r in hits],
+                      "videos": [{"score": r["score"], "path": r["path"]} for r in rows
+                                 if r.get("video") and r["score"] < a.threshold],
+                      "videos_note": "codec blur lowers video scores: look at these by eye"}, indent=1))
 
 
 if __name__ == "__main__":
