@@ -3425,6 +3425,40 @@ class FindTechTest(unittest.TestCase):
             self.assertEqual(agg["suspect_sources"], 1)
             self.assertEqual(len(agg["best_examples"]["selout"]), 1)
 
+    def test_tech_hue_step(self):
+        """a ramp of 4 colours stepping 10 degrees each reads 10 per step, none over 20; a 40-degree jump
+        reads as over 20; a grey ramp gives no steps"""
+        import json as _j
+        import subprocess
+        import tempfile
+        import colorsys
+        import numpy as np
+        from PIL import Image
+        scripts = Path(__file__).resolve().parent.parent / "skills" / "pixelwright" / "scripts"
+
+        def ramp(hues, sat=0.7):
+            a = np.zeros((8, 8 * len(hues), 4), np.uint8)
+            for i, h in enumerate(hues):
+                r, g, b = colorsys.hsv_to_rgb(h / 360, sat, 0.25 + 0.2 * i)
+                a[:, i * 8:(i + 1) * 8] = (int(r * 255), int(g * 255), int(b * 255), 255)
+            return a
+
+        def step(a):
+            with tempfile.TemporaryDirectory() as td:
+                f = Path(td) / "r.png"
+                Image.fromarray(a).save(f)
+                r = subprocess.run([sys.executable, str(scripts / "pxw.py"), "tech", str(f)],
+                                   capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                return _j.loads(r.stdout)["profile"]["hue_step"]
+        s = step(ramp([230, 220, 210, 200]))
+        self.assertAlmostEqual(s["median"], 10, delta=1.5)
+        self.assertEqual(s["over20"], 0)
+        s = step(ramp([240, 200, 190, 180]))
+        self.assertGreater(s["max"], 30)
+        self.assertGreater(s["over20"], 0)
+        self.assertIsNone(step(ramp([0, 0, 0, 0], sat=0)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
