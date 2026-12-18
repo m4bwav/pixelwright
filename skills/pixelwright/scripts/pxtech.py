@@ -14,6 +14,8 @@ what a pixel artist would note when studying a piece:
   clusters   mean size of same-colour clusters (big flat shapes vs noisy detail); single-pixel orphans share
   contrast   value range (L*) and share of very dark and very light pixels
 
+Provenance: hue_step from harvest item pixelart-hue-step (local study of a private pixel-art folder, 2026-12-17).
+
   python pxtech.py <image-or-dir>... [--json out.json] [--md out.md]
 
 The aggregate (several images) gives medians and the spread, and lists each technique with the pieces that use

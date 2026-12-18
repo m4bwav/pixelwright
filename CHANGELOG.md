@@ -5,7 +5,7 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 Entry shape: see the line under the newest entries.
 
 ### C-20261217-38 · 2026-12-17 · 1.36.0: `tech` measures hue shift per ramp step
-- because: artwright-pixel says ramps hue-shift "up to about 20 degrees a step", and `tech` grouped colours into 30-degree families, so it could not test that. Harvest note: ai-docs/notes/2026-12-17-pixelart-techniques-harvest.md.
+- because: harvest item pixelart-hue-step (local folder). artwright-pixel says ramps hue-shift "up to about 20 degrees a step", and `tech` grouped colours into 30-degree families, so it could not test that. Harvest note: ai-docs/notes/2026-12-17-pixelart-techniques-harvest.md.
 - each coloured palette entry is linked to its nearest darker neighbour (hue, value, saturation; within 60 degrees); `hue_step` per picture gives the median step, the largest and the share over 20 degrees; the aggregate reports both medians. On 108 wallpaper pieces split in two halves: median step 6.2 and 6.8 degrees, 14.8% and 16.7% of steps over 20.
 - files: pxtech.py, pxw.py (VERSION), plugin.json, tests/test_pxw.py (test_tech_hue_step).
 ### C-20261217-37 · 2026-12-17 · 1.35.0: `tech` counts sources, sets non-pixel pictures aside, finds selout
