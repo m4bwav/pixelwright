@@ -10419,7 +10419,7 @@ def neonrain_frames(w, h, floor, pal, drops, frames_n, laps, length, dash, dash_
         mirror = bg[..., :3]
         scene_cols = np.unique(mirror[:floor].reshape(-1, 3), axis=0).astype(np.int64)
         lab = oklab(mirror.astype(np.float64))
-        lit = (np.hypot(lab[..., 1], lab[..., 2]) > 0.08) & (lab[..., 0] > 0.35)
+        lit = ((np.hypot(lab[..., 1], lab[..., 2]) > 0.08) & (lab[..., 0] > 0.3)) | (lab[..., 0] > 0.5)  # lights and pale glass
     p = 1.0 - 2.0 ** (-1.0 / max(1.0, dash))  # geometric lengths whose median is about `dash`
     for y in range(floor, h):
         x = int(rng.integers(0, 4))
@@ -12123,9 +12123,9 @@ def main(argv=None):
     c.add_argument("--frames", type=int, default=40, help="loop length (default 40, as the source)")
     c.add_argument("--laps", type=int, default=2, help="falls per drop per loop (default 2)")
     c.add_argument("--len", type=int, default=3, help="longest streak in px; each drop 1..len (default 3: median 2, as the source)")
-    c.add_argument("--dash", type=float, default=4, help="median pool-dash length (default 4, the source median)")
+    c.add_argument("--dash", type=float, default=3, help="median pool-dash length before gaps merge (default 3: measured median 4, as the source)")
     c.add_argument("--dash-max", type=int, default=22, help="longest pool dash (default 22, the source 90th percentile)")
-    c.add_argument("--on", type=float, default=0.7, help="share of the loop each pool dash shows (default 0.7)")
+    c.add_argument("--on", type=float, default=0.5, help="share of the loop each pool dash shows (default 0.5)")
     c.add_argument("--splash", type=int, default=3, help="frames a landing dash grows (default 3)")
     c.add_argument("--depth", type=float, default=0.6, help="share of the pool's height the mirror reaches before it is gone (default 0.6)")
     c.add_argument("--stray", type=float, default=0.03, help="share of unlit water that still gets a lone colour dash (default 0.03)")
