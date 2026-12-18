@@ -215,7 +215,7 @@ Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P 
   missing). Nothing taken; re-implement only the foot-slide and return-to-rest gate idea if pixelwright gets a
   character route.
 
-### R-20261111-2 · 2026-11-11 · Edit-model border canvas and eight-direction ring sheets (technique harvest)
+### R-20261111-2 Â· 2026-11-11 Â· Edit-model border canvas and eight-direction ring sheets (technique harvest)
 - Source 1: r/aigamedev 1pa9ygr (idea only): an edit model keeps a sprite's grid better when the sprite goes in
   at an integer scale on a solid border and comes back out of the same box. On FLUX.2 Klein 4B edits of six
   sprites, colour match was 0.898 against 0.874 for a plain stretch, so the gain is small; `pad`/`unpad` ship for
