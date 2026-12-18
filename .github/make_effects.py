@@ -1,4 +1,4 @@
-"""Rebuild the wiki Effects Catalog: thirty animated GIFs, every one drawn here in code and run through pxw.py.
+"""Rebuild the wiki Effects Catalog: forty-five animated GIFs, every one drawn here in code and run through pxw.py.
 
 Run from the repository root:
     python .github/make_effects.py ../pixelwright.wiki/images/effects
@@ -24,7 +24,7 @@ HERE.mkdir(parents=True, exist_ok=True)
 PXW = Path(__file__).resolve().parents[1] / "skills" / "pixelwright" / "scripts" / "pxw.py"
 WORK = Path(tempfile.mkdtemp(prefix="pxw-effects-"))
 BG = (30, 30, 42, 255)
-MIN_SIDE = 384  # every GIF is at least this wide or tall: no postage stamps in the catalog
+MIN_SIDE = 512  # every GIF is at least this wide or tall: no postage stamps in the catalog
 
 # The heroine's colours, light from the upper left: ink, hair (3), skin (3), dress (3), belt, boots, eyes.
 INK = [38, 24, 34, 255]
@@ -683,6 +683,240 @@ def street():
     return a
 
 
+FPS_MS = 50  # sections 32 on: 24-frame loops at 20 fps, so the motion reads smooth, not stepped
+
+
+def ramp_of(c0, c1, n):
+    """n colours from c0 to c1, opaque."""
+    return [[int(c0[j] + (c1[j] - c0[j]) * q / (n - 1)) for j in range(3)] + [255] for q in range(n)]
+
+
+def stars(a, n, seed, cols=((200, 200, 230), (120, 120, 160))):
+    rnd = np.random.default_rng(seed)
+    h, w = a.shape[:2]
+    for _ in range(n):
+        y, x = rnd.integers(0, h), rnd.integers(0, w)
+        a[y, x, :3] = cols[rnd.integers(0, len(cols))]
+    return a
+
+
+def moon():
+    """A 56x56 night sky with a 40 px cratered moon, lit flat with a soft rim (baked light would turn with it)."""
+    a = stars(blank(56, 56, (14, 14, 28, 255)), 40, 3)
+    yy, xx = np.mgrid[0:56, 0:56]
+    d = np.hypot(xx - 27.5, yy - 27.5)
+    disc = d <= 20
+    rmp = ramp_of((96, 98, 120), (226, 224, 214), 5)
+    a[disc] = rmp[3]
+    rnd = np.random.default_rng(11)
+    for _ in range(26):  # maria and craters: dark floor, light rim below-right
+        cx, cy, r = rnd.uniform(10, 46), rnd.uniform(10, 46), rnd.uniform(1.2, 4.5)
+        e = np.hypot(xx - cx, yy - cy)
+        a[disc & (e <= r)] = rmp[1 if r > 3 else 2]
+        a[disc & (e > r) & (e <= r + 1) & (xx + yy > cx + cy)] = rmp[4]
+    a[(d > 20) & (d <= 21)] = [60, 62, 86, 255]  # outline outside the ball, so it does not turn
+    return a
+
+
+def crystal():
+    """A 40x56 glowing violet crystal on a stone base."""
+    a = blank(40, 56)
+    rmp = ramp_of((60, 20, 110), (240, 190, 255), 6)
+    for y in range(4, 46):
+        hw = (y - 4) * 0.45 if y < 22 else (46 - y) * 0.42
+        x0, x1 = int(20 - hw), int(20 + hw) + 1
+        for x in range(x0, x1):
+            a[y, x] = rmp[1 + min(4, int(4 * (x - x0) / max(1, x1 - x0)) if x < 20 else 4 - int(4 * (x - 20) / max(1, x1 - 20)))]
+    a[46:52, 10:30] = [70, 66, 80, 255]
+    a[46, 10:30] = [110, 104, 120, 255]
+    return outline(a, [30, 12, 50, 255])
+
+
+def river():
+    """A 72x44 stream between grass banks, three rocks in the water."""
+    a = blank(72, 44, (60, 120, 60, 255))
+    a[:, :] = [70, 132, 64, 255]
+    a[::5, ::7] = [90, 156, 76, 255]
+    a[10:34, :] = [40, 92, 150, 255]
+    a[12:32:4, :] = [52, 110, 168, 255]
+    a[10, :] = a[33, :] = [96, 84, 60, 255]
+    yy, xx = np.mgrid[0:44, 0:72]
+    for cx, cy, r in ((22, 18, 4), (44, 26, 5), (60, 15, 3)):
+        rk = ((xx - cx) / r) ** 2 + ((yy - cy) / (r * 0.8)) ** 2 <= 1
+        a[rk] = [110, 108, 116, 255]
+        a[rk & (xx < cx) & (yy < cy)] = [150, 148, 156, 255]
+        a[rk & (xx > cx) & (yy > cy)] = [72, 70, 80, 255]
+    return a
+
+
+def hills_night():
+    """A 64x56 stormy sky over dark hills."""
+    a = blank(64, 56, (30, 32, 52, 255))
+    a[:18] = [24, 26, 44, 255]
+    for x in range(64):
+        top = int(42 + 4 * np.sin(x / 9) + 2 * np.sin(x / 3.7))
+        a[top:, x] = [22, 34, 30, 255]
+        a[top, x] = [36, 52, 44, 255]
+    return a
+
+
+def village():
+    """A 64x48 daytime village: sky, two houses, a tree, grass. Relit to night."""
+    a = blank(64, 48, (120, 176, 230, 255))
+    a[:10] = [104, 160, 222, 255]
+    a[34:] = [96, 156, 70, 255]
+    a[34] = [120, 180, 86, 255]
+    for x0, w, roof in ((6, 18, (170, 70, 56)), (34, 22, (90, 90, 150))):
+        a[22:34, x0:x0 + w] = [220, 200, 160, 255]
+        a[22:34, x0 + w - 3:x0 + w] = [180, 160, 126, 255]
+        for y in range(12, 22):
+            q = (y - 12)
+            a[y, max(0, x0 - 1 + 10 - q):x0 + w + 1 - 10 + q] = roof + (255,)
+        a[26:30, x0 + 3:x0 + 6] = [250, 230, 140, 255]
+        a[28:34, x0 + w // 2:x0 + w // 2 + 3] = [110, 70, 50, 255]
+    a[8:12, 50:56] = [255, 240, 150, 255]  # sun
+    a[24:34, 28:30] = [100, 70, 50, 255]
+    yy, xx = np.mgrid[0:48, 0:64]
+    a[((xx - 29) / 4.5) ** 2 + ((yy - 20) / 5) ** 2 <= 1] = [60, 120, 56, 255]
+    return a
+
+
+def float_pool():
+    """A 48x64 crystal floating over still water; the reflection is drawn by mirror."""
+    a = blank(48, 64, (20, 18, 36, 255))
+    a[40:] = [16, 22, 40, 255]
+    a[40] = [60, 70, 110, 255]
+    c = crystal()[4:46, 8:32]
+    on = c[..., 3] > 0
+    a[:40] = stars(a[:40].copy(), 18, 5)
+    a[2:44, 12:36][on] = c[on]
+    return a
+
+
+def factory():
+    """A 72x56 dusk skyline with a smokestack."""
+    a = blank(72, 56, (226, 150, 120, 255))
+    for y in range(56):
+        a[y, :, :3] = [int(120 + 100 * y / 56), int(100 + 50 * y / 56), int(150 - 30 * y / 56)]
+    a[40:] = [50, 44, 56, 255]
+    a[30:40, 4:30] = [60, 52, 64, 255]
+    for x0 in range(4, 30, 6):
+        for y in range(26, 30):
+            a[y, x0 + (30 - y):x0 + 6] = [60, 52, 64, 255]
+    a[14:40, 40:46] = [80, 70, 76, 255]
+    a[14:16, 39:47] = [110, 96, 100, 255]
+    a[33:36, 8:12] = a[33:36, 18:22] = [250, 210, 120, 255]
+    return a
+
+
+def forest():
+    """A 56x56 night forest with tree silhouettes for bokeh to rise in front of."""
+    a = blank(56, 56, (16, 22, 34, 255))
+    for y in range(56):
+        a[y, :, :3] = [int(14 + 20 * y / 56), int(20 + 18 * y / 56), int(40 - 10 * y / 56)]
+    for cx, top in ((8, 10), (24, 6), (40, 12), (52, 8)):
+        for y in range(top, 56):
+            hw = (y - top) * 0.35 + 1
+            a[y, int(max(0, cx - hw)):int(min(56, cx + hw))] = [10, 16, 24, 255]
+    return a
+
+
+def wheat():
+    """A 80x40 wheat field under a sky: each stalk a column, ears near the top."""
+    a = blank(80, 40, (130, 180, 230, 255))
+    a[:8] = [116, 168, 224, 255]
+    a[30:] = [150, 110, 60, 255]
+    rnd = np.random.default_rng(4)
+    gold = ramp_of((150, 104, 40), (250, 214, 120), 4)
+    for x in range(80):
+        top = 14 + int(rnd.integers(0, 5))
+        a[top:30, x] = gold[1 + x % 2]
+        a[top:top + 4, x] = gold[3 if x % 3 else 2]
+    return a
+
+
+def main4():
+    n = 24
+    loop = [i / n for i in range(n)]
+    tri = [min(i, n - i) / (n / 2) for i in range(n)]
+    # 32 spin: a moon turns on its axis
+    yy, xx = np.mgrid[0:56, 0:56]
+    Image.fromarray(np.where(np.hypot(xx - 27.5, yy - 27.5) <= 20, 255, 0).astype(np.uint8), "L").save(
+        WORK / "moon-mask.png")
+    brief_gif(moon(), "moon-spin", [{"effect": "spin", "region": "ball", "turns": 1, "curve": [i / 48 for i in range(48)]}],
+              frames=48, regions={"ball": {"maskImage": "moon-mask.png"}}, k=10, ms=60)
+    # 33 flow: lava-lamp light inside a crystal
+    brief_gif(crystal(), "crystal-flow", [{"effect": "flow", "region": "gem", "scale": 6, "speed": 1, "seed": 2,
+              "curve": loop, "loop": n}], frames=n, regions={"gem": {"rects": [[0, 4, 40, 46]], "alpha": True}},
+              k=10, ms=FPS_MS, bg=(18, 14, 28, 255))
+    # 34 foam: rapids round three rocks
+    brief_gif(river(), "rapids-foam", [{"effect": "foam", "region": "water", "rocks": "rocks", "dir": [1, 0],
+              "streak": [0, 1], "count": 18, "dash": 4, "collar": 2, "loop": n, "seed": 3,
+              "colours": [[236, 244, 250], [170, 206, 232]]}], frames=n,
+              regions={"water": {"rects": [[0, 11, 72, 33]]}, "rocks": {"rects": [[17, 13, 27, 23], [38, 21, 50, 31],
+                                                                                    [56, 12, 64, 18]]}},
+              k=8, ms=FPS_MS, extra=[[236, 244, 250], [170, 206, 232]])
+    # 35 bolt: lightning over hills
+    on = [0] * n
+    for i in (4, 5, 15):
+        on[i] = 1
+    hn = hills_night()
+    Image.fromarray(np.where((hn[..., :3] == [22, 34, 30]).all(-1) | (hn[..., :3] == [36, 52, 44]).all(-1), 0, 255)
+                    .astype(np.uint8), "L").save(WORK / "sky-mask.png")
+    brief_gif(hn, "lightning", [{"effect": "bolt", "region": "sky", "top": [30, 0], "ground": 42,
+              "jag": 2, "step": 3, "branches": 2, "colour": [240, 244, 255], "flash": [150, 160, 210],
+              "strength": 0.35, "strikes": [4, 5, 15], "seed": 4, "curve": on}], frames=n,
+              regions={"sky": {"maskImage": "sky-mask.png"}}, k=8, ms=FPS_MS,
+              extra=[[240, 244, 255], [70, 76, 120], [104, 112, 170], [56, 80, 90]])
+    # 36 dissolve: the heroine dissolves and comes back
+    w = np.zeros((56, 40, 4), np.uint8)
+    w[4:52, 4:36] = outline(woman())
+    brief_gif(w, "dissolve", [{"effect": "dissolve", "region": "her", "cell": 1, "seed": 6, "curve": tri}],
+              frames=n, regions={"her": {"rects": [[0, 0, 40, 56]], "alpha": True}}, k=10, ms=FPS_MS)
+    # 37 wipe: a block transition across the village
+    cw = [min(1, max(0, (i - 2) / 8)) if i < 12 else max(0, 1 - (i - 14) / 8) for i in range(n)]
+    brief_gif(village(), "block-wipe", [{"effect": "wipe", "region": "all", "colour": [20, 18, 30], "dir": "right",
+              "steps": 6, "curve": cw}], frames=n, k=8, ms=FPS_MS, extra=[[20, 18, 30]])
+    # 38 relight: day to night and back in stepped swaps
+    brief_gif(village(), "day-to-night", [{"effect": "relight", "region": "all", "steps": 4, "dark": 0.55,
+              "tint": [30, 40, 100], "tintStrength": 0.3, "map": [[[250, 230, 140], [255, 214, 110]]],
+              "curve": tri}], frames=n, k=8, ms=80)
+    # 39 glint scan + mirror shimmer: a floating crystal over water
+    brief_gif(float_pool(), "scan-reflect", [
+        {"effect": "glint", "region": "gem", "scan": True, "hot": [255, 240, 255], "width": 2, "curve": loop},
+        {"effect": "mirror", "region": "water", "axis": 40, "dim": 0.45, "shimmer": 1, "wave": 5, "loop": n}],
+        frames=n, regions={"gem": {"rects": [[12, 2, 36, 44]], "alpha": True},
+                           "water": {"rects": [[0, 41, 48, 64]]}}, k=8, ms=FPS_MS)
+    # 40 billow along a bent plume
+    brief_gif(factory(), "smoke-billow", [{"effect": "billow", "region": "all", "spine": [[43, 13], [46, 6], [56, 2],
+              [70, 0]], "widen": 1.6, "speed": 1, "clumps": 7, "r0": 2.2, "grow": 0.5, "light": [-0.6, -0.8],
+              "loop": n, "seed": 2, "colours": [[236, 226, 226], [186, 176, 184], [130, 120, 136], [96, 88, 104]]}],
+              frames=n, k=8, ms=FPS_MS, extra=[[236, 226, 226], [186, 176, 184], [130, 120, 136], [96, 88, 104]])
+    # 41 stipple: a spirit made of dots
+    sp = blank(40, 56, (12, 14, 26, 255))
+    sil = np.zeros((56, 40), np.uint8)
+    sil[4:52, 4:36] = np.where(outline(woman())[..., 3] > 0, 255, 0)
+    Image.fromarray(sil, "L").save(WORK / "spirit-mask.png")
+    brief_gif(sp, "stipple-spirit", [{"effect": "stipple", "region": "spirit", "density": 0.45, "loop": n, "seed": 1,
+              "colours": [[120, 230, 255], [60, 150, 220], [200, 250, 255]]}], frames=n,
+              regions={"spirit": {"maskImage": "spirit-mask.png"}}, k=10, ms=FPS_MS,
+              extra=[[120, 230, 255], [60, 150, 220], [200, 250, 255]])
+    # 42 bokeh in a night forest
+    brief_gif(forest(), "bokeh", [{"effect": "bokeh", "region": "all", "count": 12, "maxR": 4, "rings": 0.4,
+              "speeds": 2, "loop": n, "seed": 8, "colours": [[255, 214, 120], [255, 150, 90], [200, 120, 200]]}],
+              frames=n, k=10, ms=FPS_MS, extra=[[255, 214, 120], [255, 150, 90], [200, 120, 200]])
+    # 43 sway: wind through wheat
+    brief_gif(wheat(), "wheat-sway", [{"effect": "sway", "region": "field", "amp": 2, "wavelength": 40,
+              "power": 1.5, "root": "bottom", "loop": n}], frames=n,
+              regions={"field": {"rects": [[0, 12, 80, 30]]}}, k=7, ms=FPS_MS)
+    # 44 snow with a wobble
+    pxw_any("snow", "snow-wob", "--bg", "street.png", "--light", "43,8,40,40,8", "--flakes", "160", "--wobble", "1")
+    gif(gifframes(next((WORK / "snow-wob").rglob("*.gif"))), "snow-wobble.gif", k=1, ms=FPS_MS + 10, pad=0)
+    # 45 glitch with an RGB split
+    pxw_any("glitch", "woman.png", "gl-split", "--split", "1", "--frames", "16", "--amount", "3", "--seed", "2", "--name", "woman")
+    gif(sheet(WORK / "gl-split" / "woman.json") + [WORK / "woman.png"] * 8, "glitch-split.gif", k=10, ms=FPS_MS + 10)
+
+
 def main3():
     # 21 twinkle: rain-drop sparkle round a blade
     brief_gif(sword(), "twinkle", [{"effect": "twinkle", "box": [2, 2, 38, 38], "count": 14, "life": 6,
@@ -841,6 +1075,7 @@ def main():
 
     main2()
     main3()
+    main4()
     print("effects written to", HERE, "from", WORK)
     if "--keep" not in sys.argv:
         shutil.rmtree(WORK, ignore_errors=True)

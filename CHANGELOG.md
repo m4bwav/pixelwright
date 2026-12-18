@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261217-41 · 2026-12-17 · Effects catalog 32 to 45, every GIF at 512 px (no packaged file changed)
+- because: user request (show the 1.37/1.38 animations in the gallery, README and recipes, high resolution and frame rate).
+- `.github/make_effects.py` `main4()` draws fourteen new scenes (moon spin, crystal flow, rapids foam, lightning, dissolve, block wipe, day to night, glint scan with a mirror, bent smoke plume, stipple spirit, bokeh, wheat sway, snow wobble, glitch split) as 24-frame loops at 50 ms (the moon: 48 frames at 60 ms); `MIN_SIDE` 384 to 512, so every catalog GIF was rebuilt larger.
+- Contact sheet caught: the moon's region must be a disc mask (a rect made the whole square the ball), its outline must sit outside the ball (a painted rim turned with the surface), and the lightning flash must skip the hills (a full-frame flash flattened them).
+- README gains three rows of the new loops; wiki Effects-Catalog sections 32 to 45, Gallery "New in 1.37 and 1.38", Recipes "A living scene from one still" (wiki commit f4af4e8).
+- files: .github/make_effects.py, README.md
+
 ### C-20261217-40 · 2026-12-17 · 1.38.0: eleven motion effects from the wallpaper study; `snow --wobble`, `glitch --split`
 - because: harvest items pixelart-rapids, -lightning, -dissolve, -block-wipe, -relight, -reflection-shimmer, -scan-glint, -smoke-billow, -stipple, -bokeh, -snow-wobble, -glitch-split (local folder, motion sheets; rapids seen by Mark). Each was compared with the nearest existing effect first: `rain` already covers rain streaks (no build), `flash` and `strike` are hit timing, not lightning.
 - `foam` (rapids): measured on the real loop at native size, tuned on the left half, checked on the right: foam 15.4% of water vs 13.6% real, change per frame 9.3% vs 7.9%; a random sparkle at the same share changes 13.3%. A first version drew dashes along the flow; the contact sheet showed the real dashes lie across it, so `streak` was added.
