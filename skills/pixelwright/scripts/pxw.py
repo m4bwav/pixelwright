@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# harvestwright: pixelart-sphere-spin, pixelart-lava-flow local private folder - 2026-12-17 (spin, flow effects; written fresh)
 # harvestwright: 1yj8lh0 https://www.reddit.com/r/ClaudeGameDev/comments/1yj8lh0/how_im_building_my_game_with_claude_code_and_my/ tier - 2026-12-14 (touchup; method only, written fresh)
 # harvestwright: xikhar-pixelcore https://github.com/xikhar/pixelcore tier - 2026-12-15 (snap_shift, palette --hue-gate, recipe hue_gate; MIT, limits confirmed, written fresh)
 # harvestwright: rd-1bit-reflection https://www.reddit.com/comments/1yds0kl/ tier - 2026-12-12 (reflect; ideas only, written fresh)
