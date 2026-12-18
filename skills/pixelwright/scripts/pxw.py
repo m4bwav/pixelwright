@@ -2132,7 +2132,8 @@ def fx_flow(s, f, k, t, i):
     travelling waves, each with a whole number of cycles per loop so k 0 to 1 loops, plus the still's own value
     (`hold`, 0 to 1) so the painted light stays, is cut into the region's own colours from dark to light with a
     4x4 ordered dither at the band edges. `scale` (px) sets the blob size, `speed` (whole number) the cycles per loop, `seed` the pattern;
-    the darkest and lightest colours (outline, highlight) stay put unless `keep_ends` is false.
+    the darkest and lightest colours (outline, highlight) stay put unless `keep_ends` is false. Frame 0 is
+    already flowing: the loop closes on itself (k 0 = k 1), not on the still; `hold` 1 gives back the still.
     Provenance: harvest item pixelart-lava-flow (local study, 2026-12-17)."""
     m = s.regions[t["region"]]
     ys, xs = np.nonzero(m)
