@@ -97,6 +97,13 @@ SEO "best AI pixel art" lists, Kling and Pixa marketing pages, OnWorks mirrors, 
 
 Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P (practice), R-T (testing).
 
+### R-20261218-1 · 2026-12-18 · Quiet check: Aseprite 1.3.18.7 patch; sprite MCP field unchanged
+- Summary: Aseprite v1.3.18.7 (2026-12-15) fixes Gradient and Text tools on cels with negative origin and a Lua stack leak; CLI sheet export unchanged. PixelLab: no dated API change found since the last check (v2 llms.txt still lists the (new) 8-rotation and map tools). Tooling: SpriteCook, PixelForge, Retro Diffusion and pixel-plugin MCP servers are already noted; nothing new adopted. Practice and testing: nothing new.
+- Track: subject (others quiet)
+- Sources: https://www.aseprite.org/release-notes, https://api.pixellab.ai/v2/llms.txt
+- Magnitude: 0.1
+- Applied: none (note)
+
 ### R-20261214-1 · 2026-12-14 · Learning rules from the human's hand edit (r/ClaudeGameDev 1yj8lh0, technique harvest)
 - Source: a solo developer's post on a Unity pixel-art game made with Claude Code (r/ClaudeGameDev, 2026-12) and
   its 13 comments; field report, no numbers. Pipeline: lore and pixel-art rules docs read on every art prompt; a
