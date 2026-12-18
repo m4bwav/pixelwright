@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261217-42 · 2026-12-17 · 1.38.1: BiRefNet v2 measured against v1 in transparent-assets
+- because: harvest item comfy-org-birefnet-v2 (L `birefnet-v2-keeps-strands`): v2 cut sprite edges 4x cleaner and kept hair and fur strands v1 dropped; licence is Meta's DINOv3 License, so it is documented, not made the default.
+- files: skills/pixelwright/references/transparent-assets.md, LEARNINGS.md, plugin.json, pxw.py (VERSION only)
+
 ### C-20261217-41 · 2026-12-17 · Effects catalog 32 to 45, every GIF at 512 px (no packaged file changed)
 - because: user request (show the 1.37/1.38 animations in the gallery, README and recipes, high resolution and frame rate).
 - `.github/make_effects.py` `main4()` draws fourteen new scenes (moon spin, crystal flow, rapids foam, lightning, dissolve, block wipe, day to night, glint scan with a mirror, bent smoke plume, stipple spirit, bokeh, wheat sway, snow wobble, glitch split) as 24-frame loops at 50 ms (the moon: 48 frames at 60 ms); `MIN_SIDE` 384 to 512, so every catalog GIF was rebuilt larger.
