@@ -2327,7 +2327,7 @@ def fx_billow(s, f, k, t, i):
     jit = [rnd.uniform(-1, 1) for _ in range(n)]
     yy, xx = np.mgrid[0:s.h, 0:s.w]
     lx, ly = t.get("light", [-0.6, -0.8])
-    spine = t.get("spine")                             # a standing plume: clumps fixed along a path, boiling
+    spine = t.get("spine") if len(t.get("spine") or []) >= 2 else None  # a standing plume: clumps fixed along a path, boiling
     for j in reversed(range(n)):                       # older (higher) clumps first, younger drawn over them
         if spine:
             u = (j / n + ph * int(t.get("speed", 1))) % 1.0   # each clump travels the path once a loop
@@ -2434,7 +2434,7 @@ def fx_foam(s, f, k, t, i):
         j = rnd.randrange(len(xs))
         u = (rnd.random() + rnd.randint(1, int(t.get("speeds", 2))) * ph) % 1.0
         x0, y0 = xs[j] + dx * span * (u - 0.5), ys[j] + dy * span * (u - 0.5)
-        L = rnd.randint(2, int(t.get("dash", 4)))
+        L = rnd.randint(2, max(2, int(t.get("dash", 4))))
         hit |= _line(s, (x0, y0), (x0 + ex * L, y0 + ey * L))
     if "rocks" in t:
         rock = s.regions[t["rocks"]] & s.opaque
@@ -2662,7 +2662,7 @@ def gates(s, anim, frames, restIndex):
             for c in t.get(key, []):
                 allowed.add(tuple(int(v) for v in c))
         for key in ("ghost", "colour", "bg", "to", "flash"):
-            if t.get(key) is not None:
+            if isinstance(t.get(key), (list, tuple)) and len(t[key]) == 3:  # cart's "to" is a position
                 allowed.add(tuple(int(v) for v in t[key]))
         if t["effect"] == "relight":  # a relight makes one new shade per colour per step, by design
             rm = s.regions[t["region"]]
