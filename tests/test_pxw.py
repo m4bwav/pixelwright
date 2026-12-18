@@ -1,4 +1,5 @@
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
+# harvestwright: pixelart-rapids, pixelart-stipple, pixelart-reflection-shimmer, pixelart-scan-glint, pixelart-smoke-billow, pixelart-wind-sway, pixelart-block-wipe, pixelart-lightning, pixelart-dissolve, pixelart-relight, pixelart-bokeh, pixelart-snow-wobble, pixelart-glitch-split local private folder - 2026-12-17 (TestWallpaperMotion, TestWobbleSplit; written fresh)
 # harvestwright: sadfacerl-rain https://www.deviantart.com/sadfacerl/art/Animation-Tutorial---Rain-794696393 blog - 2026-12-05 (TestRain / Weather; written fresh)
 # harvestwright: 1yko42b https://www.reddit.com/r/PixelArt/comments/1yko42b/time_on_pause/ post - 2026-12-14 (TestSnow; written fresh)
 """Offline tests for pxw.py's animation commands (the old sw.py). Fixtures are drawn in code; nothing is
