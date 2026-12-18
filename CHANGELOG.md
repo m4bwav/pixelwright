@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261217-40 · 2026-12-17 · 1.38.0: ten motion effects from the wallpaper study; `snow --wobble`, `glitch --split`
+- because: harvest items pixelart-rapids, -lightning, -dissolve, -block-wipe, -relight, -reflection-shimmer, -scan-glint, -smoke-billow, -stipple, -bokeh, -snow-wobble, -glitch-split (local folder, motion sheets; rapids seen by Mark). Each was compared with the nearest existing effect first: `rain` already covers rain streaks (no build), `flash` and `strike` are hit timing, not lightning.
+- `foam` (rapids): measured on the real loop at native size, tuned on the left half, checked on the right: foam 15.4% of water vs 13.6% real, change per frame 9.3% vs 7.9%; a random sparkle at the same share changes 13.3%. A first version drew dashes along the flow; the contact sheet showed the real dashes lie across it, so `streak` was added.
+- `bolt`, `dissolve`, `wipe`, `relight`, `mirror`, `billow`, `stipple`, `bokeh`; `glint` `scan` (level band). `relight` does not snap to the still's colours: a first version merged the scene into its darkest colour (seen on the contact sheet); gates allow its shades.
+- `snow --wobble N` (side sway, two swings a loop, still loops) and `glitch --split N` (red right, blue left on glitch frames; adds colours, so only on request). Both default off: earlier output is byte-identical.
+- files: pxw.py, pixelwright-animate/references/effects.md, plugin.json, tests/test_pxw.py (TestWallpaperMotion, TestWobbleSplit).
 ### C-20261217-39 · 2026-12-17 · 1.37.0: `spin` and `flow` effects; `tech --sheets` to look at every animated piece
 - because: harvest items pixelart-sphere-spin, pixelart-lava-flow and pixelart-motion-sheets (local folder). The first pass over the wallpaper corpus measured numbers only and missed a spinning moon, a turning galaxy and lava-lamp crystals that Mark pointed out; per-frame measures cannot see motion.
 - `spin`: a ball turns on its vertical axis; front unwrapped by longitude, far side mirrored, loops in one turn. Against true sphere renders (held-out seeds): 72.6% of ball pixels right, vs 16.7% for `scroll` and 15.3% for a still.

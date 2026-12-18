@@ -3482,5 +3482,142 @@ class FindTechTest(unittest.TestCase):
         self.assertIsNone(step(ramp([0, 0, 0, 0], sat=0)))
 
 
+
+
+class TestWallpaperMotion(Base):
+    """Effects from the pixel-art wallpaper study (harvest-local, 2026-12-17): bolt, dissolve, wipe, relight,
+    mirror, billow, stipple, bokeh, foam, glint scan; snow --wobble and glitch --split."""
+
+    def make(self, anim):
+        s = sw.Sprite(brief(x=anim), str(self.dir))
+        return s, sw.build_frames(s, anim)
+
+    def changed(self, a, b):
+        return (a != b).any(-1)
+
+    def test_bolt_draws_path_and_flashes_only_when_on(self):
+        anim = {"frames": 3, "tracks": [{"effect": "bolt", "region": "body", "top": [16, 12], "ground": 31,
+                                         "flash": [255, 255, 255], "colour": [255, 255, 255], "curve": [0, 1, 0]}]}
+        s, fr = self.make(anim)
+        self.assertTrue((fr[0] == self.still).all() and (fr[2] == self.still).all())
+        d = self.changed(fr[1], self.still)
+        self.assertTrue(d[13:31].any(1).sum() >= 15)       # the bolt reaches down the body
+        self.assertFalse((d & ~s.regions["body"]).any())
+
+    def test_dissolve_share_follows_k_and_is_nested(self):
+        anim = {"frames": 3, "tracks": [{"effect": "dissolve", "region": "body", "curve": [0.25, 0.5, 1.0]}]}
+        s, fr = self.make(anim)
+        n = s.regions["body"].sum()
+        gone = [(f[..., 3] == 0) & s.regions["body"] for f in fr]
+        self.assertAlmostEqual(gone[0].sum() / n, 0.25, delta=0.08)
+        self.assertTrue((gone[0] <= gone[1]).all())           # what went stays gone
+        self.assertEqual(gone[2].sum(), n)
+
+    def test_wipe_jumps_in_steps(self):
+        anim = {"frames": 3, "tracks": [{"effect": "wipe", "region": "body", "colour": [255, 0, 0], "steps": 2,
+                                         "curve": [0.1, 0.4, 0.6]}]}
+        s, fr = self.make(anim)
+        red = [((f[..., :3] == [255, 0, 0]).all(-1)).sum() for f in fr]
+        self.assertEqual(red[0], red[1])                     # same step: no easing between
+        self.assertEqual(red[2], s.regions["body"].sum())
+
+    def test_relight_steps_and_adds_no_blends(self):
+        anim = {"frames": 4, "tracks": [{"effect": "relight", "region": "body", "steps": 2,
+                                         "map": [[METAL, [30, 30, 80]]], "curve": [0, 0.3, 0.6, 1]}]}
+        s, fr = self.make(anim)
+        self.assertTrue((fr[1] == self.still).all())          # below the first step
+        body = s.regions["body"]
+        before = {tuple(c) for c in self.still[..., :3][body].astype(int)}
+        for f in fr[2:]:                                        # one shade per colour per step: no blends
+            self.assertEqual(len({tuple(c) for c in f[..., :3][body].astype(int)}), len(before))
+        self.assertIn((30, 30, 80), {tuple(c) for c in fr[3][..., :3][body].astype(int)})
+        self.assertFalse((fr[3][body] == self.still[body]).all())
+
+    def test_mirror_reflects_and_shimmer_loops(self):
+        anim = {"frames": 13, "tracks": [{"effect": "mirror", "region": "body", "axis": 22, "shimmer": 1,
+                                          "loop": 12, "dim": 0.0}]}
+        s, fr = self.make(anim)
+        self.assertTrue((fr[0] == fr[12]).all())
+        self.assertFalse(all((fr[0] == fr[j]).all() for j in range(1, 12)))
+        plain = {"frames": 1, "tracks": [{"effect": "mirror", "region": "body", "axis": 22, "dim": 0.0}]}
+        _, p = self.make(plain)
+        self.assertTrue((p[0][22, 4:28] == self.still[21, 4:28]).all())
+
+    def test_billow_base_fixed_and_loops(self):
+        anim = {"frames": 13, "tracks": [{"effect": "billow", "region": "sky", "source": [16, 11], "loop": 12,
+                                          "colours": [[220, 220, 220], [160, 160, 170], [100, 100, 110]]}]}
+        s, fr = self.make(anim)
+        self.assertTrue((fr[0] == fr[12]).all())
+        for f in fr[:12]:
+            self.assertTrue(self.changed(f, self.still)[9:12, 14:19].any())   # the foot is always there
+
+    def test_stipple_keeps_silhouette(self):
+        anim = {"frames": 3, "tracks": [{"effect": "stipple", "region": "cells", "density": 0.4, "loop": 2,
+                                         "bg": [0, 0, 0], "colours": [[255, 255, 255]]}]}
+        s, fr = self.make(anim)
+        lit = [((f[..., :3] == 255).all(-1)) for f in fr]
+        self.assertFalse((lit[0] == lit[1]).all())
+        self.assertTrue((lit[0] == lit[2]).all())
+        self.assertFalse((lit[0] & ~s.regions["cells"]).any())
+
+    def test_bokeh_rises_and_loops(self):
+        anim = {"frames": 13, "tracks": [{"effect": "bokeh", "region": "sky", "count": 6, "loop": 12, "maxR": 3,
+                                          "colours": [[250, 220, 150], [200, 160, 120]]}]}
+        s, fr = self.make(anim)
+        self.assertTrue((fr[0] == fr[12]).all())
+        self.assertTrue(any(self.changed(f, self.still).any() for f in fr))
+
+    def test_foam_moves_only_water_and_collars_rocks(self):
+        anim = {"frames": 13, "tracks": [{"effect": "foam", "region": "body", "rocks": "cells", "dir": [0, 1],
+                                          "loop": 12, "count": 6}]}
+        s, fr = self.make(anim)
+        self.assertTrue((fr[0] == fr[12]).all())
+        for f in fr[:12]:
+            d = self.changed(f, self.still)
+            self.assertFalse((d & ~s.regions["body"]).any())
+            self.assertFalse((d & s.regions["cells"]).any())    # rocks stay put
+            self.assertTrue(d[14:16, 20:24].any())             # foam just above (upstream of) the rock
+
+    def test_glint_scan_is_level(self):
+        anim = {"frames": 1, "tracks": [{"effect": "glint", "region": "cells", "hot": [255, 240, 200],
+                                         "scan": True, "width": 3, "strength": 1.0, "curve": [0.5]}]}
+        s, fr = self.make(anim)
+        d = self.changed(fr[0], self.still)
+        rows = np.nonzero(d.any(1))[0]
+        self.assertTrue(0 < len(rows) <= 5)
+        self.assertTrue(d[rows][:, 20:24].all())             # every changed row is lit across: a level band
+
+
+class TestWobbleSplit(unittest.TestCase):
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def test_snow_wobble_loops_and_differs(self):
+        Image.fromarray(np.full((40, 48, 3), 30, np.uint8)).save(self.dir / "s.png")
+        args = ["--bg", "s.png", "--light", "24,4,20,30,6", "--flakes", "150", "--speed", "0.5"]
+        code, res = self.cli("snow", "a", *args, "--wobble", "2")
+        self.assertEqual(code, 0, res)
+        self.assertTrue(res["loops"])
+        self.cli("snow", "b", *args)
+        self.assertNotEqual(Image.open(self.dir / "a" / "snow.png").tobytes(), Image.open(self.dir / "b" / "snow.png").tobytes())
+
+    def test_glitch_split_adds_colours_only_on_request(self):
+        a = np.zeros((16, 16, 4), np.uint8)
+        a[2:14, 4:12] = (40, 200, 220, 255)
+        a[5:8, 5:11] = (10, 30, 60, 255)
+        Image.fromarray(a).save(self.dir / "h.png")
+        code, res = self.cli("glitch", "h.png", "o", "--seed", "3", "--split", "1")
+        self.assertEqual(code, 0, res)
+        self.assertTrue(res["new_colours"])
+        self.assertEqual((res["changed_px"][0], res["changed_px"][-1]), (0, 0))
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
