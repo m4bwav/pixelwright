@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261217-38 · 2026-12-17 · 1.36.0: `tech` measures hue shift per ramp step
+- because: artwright-pixel says ramps hue-shift "up to about 20 degrees a step", and `tech` grouped colours into 30-degree families, so it could not test that. Harvest note: ai-docs/notes/2026-12-17-pixelart-techniques-harvest.md.
+- each coloured palette entry is linked to its nearest darker neighbour (hue, value, saturation; within 60 degrees); `hue_step` per picture gives the median step, the largest and the share over 20 degrees; the aggregate reports both medians. On 108 wallpaper pieces split in two halves: median step 6.2 and 6.8 degrees, 14.8% and 16.7% of steps over 20.
+- files: pxtech.py, pxw.py (VERSION), plugin.json, tests/test_pxw.py (test_tech_hue_step).
 ### C-20261217-37 · 2026-12-17 · 1.35.0: `tech` counts sources, sets non-pixel pictures aside, finds selout
 - because: the first `tech` run over a 168-file wallpaper folder (405 study frames) gave best-example lists filled with frames of one GIF, a 1-colour blank frame as the "tight palette" pick, a greyscale photo as the top anti-aliasing example, and selout once in 495 images. Harvest note: ai-docs/notes/2026-12-17-pixelart-techniques-harvest.md.
 - medians and best examples now count each source picture once (frames `name.fNNN.native.png` share a source); pictures with over 256 colours are set aside and counted (`suspect_sources`); the tight-palette list needs 4+ colours; selout is an edge that is darker than the fill inside it and within 30 degrees of its hue (`same_hue_darker`), so a lighter lit side no longer hides it; empty foregrounds no longer warn.

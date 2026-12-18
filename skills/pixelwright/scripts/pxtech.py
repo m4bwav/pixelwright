@@ -5,7 +5,8 @@ what a pixel artist would note when studying a piece:
 
   palette    colours, and how many cover 90% of the pixels
   ramps      colours grouped by hue family into light-to-dark ramps; ramp length; hue shift along each ramp
-             (degrees from darkest to lightest: positive = shadows cooler and lights warmer, the classic shift)
+             (degrees from darkest to lightest: positive = shadows cooler and lights warmer, the classic shift);
+             hue_step: degrees per step, each colour to its nearest darker neighbour, and the share over 20
   outline    is the silhouette edge drawn (one dark colour = black/dark outline; several darker shades of the
              fill = selective outline, "selout"); share of edge pixels that are darker than the pixel inside
   dither     share of 2x2 windows that are a two-colour checkerboard (ordered dither, texture)
@@ -69,6 +70,33 @@ def _hue_sat(rgb):
     return h, np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-9), 0)
 
 
+def hue_steps(cols, cnt, window=60):
+    """hue change per step along a ramp, in degrees: each coloured palette entry is linked to its nearest
+    darker neighbour (by hue, value and saturation; at least 0.04 darker, within `window` degrees), so a step
+    is not capped by a hue family. Colours under 0.1% of the pixels are ignored (stray AA and noise)."""
+    keep = cnt >= max(2, cnt.sum() * 0.001)
+    hsv = []
+    for c in cols[keep]:
+        h, s, v = colorsys.rgb_to_hsv(((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255)
+        if s >= 0.12 and v >= 0.08:
+            hsv.append((v, h * 360, s))
+    out = []
+    for v, h, s in hsv:
+        best = None
+        for v2, h2, s2 in hsv:
+            if v - v2 < 0.04:
+                continue
+            dh = (h - h2 + 180) % 360 - 180
+            if abs(dh) > window:
+                continue
+            d = abs(dh) / 60 + (v - v2) * 2 + abs(s - s2)
+            if best is None or d < best[0]:
+                best = (d, abs(dh))
+        if best:
+            out.append(best[1])
+    return out
+
+
 SUSPECT_COLOURS = 256      # more distinct colours than this: likely a photo, a scan or a smoothed resize
 
 
@@ -111,6 +139,7 @@ def profile(path):
         ramps.append({"family": k * 30, "length": len(items), "hue_shift": round(abs(dh) * towards, 1),
                       "pixels": sum(i[2] for i in items)})
     ramps.sort(key=lambda r: -r["pixels"])
+    steps = hue_steps(cols, cnt)
 
     L = _lum(rgb)
     # outline: opaque pixels next to transparency (or, with no alpha, to the most common colour = background)
@@ -171,6 +200,9 @@ def profile(path):
         "palette": {"colours": int(len(cols)), "cover90": cover90},
         "ramps": ramps[:6], "ramp_count": len(ramps),
         "mean_hue_shift": round(st.mean(r["hue_shift"] for r in ramps), 1) if ramps else None,
+        "hue_step": ({"median": round(st.median(steps), 1), "max": round(max(steps), 1),
+                      "over20": round(sum(x > 20 for x in steps) / len(steps), 3), "steps": len(steps)}
+                     if steps else None),
         "outline": outline, "dither": round(dither, 4), "aa": round(aa, 3),
         "clusters": {"mean_size": round(float(sizes.mean()), 1) if len(sizes) else 0.0,
                      "orphans": round(float((sizes == 1).mean()), 3) if len(sizes) else 0.0},
@@ -226,6 +258,8 @@ def aggregate(rows):
         "cover90": med(lambda r: r["palette"]["cover90"]),
         "ramp_length": med(lambda r: st.mean(x["length"] for x in r["ramps"]) if r["ramps"] else None),
         "hue_shift": med(lambda r: r["mean_hue_shift"]),
+        "hue_step": med(lambda r: r["hue_step"]["median"] if r.get("hue_step") else None),
+        "hue_step_over20": med(lambda r: r["hue_step"]["over20"] if r.get("hue_step") else None),
         "dither": med(lambda r: r["dither"]), "aa": med(lambda r: r["aa"]),
         "cluster_size": med(lambda r: r["clusters"]["mean_size"]),
         "outline_styles": styles,
@@ -244,7 +278,7 @@ def to_md(agg, rows):
     out = ["# Pixel-art technique profile", "", (f"{agg.get('images', 0)} pictures measured by pxtech.py ({agg.get('frames', 0)} frames; "
             f"{agg.get('suspect_sources', 0)} set aside with over {SUSPECT_COLOURS} colours)."), "",
            "| Measure | Median | Range |", "|---|---|---|"]
-    for k in ("colours", "cover90", "ramp_length", "hue_shift", "dither", "aa", "cluster_size"):
+    for k in ("colours", "cover90", "ramp_length", "hue_shift", "hue_step", "hue_step_over20", "dither", "aa", "cluster_size"):
         v = agg.get(k)
         if v:
             out.append(f"| {k} | {v['median']} | {v['min']} to {v['max']} |")
