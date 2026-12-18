@@ -2,9 +2,10 @@
 
 ## Pixel-art technique harvest (2026-12-17)
 
-Done. 1.35.0 fixed `tech`; 1.36.0 added `hue_step` (PR #163, #164). artwright 0.12.5 names the usual step size
-(5 to 15 degrees, rarely over 20). GIF timing: a note, no build. Notes and ledger:
-[notes/2026-12-17-pixelart-techniques-harvest.md](notes/2026-12-17-pixelart-techniques-harvest.md). Nothing open.
+1.35.0 and 1.36.0 measured stills only and missed what moves. After Mark pointed at a spinning moon and lava-lamp
+crystals, 1.37.0 added `spin`, `flow` and `tech --sheets` (PR #166). A read of every animated piece found 10 effects
+pixelwright lacks; they are `left:` lines in harvest-local/candidates/local-pixelart-motion.md. Next:
+`Execute D:/m4bwa/Claude/Projects/Ai/photowright/ai-docs/plans/2026-12-17-pixelart-techniques-continue-prompt.md`
 
 ## Current work: wiki Effects Catalog
 
