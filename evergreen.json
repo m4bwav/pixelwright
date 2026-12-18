@@ -13,18 +13,13 @@
   "source": null,
   "topic": "Making real pixel art from AI renders and drawings (true-grid snap, palette lock, background, outlines, crop, tiles, gates) and animating existing 2D game sprites with code-made effects inside region masks (palette-locked frames, exact gates, sheets, previews, click review); PixelLab and other AI tools as sources and fallbacks",
   "tier": "moderate",
-  "interval_days": 30,
-  "last_checked": "2026-10-23",
-  "next_due": "2026-11-22",
+  "interval_days": 30.0,
+  "last_checked": "2026-12-18",
+  "next_due": "2027-01-14",
   "verify_at_use": false,
   "volatile_claims": [],
   "contradiction": null,
-  "events": [
-    {
-      "date": "2026-10-24",
-      "note": "renamed from spritewright; pixel creation added (R-20261024-1)"
-    }
-  ],
+  "events": [],
   "streak": {
     "quiet": 0,
     "pinned_min": 0,
@@ -37,12 +32,18 @@
       "m": null,
       "interval_after": 30,
       "note": "created"
+    },
+    {
+      "date": "2026-12-18",
+      "m": 0.1,
+      "interval_after": 30.0,
+      "note": "Aseprite 1.3.18.7 patch; PixelLab and sprite MCP field unchanged; cost: searches 3 · fetches 0 · tool calls 4"
     }
   ],
   "counts": {
     "learnings": 1,
     "changes": 0,
-    "research": 0,
+    "research": 1,
     "tests": 0
   },
   "consolidate_every": 25,
