@@ -51,7 +51,7 @@ behind them: make's [recipe.md](../pixelwright-make/references/recipe.md) and an
 
 Motion: `squash` (each frame's opaque area against the rest frame; one-axis squash flagged). Effects: `shine`
 (slanted band sweep, palette plus one colour), `glitch` (seeded strip, V-sync, scanline, noise and blank frames,
-no new colours), `reflect` (water reflection below a sprite or scene: mirror, checker or Bayer dither mask, seeded single-row shifts and pixel drops, no new colours; hand-draw ripples after), `snow` (1 px flakes shown only inside lamp light cones, lifted by the light; `--light x,y,spread,reach,width`), `rain` (transparent loop of held, phase-offset streaks in faint shades with a rogue drop; `--bg`
+no new colours), `reflect` (water reflection below a sprite or scene: mirror, checker or Bayer dither mask, seeded single-row shifts and pixel drops, no new colours; hand-draw ripples after), `snow` (1 px flakes shown only inside lamp light cones, lifted by the light; `--light x,y,spread,reach,width`), `neonrain` (rain in every colour of the scene's lights falling into a pool that is a broken mirror of those lights: horizontal dashes in the scene's palette, thinning with depth, splashes where drops land, a hue-stepping light orb; `--bg` scene, `--floor`), `rain` (transparent loop of held, phase-offset streaks in faint shades with a rogue drop; `--bg`
 gates contrast). Cycles: `cycle-mirror` (half a run or walk to the whole, `--keep` parts unmirrored), `loopplan` (combined period of part
 loops, longer nearby lengths, start offsets for copies), `gait --quad LH LF RH RF` (four leg layers: walk footfall order). Rules
 behind them:
@@ -66,7 +66,7 @@ Top-down: `ysort` (sort offset where a prop meets the ground; `--split` cuts tal
 
 ## Studying found pixel art
 
-Learning from art in a folder (wallpapers, downloads, a harvest): `pxw.py find DIR --study STUDY [--move-to DIR/pixel-art --apply]` scores every still and animated GIF/WebP (grid on whole or fractional scales, block purity against screentone, hardness against JPEG tiles; 0.75 threshold), and `--study` snaps each hit back to native pixels (up to 4 frames) with `study.json` (scale, colours, top palette). Then `pxw.py tech STUDY --md techniques.md` measures palette size, ramps and hue shift, outline style (dark or selout), dither, AA, cluster size and contrast, and names the best example of each so a harvest opens those first. photowright's `pixelart` is the same detector for sorting without study copies.
+Learning from art in a folder (wallpapers, downloads, a harvest): `pxw.py find DIR --study STUDY [--move-to DIR/pixel-art --apply]` scores every still, animated GIF/WebP and video (mp4/webm/mov, 4 frames through ffmpeg; codec blur lowers their scores, so all videos are listed under `videos` to look at by eye) (grid on whole or fractional scales, block purity against screentone, hardness against JPEG tiles; 0.75 threshold), and `--study` snaps each hit back to native pixels (up to 4 frames) with `study.json` (scale, colours, top palette). Then `pxw.py tech STUDY --md techniques.md` measures palette size, ramps and hue shift, outline style (dark or selout), dither, AA, cluster size and contrast, and names the best example of each so a harvest opens those first. photowright's `pixelart` is the same detector for sorting without study copies.
 
 ## Tutorial cards
 

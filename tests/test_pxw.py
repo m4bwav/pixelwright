@@ -1,4 +1,5 @@
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
+# harvestwright: pixelart-neon-rain local private folder - 2026-12-18 (TestNeonRain; written fresh)
 # harvestwright: pixelart-rapids, pixelart-stipple, pixelart-reflection-shimmer, pixelart-scan-glint, pixelart-smoke-billow, pixelart-wind-sway, pixelart-block-wipe, pixelart-lightning, pixelart-dissolve, pixelart-relight, pixelart-bokeh, pixelart-snow-wobble, pixelart-glitch-split local private folder - 2026-12-17 (TestWallpaperMotion, TestWobbleSplit; written fresh)
 # harvestwright: sadfacerl-rain https://www.deviantart.com/sadfacerl/art/Animation-Tutorial---Rain-794696393 blog - 2026-12-05 (TestRain / Weather; written fresh)
 # harvestwright: 1yko42b https://www.reddit.com/r/PixelArt/comments/1yko42b/time_on_pause/ post - 2026-12-14 (TestSnow; written fresh)
@@ -2960,6 +2961,47 @@ class TestSnow(unittest.TestCase):
         self.assertFalse(res["ok"])
         code, res = self.cli("snow", "o", "--bg", "s.png", "--drift", "1", "--frames", "40")
         self.assertEqual((code, res["loops"]), (0, True))
+
+
+class TestNeonRain(unittest.TestCase):
+    """neonrain: rain in the scene's light colours, pool = broken mirror of lit pixels in the scene's palette."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(SW), *map(str, args)], capture_output=True, text=True, cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    def test_scene_pool_mirrors_lights(self):
+        bg = np.zeros((60, 80, 3), np.uint8)
+        bg[20:28, 10:20] = (255, 40, 40)   # red light
+        bg[20:28, 50:60] = (40, 120, 255)  # blue light
+        Image.fromarray(bg).save(self.dir / "s.png")
+        code, res = self.cli("neonrain", "o", "--bg", "s.png", "--floor", "30", "--frames", "12", "--orbs", "0",
+                             "--stray", "0", "--jitter", "0", "--drops", "10")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(len(res["warn"]), 1)  # two lights: warns it reads as plain rain
+        sheet = np.array(Image.open(self.dir / "o" / "neonrain.png"))
+        self.assertEqual(sheet.shape[1], 80 * 12)
+        fr = [sheet[:, 80 * i:80 * (i + 1)] for i in range(12)]
+        pool = np.concatenate([f[30:] for f in fr], axis=1)
+        lit = pool[..., 3] > 0
+        cols = {tuple(c) for c in pool[lit][:, :3]}
+        self.assertLessEqual(cols, {(255, 40, 40), (40, 120, 255)})  # pool keeps the scene's palette
+        xs = np.concatenate([np.argwhere(f[30:, :, 3] > 0)[:, 1] for f in fr])
+        self.assertGreater(((xs < 24) | (xs > 46)).mean(), 0.7)  # dark water stays dark but for splashes
+        rain = np.concatenate([f[:30] for f in fr], axis=1)
+        self.assertGreaterEqual(len({tuple(c) for c in rain[rain[..., 3] > 0][:, :3]}), 2)  # rain in colours
+
+    def test_no_scene_and_bad_args(self):
+        code, res = self.cli("neonrain", "o", "--size", "40x30", "--frames", "8")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(len(res["palette"]), 9)
+        self.assertGreater(res["shared"], 0.5)
+        self.assertEqual(self.cli("neonrain", "o", "--size", "40x30", "--floor", "35")[0], 2)
 
 
 class TestRain(unittest.TestCase):

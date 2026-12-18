@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # harvestwright: pixelart-sphere-spin, pixelart-lava-flow local private folder - 2026-12-17 (spin, flow effects; written fresh)
+# harvestwright: pixelart-neon-rain local private folder - 2026-12-18 (neonrain; written fresh)
 # harvestwright: pixelart-rapids, pixelart-lightning, pixelart-dissolve, pixelart-block-wipe, pixelart-relight, pixelart-reflection-shimmer, pixelart-scan-glint, pixelart-smoke-billow, pixelart-stipple, pixelart-bokeh, pixelart-snow-wobble, pixelart-glitch-split, pixelart-wind-sway local private folder - 2026-12-17 (foam, sway, bolt, dissolve, wipe, relight, mirror, glint scan, billow, stipple, bokeh, snow --wobble, glitch --split; written fresh)
 # harvestwright: 1yj8lh0 https://www.reddit.com/r/ClaudeGameDev/comments/1yj8lh0/how_im_building_my_game_with_claude_code_and_my/ tier - 2026-12-14 (touchup; method only, written fresh)
 # harvestwright: xikhar-pixelcore https://github.com/xikhar/pixelcore tier - 2026-12-15 (snap_shift, palette --hue-gate, recipe hue_gate; MIT, limits confirmed, written fresh)
@@ -164,7 +165,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.38.1"
+VERSION = "1.39.0"
 
 try:
     import numpy as np
@@ -10362,6 +10363,185 @@ def _save_strip(frames, outdir, name, ms=None):
     return o / f"{name}.json"
 
 
+# ---------- neonrain: rain in every colour of the scene's lights, landing in pools of colour dashes ----------
+# harvestwright: pixelart-neon-rain local private folder - 2026-12-18 (neonrain; written fresh)
+NEON_DEFAULT = ["FF2A2A", "FF7A1A", "FFD21A", "3AE03A", "1AB0FF", "2A4BFF", "B03AFF", "FF3AB0", "FFFFFF"]
+
+
+def neon_palette(bg, n=32):
+    """Bright, saturated colours of a scene (its lights), hue-sorted; NEON_DEFAULT when the scene has none."""
+    if bg is not None:
+        px = bg[..., :3].reshape(-1, 3)
+        lab = oklab(px.astype(np.float64))
+        chroma = np.hypot(lab[:, 1], lab[:, 2])
+        lit = px[(chroma > 0.06) & (lab[:, 0] > 0.3)]
+        if len(lit) >= 8:
+            q = (lit // 24).astype(np.int64)
+            keys, inv, cnt = np.unique(q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2], return_inverse=True, return_counts=True)
+            top = np.argsort(cnt)[::-1][:n]
+            cols = [lit[inv.ravel() == k].mean(0).round().astype(np.uint8) for k in top]
+            lab2 = oklab(np.array(cols, np.float64))
+            order = np.argsort(np.arctan2(lab2[:, 2], lab2[:, 1]))
+            return [cols[i] for i in order]
+    return [parse_rgb(h) for h in NEON_DEFAULT]
+
+
+def neonrain_frames(w, h, floor, pal, drops, frames_n, laps, length, dash, dash_max, on, splash, orbs, seed,
+                    bg=None, depth=0.6, stray=0.03, jitter=2):
+    """RGBA overlay frames that loop in frames_n. Above `floor`: 1 px streaks, each drop one palette colour, falling
+    `laps` times per loop. From `floor` down: pool rows of horizontal dashes (lengths geometric around `dash`,
+    capped at `dash_max`): a broken mirror of the scene's lit pixels, shifted up to `jitter` px per row, thinning
+    with distance below the floor (gone by `depth` of the pool's height), plus a `stray` share of lone palette
+    dashes; unlit water stays dark. Without a scene every dash is a palette colour. Each dash shows for a share `on` of the loop at its own phase, so the pool flickers. A drop landing
+    lights a `splash`-frame dash of its own colour where it hits. `orbs` lights drift through and step through the
+    palette's hues, as in the source piece."""
+    rng = np.random.default_rng(seed)
+    pal = [np.asarray(c, np.uint8) for c in pal]
+    K = len(pal)
+    fr = [np.zeros((h, w, 4), np.uint8) for _ in range(frames_n)]
+    span = max(1, floor)
+    dx = rng.integers(0, w, drops)
+    dy = rng.integers(0, span, drops)
+    dc = rng.integers(0, K, drops)
+    dl = rng.integers(1, length + 1, drops)
+    land = []
+    for f in range(frames_n):
+        for d in range(drops):
+            y = (dy[d] + (f * laps * span) // frames_n) % span
+            for j in range(dl[d]):
+                if 0 <= y - j < floor:
+                    fr[f][y - j, dx[d]] = (*pal[dc[d]], 255)
+            yn = (dy[d] + ((f + 1) * laps * span) // frames_n) % span
+            if yn < y:
+                land.append((f, d))
+    mirror = None
+    if bg is not None:
+        mirror = bg[..., :3]
+        scene_cols = np.unique(mirror[:floor].reshape(-1, 3), axis=0).astype(np.int64)
+        lab = oklab(mirror.astype(np.float64))
+        lit = ((np.hypot(lab[..., 1], lab[..., 2]) > 0.08) & (lab[..., 0] > 0.3)) | (lab[..., 0] > 0.5)  # lights and pale glass
+    p = 1.0 - 2.0 ** (-1.0 / max(1.0, dash))  # geometric lengths whose median is about `dash`
+    for y in range(floor, h):
+        x = int(rng.integers(0, 4))
+        keep = max(0.0, 1.0 - (y - floor) / max(1.0, depth * (h - floor)))
+        sx = int(rng.integers(-jitter, jitter + 1)) if jitter else 0
+        while x < w:
+            L = int(min(dash_max, rng.geometric(p)))
+            my = 2 * floor - 1 - y
+            col = None
+            if mirror is not None and rng.random() > keep:
+                my = -1  # thinned out with depth
+            if mirror is not None and 0 <= my < h:
+                xs = np.clip(np.arange(x, x + L) + sx, 0, w - 1)
+                seg = lit[my, xs]
+                if seg.any():
+                    m0 = mirror[my, xs][seg].mean(0)
+                    col = scene_cols[((scene_cols - m0) ** 2).sum(1).argmin()].astype(np.uint8)  # keep the palette
+            if col is None:
+                if mirror is not None and rng.random() > stray:
+                    x += L + int(rng.geometric(p / 1.5))
+                    continue
+                col = pal[int(rng.integers(0, K))]
+            ph = int(rng.integers(0, frames_n))
+            n_on = max(1, int(round(on * frames_n)))
+            for k in range(n_on):
+                fr[(ph + k) % frames_n][y, x:x + L] = (*col, 255)
+            x += L + int(rng.geometric(p / 1.5))
+    for f, d in land:
+        y = min(h - 1, floor + int(rng.integers(0, max(1, (h - floor) // 3))))
+        for k in range(splash):
+            ff = (f + 1 + k) % frames_n
+            r = 1 + k
+            fr[ff][y, max(0, dx[d] - r):dx[d] + r + 1] = (*pal[dc[d]], 255)
+    for o in range(orbs):
+        cx, cy = rng.uniform(0.15, 0.85) * w, rng.uniform(0.2, 0.9) * h
+        ax, ay = rng.uniform(0.05, 0.2) * w, rng.uniform(0.05, 0.15) * h
+        rad = max(1, int(round(min(w, h) * 0.025)))
+        c0 = int(rng.integers(0, K))
+        yy, xx = np.mgrid[0:h, 0:w]
+        for f in range(frames_n):
+            t = 2 * np.pi * f / frames_n
+            px, py = cx + ax * np.cos(t), cy + ay * np.sin(t)
+            col = pal[(c0 + (f * K) // frames_n) % K]
+            m = (xx - px) ** 2 + (yy - py) ** 2 <= rad * rad
+            fr[f][m] = (*col, 255)
+    return fr
+
+
+def neon_stats(frames, floor):
+    """What the source was measured by (moving pixels only): colours in the rain and in the pool, the share they have in common,
+    median pool-dash length and median rain-streak length."""
+    A = np.stack([f[..., :3] for f in frames]).astype(np.int64)
+    still = np.median(A, axis=0)
+    lit = (A.sum(-1) > 60) & (np.abs(A - still).sum(-1) > 0)  # moving pixels only: the effect, not the scene
+    def cols(a, m):
+        return set(map(tuple, np.unique(a[m], axis=0))) if m.any() else set()
+    rc, pc = cols(A[:, :floor], lit[:, :floor]), cols(A[:, floor:], lit[:, floor:])
+    def runs(b):
+        out = []
+        for row in b:
+            d = np.diff(np.r_[0, row.astype(np.int8), 0])
+            out += list(np.where(d == -1)[0] - np.where(d == 1)[0])
+        return out
+    dash = runs(lit[:, floor:].reshape(-1, lit.shape[2]))
+    streak = runs(lit[:, :floor].transpose(0, 2, 1).reshape(-1, floor))
+    return dict(rain_colours=len(rc), pool_colours=len(pc), shared=round(len(rc & pc) / max(1, len(rc)), 3),
+                dash_median=float(np.median(dash)) if dash else 0.0,
+                streak_median=float(np.median(streak)) if streak else 0.0)
+
+
+def cmd_neonrain(a):
+    """Rain in every colour of the scene's lights that falls into a pool of flickering colour dashes, with optional
+    hue-stepping light orbs (studied from a pixel-art loop; written fresh). Writes neonrain.png strip, neonrain.json
+    and, with --bg, loop.gif. The json holds the measures the source was matched on."""
+    # harvestwright: pixelart-neon-rain local private folder - 2026-12-18 (neonrain; written fresh)
+    need_deps()
+    bg = load_u8(a.bg) if a.bg else None
+    if bg is not None:
+        h, w = bg.shape[:2]
+    else:
+        try:
+            w, h = (int(v) for v in a.size.lower().split("x"))
+        except ValueError:
+            out(dict(ok=False, error="--size must be WxH"), 2)
+    floor = int(round(a.floor * h)) if a.floor < 1 else int(a.floor)
+    if not 2 <= floor < h - 1 or min(a.drops, a.frames, a.laps, a.len, a.splash) < 1 or not 0 < a.on <= 1:
+        out(dict(ok=False, error="floor inside the picture; drops, frames, laps, len, splash >= 1; 0 < on <= 1"), 2)
+    if a.colours:
+        try:
+            pal = [parse_rgb(c) for c in a.colours.split(",")]
+        except ValueError:
+            out(dict(ok=False, error="--colours: hex list like FF2A2A,1AB0FF"), 2)
+    else:
+        pal = neon_palette(bg)
+    frames = neonrain_frames(w, h, floor, pal, a.drops, a.frames, a.laps, a.len, a.dash, a.dash_max, a.on,
+                             a.splash, a.orbs, a.seed, bg, a.depth, a.stray, a.jitter)
+    o = Path(a.outdir)
+    o.mkdir(parents=True, exist_ok=True)
+    _save_strip(frames, o, a.name, a.ms)
+    st = neon_stats([np.dstack([np.where((f[..., 3:] > 0), f[..., :3], bg[..., :3]), f[..., 3]]) for f in frames]
+                    if bg is not None else frames, floor)
+    res = dict(ok=True, out=[(o / f"{a.name}.png").as_posix(), (o / f"{a.name}-measure.json").as_posix()], size=[w, h],
+               floor=floor, frames=a.frames, palette=[_hex(c) for c in pal], **st)
+    if bg is not None:
+        ims = []
+        for fr in frames:
+            c = bg[..., :3].copy()
+            m = fr[..., 3] > 0
+            c[m] = fr[m][:, :3]
+            ims.append(Image.fromarray(c).resize((w * a.scale, h * a.scale), Image.NEAREST))
+        ims[0].save(o / "loop.gif", save_all=True, append_images=ims[1:], duration=a.ms, loop=0)
+        res["out"].append((o / "loop.gif").as_posix())
+    warn = []
+    if st["shared"] < 0.5:
+        warn.append("pool and rain share few colours: the pool should carry the rain's colours")
+    if len(pal) < 4:
+        warn.append("under 4 colours: reads as plain rain (`pxw.py rain`)")
+    res["warn"] = warn
+    (o / f"{a.name}-measure.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    out(res)
+
+
 def cmd_shine(a):
     """A shine that sweeps a slanted band across the sprite's opaque pixels: the band is the one new colour (white by
     default), nothing outside the sprite changes, the first and last frames equal the still so it loops on an idle.
@@ -11933,6 +12113,29 @@ def main(argv=None):
     c.add_argument("--ms", type=int, default=100, help="frame duration (default 100)")
     c.add_argument("--scale", type=int, default=4, help="loop.gif scale")
     c.set_defaults(fn=cmd_rain)
+    c = sub.add_parser("neonrain", help="rain in every colour of the scene's lights falling into pools of flickering colour dashes; hue-stepping light orbs")
+    c.add_argument("outdir")
+    c.add_argument("--bg", help="scene PNG: sets the size, the palette (its lit colours) and the pool's mirrored colours; adds loop.gif")
+    c.add_argument("--size", default="160x100", help="WxH when no --bg (default 160x100)")
+    c.add_argument("--floor", type=float, default=0.55, help="row where the pool starts: a share of the height (<1) or a row (default 0.55)")
+    c.add_argument("--colours", help="hex list instead of the scene's lights (default: the scene's, else a 9-colour neon set)")
+    c.add_argument("--drops", type=int, default=120)
+    c.add_argument("--frames", type=int, default=40, help="loop length (default 40, as the source)")
+    c.add_argument("--laps", type=int, default=2, help="falls per drop per loop (default 2)")
+    c.add_argument("--len", type=int, default=3, help="longest streak in px; each drop 1..len (default 3: median 2, as the source)")
+    c.add_argument("--dash", type=float, default=3, help="median pool-dash length before gaps merge (default 3: measured median 4, as the source)")
+    c.add_argument("--dash-max", type=int, default=22, help="longest pool dash (default 22, the source 90th percentile)")
+    c.add_argument("--on", type=float, default=0.5, help="share of the loop each pool dash shows (default 0.5)")
+    c.add_argument("--splash", type=int, default=3, help="frames a landing dash grows (default 3)")
+    c.add_argument("--depth", type=float, default=0.6, help="share of the pool's height the mirror reaches before it is gone (default 0.6)")
+    c.add_argument("--stray", type=float, default=0.03, help="share of unlit water that still gets a lone colour dash (default 0.03)")
+    c.add_argument("--jitter", type=int, default=2, help="sideways shift of each mirrored row, px (default 2)")
+    c.add_argument("--orbs", type=int, default=1, help="drifting lights that step through the palette's hues (default 1)")
+    c.add_argument("--seed", type=int, default=0)
+    c.add_argument("--name", default="neonrain")
+    c.add_argument("--ms", type=int, default=60, help="frame duration (default 60, as the source)")
+    c.add_argument("--scale", type=int, default=3, help="loop.gif scale")
+    c.set_defaults(fn=cmd_neonrain)
     c = sub.add_parser("snow", help="snow seen only in the light: 1 px flakes, straight slow falls, depth layers, lifted by a lamp-cone light map")
     c.add_argument("outdir")
     c.add_argument("--bg", required=True, help="scene PNG the flakes lift (sets the size)")
