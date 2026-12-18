@@ -162,7 +162,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.36.0"
+VERSION = "1.37.0"
 
 try:
     import numpy as np
@@ -2099,12 +2099,81 @@ def fx_model_rotate(s, f, k, t, i):
     f[vis, :3] = s.palette_for(t["region"]).snap(small[vis, :3][None])[0]
 
 
+def fx_spin(s, f, k, t, i):
+    """A ball turning on its vertical axis (a planet, a moon, a globe): the region's bounding ellipse is the
+    sphere; each visible pixel's longitude is found from its place on the disc, moved by k turns, and coloured
+    from the still at the new longitude. The front half is unwrapped into a 360-degree band by mirroring it,
+    so one turn loops and no new colours appear. Paint the ball with flat or rim-only light: baked light
+    would turn with the surface. Provenance: harvest item pixelart-sphere-spin (local study, 2026-12-17)."""
+    m = s.regions[t["region"]]
+    ys, xs = np.nonzero(m)
+    if not len(xs):
+        return
+    cx, cy = (xs.min() + xs.max() + 1) / 2, (ys.min() + ys.max() + 1) / 2
+    rx, ry = (xs.max() - xs.min() + 1) / 2, (ys.max() - ys.min() + 1) / 2
+    src = _moving_source(s, f, t)
+    nx, ny = (xs + 0.5 - cx) / rx, (ys + 0.5 - cy) / ry
+    w = np.sqrt(np.clip(1 - ny ** 2, 1e-6, 1))
+    lon = np.arcsin(np.clip(nx / w, -1, 1))                      # -pi/2 .. pi/2 on the front
+    l2 = (lon + 2 * math.pi * k * t.get("turns", 1) + math.pi / 2) % (2 * math.pi) - math.pi / 2
+    back = l2 > math.pi / 2                                       # the far side: mirror of the front
+    l2 = np.where(back, math.pi - l2, l2)
+    qx = np.floor(cx + rx * w * np.sin(l2)).astype(int).clip(0, s.w - 1)
+    qy = ys
+    ok = m[qy, qx] & (nx ** 2 + ny ** 2 <= 1)                    # corners outside the ball stay put
+    f[ys[ok], xs[ok]] = src[qy[ok], qx[ok]]
+
+
+_BAYER4 = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) + 0.5) / 16
+
+
+def fx_flow(s, f, k, t, i):
+    """Lava-lamp blobs drifting inside a region (glowing crystals, magma, a potion): a smooth field of a few
+    travelling waves, each with a whole number of cycles per loop so k 0 to 1 loops, plus the still's own value
+    (`hold`, 0 to 1) so the painted light stays, is cut into the region's own colours from dark to light with a
+    4x4 ordered dither at the band edges. `scale` (px) sets the blob size, `speed` (whole number) the cycles per loop, `seed` the pattern;
+    the darkest and lightest colours (outline, highlight) stay put unless `keep_ends` is false.
+    Provenance: harvest item pixelart-lava-flow (local study, 2026-12-17)."""
+    m = s.regions[t["region"]]
+    ys, xs = np.nonzero(m)
+    if not len(xs):
+        return
+    src = s.still[ys, xs, :3].astype(np.float64)
+    lum = src @ np.array([0.2126, 0.7152, 0.0722])
+    cols, inv = np.unique(src, axis=0, return_inverse=True)
+    if len(cols) < 2:
+        return
+    order = np.argsort(cols @ np.array([0.2126, 0.7152, 0.0722]))
+    ramp = cols[order]
+    rank = np.empty(len(order), int)
+    rank[order] = np.arange(len(order))
+    base = rank[inv.ravel()] / (len(ramp) - 1)
+    rng = np.random.default_rng(t.get("seed", 1))
+    sc = float(t.get("scale", 8))
+    field = np.zeros(len(xs))
+    for _ in range(3):                                  # products of two crossing waves: round blobs, not stripes
+        a1, a2 = rng.uniform(0, 2 * math.pi, 2)
+        n1, n2 = (int(x) * int(t.get("speed", 1)) for x in rng.integers(1, 3, 2))
+        w1 = np.sin(2 * math.pi * ((xs * math.cos(a1) + ys * math.sin(a1)) / (2 * sc) + n1 * k) + rng.uniform(0, 6.3))
+        w2 = np.sin(2 * math.pi * ((xs * math.cos(a2) + ys * math.sin(a2)) / (2 * sc) - n2 * k) + rng.uniform(0, 6.3))
+        field += w1 * w2
+    field = np.clip(field / 2 + 0.5, 0, 1)
+    hold = float(t.get("hold", 0.5))
+    v = hold * base + (1 - hold) * field
+    v = v + (_BAYER4[ys % 4, xs % 4] - 0.5) * 0.5 / len(ramp)     # dither only where the field is near a band edge
+    j = np.clip(np.round(v * (len(ramp) - 1)), 0, len(ramp) - 1).astype(int)
+    if t.get("keep_ends", True) and len(ramp) > 3:     # highlights and outline stay where they were painted
+        end = (rank[inv.ravel()] == 0) | (rank[inv.ravel()] == len(ramp) - 1)
+        j = np.where(end, rank[inv.ravel()], np.clip(j, 1, len(ramp) - 2))
+    f[ys, xs, :3] = ramp[j]
+
+
 EFFECTS = {"pulse": fx_pulse, "spill": fx_spill, "darken": fx_darken, "glint": fx_glint, "sparks": fx_sparks,
            "dust": fx_dust, "rotate": fx_rotate, "shift": fx_shift, "scroll": fx_scroll, "fill": fx_fill,
            "puffs": fx_puffs, "buildup": fx_buildup, "assemble": fx_assemble, "external": fx_external,
            "arc": fx_arc, "drone": fx_drone, "cart": fx_cart, "bend": fx_bend, "brighten": fx_brighten, "bands": fx_bands,
            "cycle": fx_cycle, "twinkle": fx_twinkle,
-           "model_rotate": fx_model_rotate, "site": fx_site}
+           "model_rotate": fx_model_rotate, "site": fx_site, "spin": fx_spin, "flow": fx_flow}
 
 
 def animations(brief):

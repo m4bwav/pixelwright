@@ -14,7 +14,9 @@ what a pixel artist would note when studying a piece:
   clusters   mean size of same-colour clusters (big flat shapes vs noisy detail); single-pixel orphans share
   contrast   value range (L*) and share of very dark and very light pixels
 
-Provenance: hue_step from harvest item pixelart-hue-step (local study of a private pixel-art folder, 2026-12-17).
+--sheets DIR: one contact sheet per 6 animated sources (4 frames each, then a
+red map of every pixel that changes); per-frame measures cannot see what
+moves, so open every sheet (harvest item pixelart-sphere-spin). Provenance: hue_step from harvest item pixelart-hue-step (local study of a private pixel-art folder, 2026-12-17).
 
   python pxtech.py <image-or-dir>... [--json out.json] [--md out.md]
 
@@ -242,6 +244,17 @@ def aggregate(rows):
         v = [x for x in (get(r) for r in ok) if x is not None]
         return {"median": round(st.median(v), 3), "min": round(min(v), 3), "max": round(max(v), 3)} if v else None
 
+    # motion: share of pixels that differ between a source's first two frames (stills have none)
+    byk = {}
+    for r in good:
+        byk.setdefault(source_of(r["path"]), []).append(r["path"])
+    motion = {}
+    for k, ps in byk.items():
+        if len(ps) > 1:
+            ps = sorted(ps)
+            a0, a1 = (np.asarray(Image.open(q).convert("RGB")) for q in ps[:2])
+            if a0.shape == a1.shape:
+                motion[k] = (float((a0 != a1).any(-1).mean()), Path(ps[0]).name)
     styles = {}
     for r in ok:
         styles[r["outline"].get("style", "n/a")] = styles.get(r["outline"].get("style", "n/a"), 0) + 1
@@ -265,6 +278,7 @@ def aggregate(rows):
         "dither": med(lambda r: r["dither"]), "aa": med(lambda r: r["aa"]),
         "cluster_size": med(lambda r: r["clusters"]["mean_size"]),
         "outline_styles": styles,
+        "animated_sources": sum(1 for v, _ in motion.values() if v > 0),
         "best_examples": {
             "hue_shifted_ramps": top(lambda r: r["mean_hue_shift"] or -1e9),
             "dithering": top(lambda r: r["dither"]),
@@ -291,11 +305,48 @@ def to_md(agg, rows):
     return "\n".join(out) + "\n"
 
 
+def sheets(paths, out, per=6, frames=4, cell=200):
+    """contact sheets of every animated source: a row per source, `frames` frames spread over its loop"""
+    byk = {}
+    for f in files(paths):
+        byk.setdefault(source_of(f), []).append(f)
+    anim = sorted((k, sorted(v)) for k, v in byk.items() if len(v) > 1)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    made = []
+    for n in range(0, len(anim), per):
+        part = anim[n:n + per]
+        sheet = Image.new("RGB", (cell * (frames + 1), cell * len(part)), (40, 40, 40))
+        for r, (k, ps) in enumerate(part):
+            pick = [ps[round(j * (len(ps) - 1) / max(1, frames - 1))] for j in range(frames)]
+            for c, q in enumerate(pick):
+                im = Image.open(q).convert("RGB")
+                im.thumbnail((cell, cell), Image.NEAREST)
+                sheet.paste(im, (c * cell, r * cell))
+            # last column: every pixel that changes anywhere in the loop, red on a dimmed first frame, so
+            # small movers (rain, lamps, stars) show even when four frames look alike
+            arrs = [np.asarray(Image.open(q).convert("RGB")) for q in ps]
+            if all(x.shape == arrs[0].shape for x in arrs):
+                moved = np.zeros(arrs[0].shape[:2], bool)
+                for x in arrs[1:]:
+                    moved |= (x != arrs[0]).any(-1)
+                d = (arrs[0] * 0.35).astype(np.uint8)
+                d[moved] = (255, 40, 40)
+                im = Image.fromarray(d)
+                im.thumbnail((cell, cell), Image.NEAREST if moved.mean() > 0.02 else Image.BOX)
+                sheet.paste(im, (frames * cell, r * cell))
+        f = out / f"motion-{n // per + 1:02d}.png"
+        sheet.save(f)
+        made.append({"sheet": str(f), "sources": [k for k, _ in part]})
+    return made
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="pxtech.py", description="read pixel-art techniques off native-pixel art")
     p.add_argument("paths", nargs="+")
     p.add_argument("--json", help="write per-image profiles and the aggregate here")
     p.add_argument("--md", help="write a short markdown report here")
+    p.add_argument("--sheets", help="write contact sheets of every animated source to this folder")
     a = p.parse_args(argv)
     rows = []
     for f in files(a.paths):
@@ -309,6 +360,8 @@ def main(argv=None):
         Path(a.json).write_text(json.dumps({"aggregate": agg, "images": rows}, indent=1), encoding="utf-8")
     if a.md:
         Path(a.md).write_text(to_md(agg, rows), encoding="utf-8")
+    if a.sheets:
+        res["sheets"] = sheets(a.paths, a.sheets)
     if len(rows) == 1:
         res["profile"] = rows[0]
     print(json.dumps(res, indent=1))
