@@ -3559,6 +3559,14 @@ class TestWallpaperMotion(Base):
         self.assertTrue((fr[0] == fr[12]).all())
         self.assertFalse((fr[0] == fr[3]).all())               # clumps travel along the plume
 
+    def test_sway_roots_stay_tops_move_and_loop(self):
+        anim = {"frames": 13, "tracks": [{"effect": "sway", "region": "body", "amp": 2, "wavelength": 8, "loop": 12}]}
+        s, fr = self.make(anim)
+        self.assertTrue((fr[0] == fr[12]).all())
+        moved = [self.changed(f, self.still) for f in fr[:12]]
+        self.assertFalse(any(m[31].any() for m in moved))      # the root row never moves
+        self.assertTrue(any(m[12:16].any() for m in moved))    # the tops do
+
     def test_stipple_keeps_silhouette(self):
         anim = {"frames": 3, "tracks": [{"effect": "stipple", "region": "cells", "density": 0.4, "loop": 2,
                                          "bg": [0, 0, 0], "colours": [[255, 255, 255]]}]}

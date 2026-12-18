@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # harvestwright: pixelart-sphere-spin, pixelart-lava-flow local private folder - 2026-12-17 (spin, flow effects; written fresh)
-# harvestwright: pixelart-rapids, pixelart-lightning, pixelart-dissolve, pixelart-block-wipe, pixelart-relight, pixelart-reflection-shimmer, pixelart-scan-glint, pixelart-smoke-billow, pixelart-stipple, pixelart-bokeh, pixelart-snow-wobble, pixelart-glitch-split local private folder - 2026-12-17 (foam, bolt, dissolve, wipe, relight, mirror, glint scan, billow, stipple, bokeh, snow --wobble, glitch --split; written fresh)
+# harvestwright: pixelart-rapids, pixelart-lightning, pixelart-dissolve, pixelart-block-wipe, pixelart-relight, pixelart-reflection-shimmer, pixelart-scan-glint, pixelart-smoke-billow, pixelart-stipple, pixelart-bokeh, pixelart-snow-wobble, pixelart-glitch-split, pixelart-wind-sway local private folder - 2026-12-17 (foam, sway, bolt, dissolve, wipe, relight, mirror, glint scan, billow, stipple, bokeh, snow --wobble, glitch --split; written fresh)
 # harvestwright: 1yj8lh0 https://www.reddit.com/r/ClaudeGameDev/comments/1yj8lh0/how_im_building_my_game_with_claude_code_and_my/ tier - 2026-12-14 (touchup; method only, written fresh)
 # harvestwright: xikhar-pixelcore https://github.com/xikhar/pixelcore tier - 2026-12-15 (snap_shift, palette --hue-gate, recipe hue_gate; MIT, limits confirmed, written fresh)
 # harvestwright: rd-1bit-reflection https://www.reddit.com/comments/1yds0kl/ tier - 2026-12-12 (reflect; ideas only, written fresh)
@@ -2452,6 +2452,31 @@ def fx_foam(s, f, k, t, i):
     f[hit, 3] = 255
 
 
+def fx_sway(s, f, k, t, i):
+    """Wind through a field (wheat, tall grass, leaves): every pixel of the region slides sideways by whole
+    pixels, more the further it is from the root row (`root`: bottom or top of the region), along a wave that
+    travels across the field (`wavelength` px, `dir` 1 rightward or -1) and loops in `loop` frames. Offsets
+    are amp x height^`power` x a sine of (phase - x / wavelength), floored to whole pixels; pixels are taken
+    from the frame as built, so nothing new is drawn and roots stay put. Provenance: harvest item
+    pixelart-wind-sway (local study, 2026-12-17)."""
+    if k <= 0:
+        return
+    m = s.regions[t["region"]]
+    ys, xs = np.nonzero(m)
+    if not len(xs):
+        return
+    ph, loop = _phase(t, i)
+    top, bot = ys.min(), ys.max()
+    hgt = (bot - ys) if t.get("root", "bottom") == "bottom" else (ys - top)
+    hgt = hgt / max(1, bot - top)
+    wave = np.sin(2 * math.pi * (ph - t.get("dir", 1) * xs / float(t.get("wavelength", 24))))
+    dx = np.round(k * t.get("amp", 2.0) * hgt ** t.get("power", 1.5) * wave).astype(int)
+    src = f.copy()
+    qx = np.clip(xs - dx, 0, s.w - 1)
+    ok = m[ys, qx]
+    f[ys[ok], xs[ok]] = src[ys[ok], qx[ok]]
+
+
 EFFECTS = {"pulse": fx_pulse, "spill": fx_spill, "darken": fx_darken, "glint": fx_glint, "sparks": fx_sparks,
            "dust": fx_dust, "rotate": fx_rotate, "shift": fx_shift, "scroll": fx_scroll, "fill": fx_fill,
            "puffs": fx_puffs, "buildup": fx_buildup, "assemble": fx_assemble, "external": fx_external,
@@ -2459,7 +2484,7 @@ EFFECTS = {"pulse": fx_pulse, "spill": fx_spill, "darken": fx_darken, "glint": f
            "cycle": fx_cycle, "twinkle": fx_twinkle,
            "model_rotate": fx_model_rotate, "site": fx_site, "spin": fx_spin, "flow": fx_flow,
            "bolt": fx_bolt, "dissolve": fx_dissolve, "wipe": fx_wipe, "relight": fx_relight, "mirror": fx_mirror,
-           "billow": fx_billow, "stipple": fx_stipple, "bokeh": fx_bokeh, "foam": fx_foam}
+           "billow": fx_billow, "stipple": fx_stipple, "bokeh": fx_bokeh, "foam": fx_foam, "sway": fx_sway}
 
 
 def animations(brief):
