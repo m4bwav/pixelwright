@@ -3551,6 +3551,14 @@ class TestWallpaperMotion(Base):
         for f in fr[:12]:
             self.assertTrue(self.changed(f, self.still)[9:12, 14:19].any())   # the foot is always there
 
+    def test_billow_spine_plume_loops_and_stays_on_path(self):
+        anim = {"frames": 13, "tracks": [{"effect": "billow", "region": "sky", "spine": [[4, 10], [16, 4], [28, 3]],
+                                          "clumps": 6, "r0": 1.5, "loop": 12,
+                                          "colours": [[220, 220, 220], [160, 160, 170], [100, 100, 110]]}]}
+        s, fr = self.make(anim)
+        self.assertTrue((fr[0] == fr[12]).all())
+        self.assertFalse((fr[0] == fr[3]).all())               # clumps travel along the plume
+
     def test_stipple_keeps_silhouette(self):
         anim = {"frames": 3, "tracks": [{"effect": "stipple", "region": "cells", "density": 0.4, "loop": 2,
                                          "bg": [0, 0, 0], "colours": [[255, 255, 255]]}]}

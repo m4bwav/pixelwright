@@ -2312,23 +2312,36 @@ def fx_billow(s, f, k, t, i):
     grow by `grow` px of radius and drift by `drift`, so the top swells while the foot stays put. Each clump is
     shaded from its light side to its dark side in the given `colours` (3-4 tones, light to dark), with no
     thinning or dither, and a clump keeps its shape until it leaves the region. Loops over `loop` frames with
-    clumps spaced evenly, so frame `loop` equals frame 0. Provenance: harvest item pixelart-smoke-billow
+    clumps spaced evenly, so frame `loop` equals frame 0. With `spine` ([[x, y], ...], foot first) the plume
+    keeps its shape: `clumps` travel along the path (`speed` whole trips a loop), widening by `widen` toward
+    its end and swelling by up to `grow` px out of step with their neighbours, so the surface rolls along a
+    fixed plume (a volcano plume bent by wind). Provenance: harvest item pixelart-smoke-billow
     (local study, 2026-12-17)."""
     m = s.regions[t["region"]]
     ph, loop = _phase(t, i)
     cols = [np.asarray(c, dtype=np.float32) for c in t["colours"]]
     n = max(1, int(t.get("clumps", 4)))
     life = float(t.get("life", loop))
-    sx, sy = t["source"]
+    sx, sy = t.get("source", (0, 0))
     rnd = random.Random(t.get("seed", 1))
     jit = [rnd.uniform(-1, 1) for _ in range(n)]
     yy, xx = np.mgrid[0:s.h, 0:s.w]
     lx, ly = t.get("light", [-0.6, -0.8])
+    spine = t.get("spine")                             # a standing plume: clumps fixed along a path, boiling
     for j in reversed(range(n)):                       # older (higher) clumps first, younger drawn over them
-        age = ((ph * loop + j * loop / n) % loop) * life / loop
-        cx = sx + t.get("drift", 0.3) * age + jit[j]
-        cy = sy - t.get("rise", 1.0) * age
-        r = t.get("r0", 1.5) + t.get("grow", 0.4) * age
+        if spine:
+            u = (j / n + ph * int(t.get("speed", 1))) % 1.0   # each clump travels the path once a loop
+            seg = min(len(spine) - 2, int(u * (len(spine) - 1)))
+            v = u * (len(spine) - 1) - seg
+            (ax, ay), (bx, by) = spine[seg], spine[seg + 1]
+            cx, cy = ax + (bx - ax) * v + jit[j], ay + (by - ay) * v
+            r = t.get("r0", 1.5) * (1 + u * t.get("widen", 1.0)) + t.get("grow", 0.4) * (
+                0.5 + 0.5 * math.sin(2 * math.pi * (ph + j * 0.37)))
+        else:
+            age = ((ph * loop + j * loop / n) % loop) * life / loop
+            cx = sx + t.get("drift", 0.3) * age + jit[j]
+            cy = sy - t.get("rise", 1.0) * age
+            r = t.get("r0", 1.5) + t.get("grow", 0.4) * age
         dx, dy = xx + 0.5 - cx, yy + 0.5 - cy
         d = np.sqrt(dx * dx + dy * dy)
         cover = m & (d <= r)
