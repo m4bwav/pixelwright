@@ -25,11 +25,10 @@ so "outline" here means the edge against the most common colour; the low outline
 | Dither | rare (median 0.006); strong in 1-bit pieces | `make --dither`, `palette` | no build |
 | Selective outline | 1 found; old rule needed darker > 0.6 on every edge | `clean --outline selective` | fix the measure (built) |
 | Tight palettes | 12 colours cover 90% | `palette --colours` | no build |
+| Per-step hue shift | median step 6.2 / 6.8 deg (two halves), about 15% of steps over 20 | `tech` `hue_step` (1.36.0) | adopt (built); artwright 0.12.5 names the usual step |
+| GIF timing | 109 animated: median 80 ms a frame, 87 even-timed, 5 with long holds | animate defaults to 12 fps | note, no build |
 | Best-example lists | 4 of 5 slots taken by frames of one GIF; blank frame top "tight palette"; photo top "AA" | - | fix the measure (built) |
 
-## Not settled
+## Settled in the second session
 
-- artwright-pixel's critique says ramps hue-shift "up to about 20 degrees a step". `tech` groups colours into
-  30-degree hue families before measuring, so it cannot test that rule; no artwright change from this run.
-  A per-step measure along a ramp would be the next build if the rule is to be checked.
-- GIF frame counts and timing were not measured (`find --study` keeps frames, not durations).
+Both open questions are closed: `tech` now measures the hue step per ramp step, and GIF timing matched the existing 12 fps default. Harvest ledger: harvest-local (items pixelart-hue-step, pixelart-gif-timing).
