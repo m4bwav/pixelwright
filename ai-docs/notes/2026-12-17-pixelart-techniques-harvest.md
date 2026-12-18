@@ -32,3 +32,7 @@ so "outline" here means the edge against the most common colour; the low outline
 ## Settled in the second session
 
 Both open questions are closed: `tech` now measures the hue step per ramp step, and GIF timing matched the existing 12 fps default. Harvest ledger: harvest-local (items pixelart-hue-step, pixelart-gif-timing).
+
+## Third session: motion effects
+
+Every motion line is worked (1.38.0); see the ledger in harvest-local (items pixelart-rapids through pixelart-wind-sway) and `log/2026-12-17-motion-effects-2.md`. Method that worked: a grid of every animated piece with a red moving-pixel map, then a held-out measure per effect against its real piece and the nearest existing effect, then a contact sheet.

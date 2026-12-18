@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # harvestwright: pixelart-sphere-spin, pixelart-lava-flow local private folder - 2026-12-17 (spin, flow effects; written fresh)
+# harvestwright: pixelart-rapids, pixelart-lightning, pixelart-dissolve, pixelart-block-wipe, pixelart-relight, pixelart-reflection-shimmer, pixelart-scan-glint, pixelart-smoke-billow, pixelart-stipple, pixelart-bokeh, pixelart-snow-wobble, pixelart-glitch-split, pixelart-wind-sway local private folder - 2026-12-17 (foam, sway, bolt, dissolve, wipe, relight, mirror, glint scan, billow, stipple, bokeh, snow --wobble, glitch --split; written fresh)
 # harvestwright: 1yj8lh0 https://www.reddit.com/r/ClaudeGameDev/comments/1yj8lh0/how_im_building_my_game_with_claude_code_and_my/ tier - 2026-12-14 (touchup; method only, written fresh)
 # harvestwright: xikhar-pixelcore https://github.com/xikhar/pixelcore tier - 2026-12-15 (snap_shift, palette --hue-gate, recipe hue_gate; MIT, limits confirmed, written fresh)
 # harvestwright: rd-1bit-reflection https://www.reddit.com/comments/1yds0kl/ tier - 2026-12-12 (reflect; ideas only, written fresh)
@@ -163,7 +164,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.37.0"
+VERSION = "1.38.0"
 
 try:
     import numpy as np
@@ -366,7 +367,7 @@ def fx_glint(s, f, k, t, i):
     if not len(xs) or k <= 0 or k >= 1:
         return
     slope = t.get("slope", 1.0)
-    proj = xs + ys * slope
+    proj = ys if t.get("scan") else xs + ys * slope  # scan: a level band moving down, a scanline sweep
     lo, hi = proj.min(), proj.max()
     width = t.get("width", 3)
     centre = lo - width + k * (hi - lo + 2 * width)
@@ -2170,12 +2171,320 @@ def fx_flow(s, f, k, t, i):
     f[ys, xs, :3] = ramp[j]
 
 
+# ---- motion effects from the pixel-art wallpaper study (harvest-local, 2026-12-17): each loops over `loop` frames
+# (default 12) when its phase comes from the frame index, and draws only inside its region.
+
+def _phase(t, i):
+    loop = max(1, int(t.get("loop", 12)))
+    return (i % loop) / loop, loop
+
+
+def fx_bolt(s, f, k, t, i):
+    """Lightning: on frames where k > 0, a 1 px zigzag from `top` [x, y] down to `ground` (row), jagged by
+    `jag` px a step of `step` rows, with `branches` short forks, in `colour`; the whole region is pushed toward
+    `flash` by k x `strength` and snapped to the scene's colours. Each strike index (counted by `strikes`, a list
+    of frames, or the frame) reseeds the path, so repeated strikes differ. Provenance: harvest item
+    pixelart-lightning (local study, 2026-12-17)."""
+    if k <= 0:
+        return
+    m = s.regions[t["region"]]
+    if t.get("flash") is not None:
+        hot = np.asarray(t["flash"], dtype=np.float32)
+        rgb = f[..., :3][m]
+        f[..., :3][m] = s.fullPalette.snap(rgb + (hot - rgb) * min(1.0, k * t.get("strength", 0.5)))
+    rnd = random.Random(t.get("seed", 1) * 7919 + (t["strikes"].index(i) if i in t.get("strikes", []) else i))
+    x, y = float(t["top"][0]), int(t["top"][1])
+    ground, step, jag = int(t["ground"]), max(1, int(t.get("step", 3))), float(t.get("jag", 2))
+    col = np.asarray(t.get("colour", [255, 255, 255]), dtype=np.float32)
+    pts, forks = [], []
+    while y < ground:
+        nx = x + rnd.uniform(-jag, jag)
+        ny = min(ground, y + step)
+        pts.append(((x, y), (nx, ny)))
+        if len(forks) < t.get("branches", 2) and rnd.random() < 0.25:
+            forks.append((nx, ny, rnd.choice([-1, 1])))
+        x, y = nx, ny
+    for fx0, fy0, side in forks:
+        x, y = fx0, fy0
+        for _ in range(rnd.randint(2, 4)):
+            nx, ny = x + side * rnd.uniform(1, jag + 1), y + step * 0.7
+            pts.append(((x, y), (nx, ny)))
+            x, y = nx, ny
+    hit = np.zeros((s.h, s.w), bool)
+    for p0, p1 in pts:
+        hit |= _line(s, p0, p1)
+    hit &= m
+    f[hit, :3] = col
+    f[hit, 3] = 255
+
+
+def fx_dissolve(s, f, k, t, i):
+    """Noise dissolve: every pixel (or `cell` x `cell` block) of the region gets a fixed random threshold; where
+    it is below k the pixel goes to `to` (a colour) or clear. k 0 is the still, k 1 is gone; run the curve
+    backward to make something appear. Provenance: harvest item pixelart-dissolve (local study, 2026-12-17)."""
+    if k <= 0:
+        return
+    m = s.regions[t["region"]]
+    c = max(1, int(t.get("cell", 1)))
+    r = np.random.default_rng(t.get("seed", 1)).random((s.h // c + 1, s.w // c + 1))
+    yy, xx = np.mgrid[0:s.h, 0:s.w]
+    gone = m & (r[yy // c, xx // c] < k)
+    if t.get("to") is None:
+        f[gone, 3] = 0
+    else:
+        f[gone, :3] = np.asarray(t["to"], dtype=np.float32)
+        f[gone, 3] = 255
+
+
+def fx_wipe(s, f, k, t, i):
+    """Hard colour-block wipe: a flat `colour` covers the region up to k of its extent along `dir` (right, left,
+    down, up), snapped to `steps` positions so it jumps with no easing. Provenance: harvest item
+    pixelart-block-wipe (local study, 2026-12-17)."""
+    m = s.regions[t["region"]]
+    ys, xs = np.nonzero(m)
+    if not len(xs) or k <= 0:
+        return
+    steps = max(1, int(t.get("steps", 4)))
+    kq = math.ceil(k * steps - 1e-9) / steps
+    d = t.get("dir", "right")
+    p = {"right": xs - xs.min(), "left": xs.max() - xs, "down": ys - ys.min(), "up": ys.max() - ys}[d]
+    ext = p.max() + 1
+    on = p < kq * ext
+    f[ys[on], xs[on], :3] = np.asarray(t["colour"], dtype=np.float32)
+    f[ys[on], xs[on], 3] = 255
+
+
+def fx_relight(s, f, k, t, i):
+    """Day to night (or any relight) as a stepped palette swap: each colour of the region moves toward its
+    entry in `map` ([[from, to], ...]); colours not listed are darkened by `dark` and pushed toward `tint`. k is
+    cut into `steps` so the scene changes in a few hard jumps: each colour gets one shade per step (a palette of
+    colours x steps), never a smooth fade. Snapping to the still's colours would merge the scene into its
+    darkest colours, so it is not done. Provenance: harvest item
+    pixelart-relight (local study, 2026-12-17)."""
+    if k <= 0:
+        return
+    m = s.regions[t["region"]] & (f[..., 3] > 0)
+    steps = max(1, int(t.get("steps", 3)))
+    kq = math.floor(k * steps + 1e-9) / steps
+    if kq <= 0:
+        return
+    rgb = f[..., :3][m]
+    target = rgb * (1 - t.get("dark", 0.5))
+    tint = np.asarray(t.get("tint", [40, 50, 110]), dtype=np.float32)
+    target = target + (tint - target) * t.get("tintStrength", 0.25)
+    for a, b in t.get("map", []):
+        hit = (np.abs(rgb - np.asarray(a, dtype=np.float32)).sum(-1) < 1)
+        target[hit] = np.asarray(b, dtype=np.float32)
+    f[..., :3][m] = np.round(rgb + (target - rgb) * kq)
+
+
+def fx_mirror(s, f, k, t, i):
+    """A reflection of what is above row `axis` drawn below it, from the frame as built so far (so a glint or a
+    flicker on the object shows in its reflection), darkened by `dim` and snapped to the scene's colours. With
+    `shimmer` (px) each reflected row slides sideways by a smooth wave that loops in `loop` frames, so a wet floor
+    or water ripples; `gap` rows of the reflection are skipped every `every` rows for a broken look.
+    Provenance: harvest items pixelart-reflection-shimmer and pixelart-scan-glint (local study, 2026-12-17)."""
+    m = s.regions[t["region"]]
+    ax = int(t["axis"])
+    ph, loop = _phase(t, i)
+    amp = float(t.get("shimmer", 0))
+    rows = np.nonzero(m.any(1))[0]
+    src = f.copy()
+    pal = s.fullPalette
+    for y in rows:
+        sy = 2 * ax - 1 - y
+        if sy < 0 or sy >= s.h or y < ax:
+            continue
+        if t.get("every") and (y - ax) % int(t["every"]) < int(t.get("gap", 0)):
+            continue
+        dx = int(round(amp * math.sin(2 * math.pi * (ph + (y - ax) / max(1.0, t.get("wave", 6.0)))))) if amp else 0
+        line = np.roll(src[sy], dx, axis=0)
+        sel = m[y] & (line[:, 3] > 0)
+        if not sel.any():
+            continue
+        rgb = line[sel, :3] * (1 - t.get("dim", 0.35))
+        f[y, sel, :3] = pal.snap(rgb[None])[0]
+        f[y, sel, 3] = 255
+
+
+def fx_billow(s, f, k, t, i):
+    """A smoke plume with a fixed base: round clumps are born at `source` [x, y], rise by `rise` px a frame,
+    grow by `grow` px of radius and drift by `drift`, so the top swells while the foot stays put. Each clump is
+    shaded from its light side to its dark side in the given `colours` (3-4 tones, light to dark), with no
+    thinning or dither, and a clump keeps its shape until it leaves the region. Loops over `loop` frames with
+    clumps spaced evenly, so frame `loop` equals frame 0. With `spine` ([[x, y], ...], foot first) the plume
+    keeps its shape: `clumps` travel along the path (`speed` whole trips a loop), widening by `widen` toward
+    its end and swelling by up to `grow` px out of step with their neighbours, so the surface rolls along a
+    fixed plume (a volcano plume bent by wind). Provenance: harvest item pixelart-smoke-billow
+    (local study, 2026-12-17)."""
+    m = s.regions[t["region"]]
+    ph, loop = _phase(t, i)
+    cols = [np.asarray(c, dtype=np.float32) for c in t["colours"]]
+    n = max(1, int(t.get("clumps", 4)))
+    life = float(t.get("life", loop))
+    sx, sy = t.get("source", (0, 0))
+    rnd = random.Random(t.get("seed", 1))
+    jit = [rnd.uniform(-1, 1) for _ in range(n)]
+    yy, xx = np.mgrid[0:s.h, 0:s.w]
+    lx, ly = t.get("light", [-0.6, -0.8])
+    spine = t.get("spine") if len(t.get("spine") or []) >= 2 else None  # a standing plume: clumps fixed along a path, boiling
+    for j in reversed(range(n)):                       # older (higher) clumps first, younger drawn over them
+        if spine:
+            u = (j / n + ph * int(t.get("speed", 1))) % 1.0   # each clump travels the path once a loop
+            seg = min(len(spine) - 2, int(u * (len(spine) - 1)))
+            v = u * (len(spine) - 1) - seg
+            (ax, ay), (bx, by) = spine[seg], spine[seg + 1]
+            cx, cy = ax + (bx - ax) * v + jit[j], ay + (by - ay) * v
+            r = t.get("r0", 1.5) * (1 + u * t.get("widen", 1.0)) + t.get("grow", 0.4) * (
+                0.5 + 0.5 * math.sin(2 * math.pi * (ph + j * 0.37)))
+        else:
+            age = ((ph * loop + j * loop / n) % loop) * life / loop
+            cx = sx + t.get("drift", 0.3) * age + jit[j]
+            cy = sy - t.get("rise", 1.0) * age
+            r = t.get("r0", 1.5) + t.get("grow", 0.4) * age
+        dx, dy = xx + 0.5 - cx, yy + 0.5 - cy
+        d = np.sqrt(dx * dx + dy * dy)
+        cover = m & (d <= r)
+        lit = (dx * lx + dy * ly) / max(r, 1e-6)          # 1 on the light side, -1 on the dark side
+        band = np.clip(((1 - lit) / 2 * len(cols)).astype(int), 0, len(cols) - 1)
+        f[cover, :3] = np.stack(cols)[band[cover]]
+        f[cover, 3] = 255
+
+
+def fx_stipple(s, f, k, t, i):
+    """A figure made of scattered dots: each frame a fresh random share (`density`, times k) of the region's
+    pixels is lit in `colours` (picked per dot), the rest show `bg` (a colour) or the still. The silhouette holds
+    while the dots shimmer. The dot pattern repeats every `loop` frames. Provenance: harvest item
+    pixelart-stipple (local study, 2026-12-17)."""
+    if k <= 0:
+        return
+    m = s.regions[t["region"]]
+    ys, xs = np.nonzero(m)
+    _, loop = _phase(t, i)
+    rng = np.random.default_rng((t.get("seed", 1), i % loop))
+    if t.get("bg") is not None:
+        f[ys, xs, :3] = np.asarray(t["bg"], dtype=np.float32)
+        f[ys, xs, 3] = 255
+    on = rng.random(len(xs)) < t.get("density", 0.3) * k
+    cols = np.asarray(t["colours"], dtype=np.float32)
+    pick = rng.integers(0, len(cols), len(xs))
+    f[ys[on], xs[on], :3] = cols[pick[on]]
+    f[ys[on], xs[on], 3] = 255
+
+
+def fx_bokeh(s, f, k, t, i):
+    """Rising bokeh: `count` orbs, each a filled dot or a 1 px ring (`rings` share) of radius 1 to `maxR`, rising
+    straight up at its own whole number of crossings per loop (1 to `speeds`), so the loop closes. Each orb
+    swells and fades over its trip: drawn in the first `colours` entry while young and the later ones as it
+    rises; it is hidden for the top `fade` share of its trip. Provenance: harvest item pixelart-bokeh (local
+    study, 2026-12-17)."""
+    if k <= 0:
+        return
+    m = s.regions[t["region"]]
+    ys, xs = np.nonzero(m)
+    if not len(xs):
+        return
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    ph, loop = _phase(t, i)
+    rnd = random.Random(t.get("seed", 1))
+    cols = [np.asarray(c, dtype=np.float32) for c in t["colours"]]
+    yy, xx = np.mgrid[0:s.h, 0:s.w]
+    H = (y1 - y0) + 2 * t.get("maxR", 4)
+    for _ in range(int(t.get("count", 8))):
+        bx, start = rnd.uniform(x0, x1), rnd.random()
+        sp = rnd.randint(1, int(t.get("speeds", 2)))
+        rmax = rnd.uniform(1, t.get("maxR", 4))
+        ring = rnd.random() < t.get("rings", 0.4)
+        u = (start + sp * ph) % 1.0                    # 0 at the bottom, 1 off the top
+        if u > 1 - t.get("fade", 0.15):
+            continue
+        cy = y1 + t.get("maxR", 4) - u * H
+        r = max(0.6, rmax * (0.5 + 0.5 * u))
+        d = np.sqrt((xx + 0.5 - bx) ** 2 + (yy + 0.5 - cy) ** 2)
+        cover = m & ((np.abs(d - r) < 0.55) if ring and r >= 1.5 else (d <= r))
+        f[cover, :3] = cols[min(len(cols) - 1, int(u * len(cols)))]
+        f[cover, 3] = 255
+
+def fx_foam(s, f, k, t, i):
+    """Rapids: white water over a stream. Short dashes (2 to `dash` px, slanted along `streak`, which defaults
+    to the flow; flat [1, 0] lies across the current) travel along `dir` [dx, dy] down the water region, each
+    crossing it a whole number of times per `loop` frames so the loop closes. Collars of foam hug the upstream
+    side of every rock (water within `collar` px of the `rocks` region, against the flow): a fixed share
+    (`churn`) of them is foam and each frame a seeded `flicker` share swaps, so a collar holds its shape and
+    boils at the edges while the rocks stay still. `colours` are the foam colours. Provenance: harvest item
+    pixelart-rapids (local study, 2026-12-17; seen by the owner)."""
+    if k <= 0:
+        return
+    water = s.regions[t["region"]]
+    ph, loop = _phase(t, i)
+    cols = np.asarray(t.get("colours", [[230, 230, 225]]), dtype=np.float32)
+    dx, dy = t.get("dir", [-1, 1])
+    n = math.hypot(dx, dy) or 1.0
+    dx, dy = dx / n, dy / n
+    ex, ey = t.get("streak", [dx, dy])                  # the dash's own slant; flat [1, 0] lies across a stream
+    n = math.hypot(ex, ey) or 1.0
+    ex, ey = ex / n, ey / n
+    ys, xs = np.nonzero(water)
+    if not len(xs):
+        return
+    rnd = random.Random(t.get("seed", 1))
+    span = (xs.max() - xs.min()) * abs(dx) + (ys.max() - ys.min()) * abs(dy) + 1
+    hit = np.zeros((s.h, s.w), bool)
+    for _ in range(int(t.get("count", 10) * k)):
+        j = rnd.randrange(len(xs))
+        u = (rnd.random() + rnd.randint(1, int(t.get("speeds", 2))) * ph) % 1.0
+        x0, y0 = xs[j] + dx * span * (u - 0.5), ys[j] + dy * span * (u - 0.5)
+        L = rnd.randint(2, max(2, int(t.get("dash", 4))))
+        hit |= _line(s, (x0, y0), (x0 + ex * L, y0 + ey * L))
+    if "rocks" in t:
+        rock = s.regions[t["rocks"]] & s.opaque
+        c = int(t.get("collar", 2))
+        near = np.zeros_like(rock)
+        for d in range(1, c + 1):                          # water just upstream of a rock
+            near |= _shift(rock, -int(round(dy * d)), -int(round(dx * d)), False)
+        near &= water & ~rock
+        base = np.random.default_rng(t.get("seed", 1)).random(near.shape) < t.get("churn", 0.9)
+        flick = np.random.default_rng((t.get("seed", 1), i % loop)).random(near.shape) < t.get("flicker", 0.1)
+        hit |= near & (base ^ flick)                     # a held collar that boils at its edges
+    hit &= water
+    pick = np.random.default_rng((t.get("seed", 1) + 1, i % loop)).integers(0, len(cols), hit.sum())
+    f[hit, :3] = cols[pick]
+    f[hit, 3] = 255
+
+
+def fx_sway(s, f, k, t, i):
+    """Wind through a field (wheat, tall grass, leaves): every pixel of the region slides sideways by whole
+    pixels, more the further it is from the root row (`root`: bottom or top of the region), along a wave that
+    travels across the field (`wavelength` px, `dir` 1 rightward or -1) and loops in `loop` frames. Offsets
+    are amp x height^`power` x a sine of (phase - x / wavelength), floored to whole pixels; pixels are taken
+    from the frame as built, so nothing new is drawn and roots stay put. Provenance: harvest item
+    pixelart-wind-sway (local study, 2026-12-17)."""
+    if k <= 0:
+        return
+    m = s.regions[t["region"]]
+    ys, xs = np.nonzero(m)
+    if not len(xs):
+        return
+    ph, loop = _phase(t, i)
+    top, bot = ys.min(), ys.max()
+    hgt = (bot - ys) if t.get("root", "bottom") == "bottom" else (ys - top)
+    hgt = hgt / max(1, bot - top)
+    wave = np.sin(2 * math.pi * (ph - t.get("dir", 1) * xs / float(t.get("wavelength", 24))))
+    dx = np.round(k * t.get("amp", 2.0) * hgt ** t.get("power", 1.5) * wave).astype(int)
+    src = f.copy()
+    qx = np.clip(xs - dx, 0, s.w - 1)
+    ok = m[ys, qx]
+    f[ys[ok], xs[ok]] = src[ys[ok], qx[ok]]
+
+
 EFFECTS = {"pulse": fx_pulse, "spill": fx_spill, "darken": fx_darken, "glint": fx_glint, "sparks": fx_sparks,
            "dust": fx_dust, "rotate": fx_rotate, "shift": fx_shift, "scroll": fx_scroll, "fill": fx_fill,
            "puffs": fx_puffs, "buildup": fx_buildup, "assemble": fx_assemble, "external": fx_external,
            "arc": fx_arc, "drone": fx_drone, "cart": fx_cart, "bend": fx_bend, "brighten": fx_brighten, "bands": fx_bands,
            "cycle": fx_cycle, "twinkle": fx_twinkle,
-           "model_rotate": fx_model_rotate, "site": fx_site, "spin": fx_spin, "flow": fx_flow}
+           "model_rotate": fx_model_rotate, "site": fx_site, "spin": fx_spin, "flow": fx_flow,
+           "bolt": fx_bolt, "dissolve": fx_dissolve, "wipe": fx_wipe, "relight": fx_relight, "mirror": fx_mirror,
+           "billow": fx_billow, "stipple": fx_stipple, "bokeh": fx_bokeh, "foam": fx_foam, "sway": fx_sway}
 
 
 def animations(brief):
@@ -2352,9 +2661,13 @@ def gates(s, anim, frames, restIndex):
         for key in ("colours", "weld"):
             for c in t.get(key, []):
                 allowed.add(tuple(int(v) for v in c))
-        for key in ("ghost", "colour"):
-            if key in t:
+        for key in ("ghost", "colour", "bg", "to", "flash"):
+            if isinstance(t.get(key), (list, tuple)) and len(t[key]) == 3:  # cart's "to" is a position
                 allowed.add(tuple(int(v) for v in t[key]))
+        if t["effect"] == "relight":  # a relight makes one new shade per colour per step, by design
+            rm = s.regions[t["region"]]
+            for fr in frames:
+                allowed |= {tuple(int(v) for v in c) for c in fr[..., :3][rm & (fr[..., 3] > 0)].reshape(-1, 3)}
         if t["effect"] in ("assemble", "drone", "cart"):
             for c in list(dict(MACHINE, **t.get("machine", {})).values()) + t.get("weld", WELD):
                 allowed.add(tuple(int(v) for v in c))
@@ -10260,7 +10573,7 @@ def light_map(h, w, lights):
     return m
 
 
-def snow_frames(bg, light, flakes, frames, layers, lift, floor, drift, seed, count=None, falloff=1.5):
+def snow_frames(bg, light, flakes, frames, layers, lift, floor, drift, seed, count=None, falloff=1.5, wobble=0):
     """Lit snow (after a lamp-lit snow loop on r/PixelArt, written fresh): 1 px flakes fall straight down and
     show only where light > floor, each lifting the scene pixel under it in OKLab lightness by lift x light^falloff
     (far layers at half lift, half speed). Flakes wrap through the lit band only (rows with light > floor), a
@@ -10273,12 +10586,15 @@ def snow_frames(bg, light, flakes, frames, layers, lift, floor, drift, seed, cou
     lab = oklab(bg[..., :3].astype(np.float64))
     x0, y0 = rng.integers(0, w, flakes), rng.integers(0, band, flakes)
     lay = rng.integers(1, layers + 1, flakes)  # 1 = far (slow, dim) .. layers = near
+    wph = np.random.default_rng(seed + 7).uniform(0, 2 * np.pi, flakes) if wobble else None
     out_f, masks = [], []
     for t in range(frames if count is None else count):
         f = bg[..., :3].copy()
         m = np.zeros((h, w), bool)
         ys = top + (y0 + (t * lay * band) // frames) % band
         xs = (x0 + (t * drift * w) // frames) % w
+        if wobble:  # side sway, two whole swings a loop so frame `frames` still equals frame 0
+            xs = (xs + np.round(wobble * np.sin(4 * np.pi * t / frames + wph)).astype(int)) % w
         for x, y, k in zip(xs, ys, lay):
             if light[y, x] <= floor:
                 continue
@@ -10322,9 +10638,9 @@ def cmd_snow(a):
     band = int(rows[-1] - rows[0] + 1) if len(rows) else h
     a.frames = a.frames or max(2, round(band / a.speed))
     frames, masks = snow_frames(bg, light, a.flakes, a.frames, a.layers, a.lift, a.floor, a.drift, a.seed,
-                                falloff=a.falloff)
+                                falloff=a.falloff, wobble=a.wobble)
     again, _ = snow_frames(bg, light, a.flakes, a.frames, a.layers, a.lift, a.floor, a.drift, a.seed, a.frames + 1,
-                           falloff=a.falloff)
+                           falloff=a.falloff, wobble=a.wobble)
     o = Path(a.outdir)
     o.mkdir(parents=True, exist_ok=True)
     strip = np.concatenate(frames, axis=1)
@@ -10395,11 +10711,18 @@ def cmd_glitch(a):
                 break
         frames.append(f)
     frames.append(img.copy())
+    if a.split:  # RGB split: red slides right, blue left on the glitch frames (new colours, on request only)
+        for f in frames[1:-1]:
+            if f[..., 3].any():
+                g = f.copy()
+                f[..., 0] = np.roll(g[..., 0], a.split, axis=1)
+                f[..., 2] = np.roll(g[..., 2], -a.split, axis=1)
+                f[..., 3] = np.maximum(g[..., 3], np.maximum(np.roll(g[..., 3], a.split, 1), np.roll(g[..., 3], -a.split, 1)))
     allowed = {_hex(c) for c in pal}
     new = sorted({_hex(c) for f in frames for c in opaque_colours(f)} - allowed)
     j = _save_strip(frames, a.outdir, a.name, a.ms)
     changed = [int((f != img).any(-1).sum()) for f in frames]
-    ok = not new and all(n > 0 for n, k in zip(changed[1:-1], plan) if k != "noise")  # one colour: noise is a no-op
+    ok = (not new or a.split > 0) and all(n > 0 for n, k in zip(changed[1:-1], plan) if k != "noise")  # one colour: noise is a no-op
     out(dict(ok=ok, sheet=j.as_posix(), frames=len(frames), plan=["still"] + plan + ["still"], changed_px=changed,
              new_colours=new, seed=a.seed), 0 if ok else 1)
 
@@ -11624,6 +11947,7 @@ def main(argv=None):
     c.add_argument("--floor", type=float, default=0.05, help="flakes hidden where light <= floor (default 0.05)")
     c.add_argument("--drift", type=int, default=0, help="times a flake crosses the width per loop, so the loop still closes; negative goes left (default 0: straight down)")
     c.add_argument("--seed", type=int, default=0)
+    c.add_argument("--wobble", type=int, default=0, help="side sway in px, two swings a loop (default 0: none)")
     c.add_argument("--name", default="snow")
     c.add_argument("--ms", type=int, default=33, help="frame duration (default 33, the source's 30 fps)")
     c.add_argument("--scale", type=int, default=4, help="loop.gif scale")
@@ -11647,6 +11971,7 @@ def main(argv=None):
     c.add_argument("--seed", type=int, default=0)
     c.add_argument("--no-noise", action="store_true", help="leave out the noise frame")
     c.add_argument("--no-blank", action="store_true", help="leave out the blank frame")
+    c.add_argument("--split", type=int, default=0, help="RGB split in px on the glitch frames: red right, blue left; adds colours (default 0: off)")
     c.add_argument("--name", default="glitch")
     c.add_argument("--ms", type=int, default=60, help="frame duration written to the sheet JSON (default 60)")
     c.set_defaults(fn=cmd_glitch)
