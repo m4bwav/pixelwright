@@ -25,6 +25,7 @@ Run from the repository root: python tests/test_pxw.py
 import importlib.util
 import json
 import math
+import re
 import subprocess
 import sys
 import tempfile
@@ -102,6 +103,36 @@ class Base(unittest.TestCase):
 
     def sheet(self, name, out="out"):
         return np.array(Image.open(self.dir / out / f"{name}.png").convert("RGBA"))
+
+
+class TestBare(unittest.TestCase):
+    """A machine without numpy and Pillow: the tool must say what to install, not end in a traceback."""
+
+    def bare(self, *args):
+        r = subprocess.run([sys.executable, "-S", "-s", "-E", *map(str, args)], capture_output=True, text=True, timeout=60)
+        self.assertNotIn("Traceback", r.stdout + r.stderr)
+        return r
+
+    def test_doctor_says_what_is_missing(self):
+        r = self.bare(SW, "doctor")
+        self.assertEqual(r.returncode, 1)
+        res = json.loads(r.stdout)
+        self.assertFalse(res["ok"])
+        self.assertIn("No module named", res["missing"])
+
+    def test_the_other_commands_say_how_to_install(self):
+        for args in (["pxw.py", "find", "."], ["pxw.py", "tech", "x.png"], ["pxw.py", "snap", "a.png", "b.png"], ["pxfind.py", "."], ["pxtech.py", "x.png"]):
+            r = self.bare(SW.parent / args[0], *args[1:])
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn("pip install numpy pillow", json.loads(r.stdout)["error"], args)
+
+    def test_help_explains_every_command(self):
+        r = self.bare(SW, "--help")
+        self.assertEqual(r.returncode, 0)
+        names = re.search(r"\{([\w,-]+)\}", r.stdout).group(1).split(",")
+        self.assertGreater(len(names), 80)
+        silent = [n for n in names if not re.search(r"^ {4}%s(\s{2,}\S|$)" % re.escape(n), r.stdout, re.M)]
+        self.assertEqual(silent, [])
 
 
 class TestFrames(Base):

@@ -29,8 +29,12 @@ import json
 import statistics as st
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
+try:
+    import numpy as np
+    from PIL import Image
+except ImportError as e:  # pxw.py find and tech come through here too
+    print(json.dumps({"ok": False, "error": f"missing dependency: {e}; install with: python -m pip install numpy pillow"}, indent=2))
+    raise SystemExit(1)
 
 EXTS = {".png", ".gif", ".bmp", ".webp"}
 
