@@ -351,6 +351,29 @@ class TestCropTile(Base):
         code, res = self.run_pxw("crop", "potion.png", "c3.png", "--size", "8x8")
         self.assertEqual(code, 1)
 
+    def test_crop_stray_alpha(self):
+        a = np.zeros((64, 64, 4), np.uint8)
+        a[20:40, 24:40] = [200, 40, 40, 255]
+        a[19, 24:40] = [200, 40, 40, 90]                       # a soft edge stays
+        Image.fromarray(a).save(self.dir / "clean.png")
+        a[2, 3] = [255, 255, 255, 5]
+        a[60, 61] = [255, 255, 255, 1]
+        Image.fromarray(a).save(self.dir / "stray.png")
+        code, clean = self.run_pxw("crop", "clean.png", "a.png")
+        self.assertEqual((code, clean["sprite"]), (0, [16, 21]))
+        self.assertNotIn("stray_alpha", clean)
+        code, res = self.run_pxw("crop", "stray.png", "b.png")  # no floor: unchanged box, but named
+        self.assertEqual((code, res["sprite"]), (0, [59, 59]))
+        self.assertEqual(res["stray_alpha"]["sprite_without"], [16, 21])
+        code, res = self.run_pxw("crop", "stray.png", "c.png", "--floor", 16)
+        self.assertEqual((code, res["sprite"], res["cleared"]), (0, [16, 21], 2))
+        self.assertTrue(np.array_equal(self.load("a.png"), self.load("c.png")))
+        a[..., 3] = np.minimum(a[..., 3], 5)                   # nothing above the floor
+        Image.fromarray(a).save(self.dir / "faint.png")
+        self.assertEqual(self.run_pxw("crop", "faint.png", "d.png")[0], 0)
+        self.assertEqual(self.run_pxw("crop", "faint.png", "d.png", "--floor", 16)[0], 1)
+        self.assertEqual(self.run_pxw("crop", "clean.png", "d.png", "--floor", -1)[0], 2)
+
     def test_tile_wraps_without_new_colours(self):
         rng = np.random.default_rng(3)
         a = np.zeros((16, 16, 4), np.uint8)

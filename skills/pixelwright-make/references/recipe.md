@@ -20,7 +20,7 @@ current folder). Steps run in this order and each is optional.
 | `palette` | none | `"pico-8"`, a `.hex`/`.txt`/`.gpl` file, `"from:a.png,b.png"`, an integer N, or `{"name": ...}` / `{"colours": N, "reduce": "merge", "merge_threshold": 0.03}` (`reduce` defaults to `median`); `"hue_gate": true` in the dict adds the gate `hue_kept` |
 | `dither` | none | `"bayer2"`, `"bayer4"` or `"bayer8"`, applied while quantising; or `{"pattern": "bayer4", "space": "linear", "max_step": 0.12}`: `linear` mixes each pixel's two nearest colours in the share that keeps its light (the default `srgb` nudge brightens: mid grey comes out 75% white on black and white instead of about 22%), `max_step` leaves pixels undithered where the pair differ by more than that OKLab lightness, so dither only joins neighbouring ramp steps |
 | `clean` | `{"alpha": 128, "orphans": true}` | an object you write replaces the default, so list `"orphans": true` to keep that step; `alpha` threshold (always applied unless `clean` is `false`), `orphans`, `thin`, `outline` (`auto`, `selective`, `"R,G,B"`), `light` (`top-left`, `top-right`, `top`, `none`), `corners` (`true` for the darkest colour, or `"R,G,B"`: pixel-perfect lines, after the outline) |
-| `crop` | none | `{"pad": 1, "size": "pow2" or "WxH", "anchor": "bottom" or "centre"}` |
+| `crop` | none | `{"pad": 1, "size": "pow2" or "WxH", "anchor": "bottom" or "centre", "floor": 16}` (`floor`: alpha below it is empty, default 0) |
 | `tile` | none | `true` or `{"band": N}` (default band: a quarter of the shorter side) |
 | `budget` | the palette's size | unique colour cap for the gate |
 
@@ -48,7 +48,7 @@ pxw.py carve <views.png> <slices.png> [--round] [--strip-outline [JUMP]] [--beve
 #   --strip-outline: views with a drawn dark outline (else the model grows a dark shell); --bevel 1: chamfer boxy
 #   corners (not round shapes). Showcase video: 36-56 slices at 4-6x integer scale; 7-9x wobbles.
 pxw.py tileset <in> <outdir> [--cell 8] [--flip] [--columns 16]
-pxw.py crop <in> <out> [--pad N] [--size pow2|WxH] [--anchor bottom|centre]
+pxw.py crop <in> <out> [--pad N] [--size pow2|WxH] [--anchor bottom|centre] [--floor 16]
 pxw.py tile <in> <out> [--band N]
 pxw.py palettes
 pxw.py overlap <guide.png> <repaint.png>... [--warn 0.85] [--fail 0.70] [--tol 60]
@@ -136,7 +136,8 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   by a JSON map or by index between two palette files (file order). Exits 1 and lists any opaque colour the map
   leaves out. Two colours mapped to one merge those parts; to recolour one part alone, give it its own colour first.
   Uses: enemy tiers, team colours, night tiles.
-- **crop**: tight to opaque pixels, centred across, bottom-anchored by default so sprites share a baseline.
+- **crop**: tight to opaque pixels, centred across, bottom-anchored by default so sprites share a baseline. `stray_alpha` in the result means near-invisible pixels
+  widened the box: crop again with `--floor 16`.
 - **tile**: the copy rolled by half a tile has edges that continue each other; pixels near the edge come from it,
   pixels in the middle from the original, crossing over through a Bayer pattern, so no colour is new.
   A variant of an autotile (blob) sheet that must mix with the original keeps each tile's outer band (4 px at 48 px
