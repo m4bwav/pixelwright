@@ -165,6 +165,8 @@ import re
 import socket
 import struct
 import subprocess
+import threading
+import time
 import zlib
 import sys
 from pathlib import Path
@@ -9151,11 +9153,70 @@ def review_items(root, decided):
     return items
 
 
-def review_page(root, extraPath, picksPath, links=()):
+def load_picks(path):
+    """The saved picks by item key; {} when there is no file yet. OSError: the file cannot be read right now.
+    ValueError: it is there but damaged (cut off, not JSON, the wrong shape)."""
     try:
-        picks = json.loads(picksPath.read_text(encoding="utf-8"))["items"]
-    except (OSError, ValueError, KeyError):
-        picks = {}
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    d = json.loads(text)
+    items = d.get("items") if isinstance(d, dict) else None
+    if not isinstance(items, dict) or not all(isinstance(v, dict) for v in items.values()):
+        raise ValueError("no picks by item key in it")
+    return items
+
+
+def save_picks(path, data):
+    """Merge data into the picks file through a temporary file. A damaged file is moved aside first, never written
+    over; returns the sentence that says so, or "". OSError: nothing was saved and the old file is as it was."""
+    note, aside = "", None
+    try:
+        old = load_picks(path)
+    except ValueError as e:
+        old, n = {}, 1
+        stem = f"{path.name}.damaged-{dt.datetime.now():%Y%m%d-%H%M%S}"
+        aside = path.with_name(stem)
+        while aside.exists():
+            n += 1
+            aside = path.with_name(f"{stem}-{n}")
+        note = (f"{path.name} was damaged ({e}). It is kept as {aside.name}, and a new {path.name} was started: "
+                "look in the kept file for any pick this page does not show.")
+    old.update(data)
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"updated": dt.datetime.now().isoformat(timespec="seconds"), "items": old}, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        if aside:
+            path.rename(aside)
+        for wait in (0.05, 0.1, 0.2, 0.4, None):  # Windows refuses the swap while another program reads the file
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+    except OSError:
+        if aside and aside.exists() and not path.exists():
+            aside.rename(path)
+        tmp.unlink(missing_ok=True)
+        raise
+    return note
+
+
+def review_page(root, extraPath, picksPath, links=()):
+    picks, warn = {}, ""
+    try:
+        picks = load_picks(picksPath)
+    except OSError as e:
+        warn = (f"{picksPath.name} could not be read ({e.strerror or e}), so earlier picks are not shown. "
+                "Reload the page to try again.")
+    except ValueError as e:
+        warn = (f"{picksPath.name} is damaged ({e}), so earlier picks are not shown. Your first click keeps it under "
+                "another name and starts a new file.")
     decided = {k for k, v in picks.items() if v.get("pick") and v["pick"] != "redo"}
     items = []
     if extraPath and extraPath.is_file():
@@ -9209,20 +9270,24 @@ button{{background:#333;color:#eee;border:1px solid #555;border-radius:5px;paddi
 .anim.full{{image-rendering:auto}}
 button.on{{background:#4a7;border-color:#4a7;color:#000}}
 .note{{flex:1;min-width:200px;background:#111;color:#eee;border:1px solid #555;padding:6px}}
-#status{{position:sticky;top:0;background:#1b1b22;padding:6px 0;color:#9c9}}
+#bar{{position:sticky;top:0;background:#1b1b22;padding:6px 0}} #status{{color:#9c9}} #warn{{color:#fb6}}
 .links a{{color:#9cf;margin-right:14px}}
 .player canvas{{image-rendering:pixelated;background:#22222a;display:block;margin:6px 0}} .player label{{font-size:13px;color:#aaa}}
 </style></head><body>
 {linksHtml}<p>Previews show the still (left) and the animation (right) at 4x, pausing on the rest frame. Click for each item;
 Redo takes a note. Every click saves. Say "done" in the chat when finished.</p>
-<div id=status>loading</div>
+<div id=bar><div id=warn role=alert>{html.escape(warn)}</div><div id=status>loading</div></div>
 {''.join(rows)}
 <script>
 let state = {{}};
 const status = t => document.getElementById("status").textContent = t;
 function save() {{
   fetch("picks", {{method: "POST", headers: {{"Content-Type": "application/json"}}, body: JSON.stringify(state)}})
-    .then(r => status(r.ok ? "saved " + new Date().toLocaleTimeString() : "save failed"))
+    .then(async r => {{
+      const t = await r.text();  // empty, or what the person has to know about the picks file
+      if (r.ok && t) document.getElementById("warn").textContent = t;
+      status(r.ok ? "saved " + new Date().toLocaleTimeString() : "save failed: " + (t || r.status));
+    }})
     .catch(e => status("save failed: " + e.message));
 }}
 function paint(sec) {{
@@ -9280,6 +9345,7 @@ async function player(div) {{
 }}
 document.querySelectorAll(".player").forEach(d => player(d).catch(e => d.append(" player: " + e.message)));
 fetch("picks.json", {{cache: "no-store"}}).then(r => r.ok ? r.json() : null).catch(() => null).then(d => {{
+  if (document.getElementById("warn").textContent) d = null;  // the server could not use the file, so neither can the page
   state = (d && d.items) || {{}}; document.querySelectorAll(".item").forEach(paint);
   status(d ? "loaded saved picks" : "click to pick; every click saves");
 }});
@@ -9291,6 +9357,7 @@ def cmd_review(a):
     root = Path(a.dir).resolve()
     picksPath = root / "picks.json"
     extraPath = Path(a.extra).resolve() if a.extra else root / "review-extra.json"
+    lock = threading.Lock()  # each request has its own thread; two saves at once would drop one's picks
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kw):
@@ -9298,7 +9365,8 @@ def cmd_review(a):
 
         def do_GET(self):
             if self.path.split("?")[0] in ("/", "/index.html"):
-                body = review_page(root, extraPath, picksPath, a.link or ()).encode("utf-8")
+                with lock:
+                    body = review_page(root, extraPath, picksPath, a.link or ()).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -9314,14 +9382,21 @@ def cmd_review(a):
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             # keep picks for items no longer on the page (decided earlier)
             try:
-                old = json.loads(picksPath.read_text(encoding="utf-8"))["items"]
-            except (OSError, ValueError, KeyError):
-                old = {}
-            old.update(data)
-            picksPath.write_text(json.dumps({"updated": dt.datetime.now().isoformat(timespec="seconds"),
-                                             "items": old}, indent=2), encoding="utf-8")
-            self.send_response(204)
+                with lock:
+                    note = save_picks(picksPath, data)
+                code = 200 if note else 204
+            except OSError as e:
+                code, note = 503, (f"{picksPath.name} could not be read or written ({e.strerror or e}); nothing was "
+                                   "changed. Your clicks are still on this page: click again to retry.")
+            if note:
+                print(f"review: {note}", file=sys.stderr, flush=True)
+            body = note.encode("utf-8")
+            self.send_response(code)
+            if body:
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            self.wfile.write(body)
 
         def log_message(self, *args):
             pass

@@ -25,11 +25,15 @@ Run from the repository root: python tests/test_pxw.py
 import importlib.util
 import json
 import math
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
 import unittest.mock
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -1348,6 +1352,96 @@ class TestCommands(Base):
         code, res = self.run_sw("doctor")
         self.assertEqual(code, 0)
         self.assertIn("buildup", res["effects"])
+
+
+class TestReviewPicks(Base):
+    """What a save on the review page does to the picks file that is already there, through the real server."""
+    GOOD = json.dumps({"items": {f"old/{i}": {"pick": "keep"} for i in range(4)}}, indent=2)
+
+    def setUp(self):
+        super().setUp()
+        self.picks = self.dir / "picks.json"
+
+    def serve(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        p = subprocess.Popen([sys.executable, str(SW), "review", str(self.dir), "--port", str(port)],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(p.stderr.close)
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        return json.loads(p.stdout.readline())["url"]
+
+    def post(self, url, data):
+        req = urllib.request.Request(url + "picks", data=json.dumps(data).encode())
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read().decode()
+
+    def warning(self, url):
+        with urllib.request.urlopen(url, timeout=30) as r:
+            return r.read().decode().partition("<div id=warn role=alert>")[2].partition("</div>")[0]
+
+    def items(self):
+        return json.loads(self.picks.read_text(encoding="utf-8"))["items"]
+
+    def leftovers(self):
+        return sorted(p.name for p in self.dir.glob("picks.json?*"))
+
+    def test_missing_file_and_round_trip_say_nothing(self):
+        url = self.serve()
+        self.assertEqual(self.warning(url), "")
+        self.assertEqual(self.post(url, {"a": {"pick": "keep"}}), (204, ""))
+        self.assertEqual(self.post(url, {"b": {"pick": "redo", "note": "é"}}), (204, ""))
+        self.assertEqual(self.items(), {"a": {"pick": "keep"}, "b": {"pick": "redo", "note": "é"}})
+        self.assertEqual((self.warning(url), self.leftovers()), ("", []))
+
+    def test_damaged_file_is_kept_and_the_page_says_so(self):
+        url = self.serve()
+        for n, bad in enumerate([self.GOOD[:-30], "", "[1]", '{"items": ["a"]}', '{"items": {"a": "keep"}}'], 1):
+            with self.subTest(bad=bad[-20:]):
+                self.picks.write_text(bad, encoding="utf-8")
+                self.assertIn("damaged", self.warning(url))
+                self.assertEqual(self.picks.read_text(encoding="utf-8"), bad)  # looking changes nothing
+                before = set(self.leftovers())
+                code, said = self.post(url, {"new": {"pick": "keep"}})
+                (kept,) = set(self.leftovers()) - before
+                self.assertEqual((code, len(self.leftovers())), (200, n))  # never over an earlier one
+                self.assertIn(kept, said)
+                self.assertEqual((self.dir / kept).read_text(encoding="utf-8"), bad)
+                self.assertEqual(self.items(), {"new": {"pick": "keep"}})
+                self.assertEqual(self.warning(url), "")
+
+    def test_unreadable_file_refuses_the_save(self):
+        self.picks.mkdir()  # reading a folder is an OSError on every system
+        url = self.serve()
+        self.assertIn("could not be read", self.warning(url))
+        code, said = self.post(url, {"new": {"pick": "keep"}})
+        self.assertEqual(code, 503)
+        self.assertIn("click again", said)
+        self.assertTrue(self.picks.is_dir())
+        self.assertEqual(self.leftovers(), [])
+
+    def test_failed_write_leaves_the_old_file(self):
+        for text in (self.GOOD, self.GOOD[:-30]):
+            self.picks.write_text(text, encoding="utf-8")
+            with unittest.mock.patch.object(sw.os, "replace", side_effect=OSError("disk")):
+                with self.assertRaises(OSError):
+                    sw.save_picks(self.picks, {"new": {"pick": "keep"}})
+            self.assertEqual((self.picks.read_text(encoding="utf-8"), self.leftovers()), (text, []))
+
+    def test_saves_at_the_same_moment_all_land(self):
+        self.picks.write_text(self.GOOD, encoding="utf-8")
+        url = self.serve()
+        with ThreadPoolExecutor(20) as pool:
+            codes = list(pool.map(lambda i: self.post(url, {f"new/{i}": {"pick": "keep"}})[0], range(40)))
+        self.assertEqual(set(codes), {204})
+        self.assertEqual(len(self.items()), 44)
 
 
 class TestRound2Gates(Base):
