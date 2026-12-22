@@ -118,7 +118,7 @@ One fix at a time, then `make` again.
 
 Craft rules (after claude-pxl, MIT): no outline at 16 px and under; shine is a lighter tone, white only for metal
 or gem glints; pure black only as outline, never in shadow; 2 to 4 shades per material; a sprite the game flips is
-lit from straight above; every surface mark has a cause. Replacing approved art: show old and new side by side.
+lit from straight above; every surface mark has a cause. Replacing approved art: show old and new side by side. Drawing or repairing an item (stone, gold, wood, glass, water...): shading order and 14 materials in [materials](references/materials.md).
 
 ## Hand-offs
 
