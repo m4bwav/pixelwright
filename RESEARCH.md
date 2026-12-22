@@ -97,6 +97,13 @@ SEO "best AI pixel art" lists, Kling and Pixa marketing pages, OnWorks mirrors, 
 
 Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P (practice), R-T (testing).
 
+### R-20261222-2 · 2026-12-22 · Google's image guide: transparent PNGs from a model carry stray alpha (technique harvest)
+- Summary: Google's guide for Nano Banana 3, its first image model with a real alpha channel, says empty areas can hold alpha 1 to 5, so boxes and sheet slices should count alpha under 16 as empty, and that an RGBA file may be opaque all over. `pxw.py crop` took any alpha above 0 as sprite, so two such pixels grew a 16x21 sprite's box to 59x59. The default output is unchanged; the result now names the fault and `--floor 16` clears it.
+- Track: practice
+- Sources: https://aistudio.google.com/docs/image-generation (Prompting tips for alpha transparency, read 2026-12-22)
+- Magnitude: 0.1
+- Applied: `pxw.py crop --floor`, recipe `crop.floor`, transparent-assets.md, recipe.md
+
 ### R-20261222-1 · 2026-12-22 · Matthieu Rappeneau (Rappenem), pixel art tutorial cards (technique harvest)
 
 - Source: artstation.com/rappenem, read through its public feed (224 posts, 480 pictures; 25 tutorial titles, 2024 to

@@ -10,10 +10,14 @@ the route by what the model can do, best first.
 |---|---|---|
 | gpt-image-2 / gpt-image-1 API | `background: "transparent"`, `output_format: "png"` | Real alpha, in API preview for gpt-image-2 (2026). Check that the PNG has an alpha channel and no painted checkerboard. Edits may drop the alpha: cut last. |
 | LayerDiffuse (ComfyUI-layerdiffuse) | SD1.5 / SDXL checkpoints, "Generate FG" + decode RGBA | Native alpha from the latent. Works with SDXL pixel-art LoRAs. Z-Image and Flux need a community port, so test it before trusting it. |
+| Gemini Nano Banana 3 API (`gemini-nano-banana-3`, `v1beta`) | `background: "transparent"`, PNG only | Real alpha; the older Gemini image models have none. Describe the subject only: naming a checkerboard or a white, black or solid background paints squares or leaves fringes. Hosted and paid. |
 | Leonardo, Recraft, Ideogram | "transparent background" toggle | Hosted. Check the licence before shipping. |
 
 Prompting "transparent background" on a model without alpha output gives you a painted checkerboard, not
 transparency. An img.ly test found 13 of 15 models scored zero on real alpha.
+
+Two checks on any PNG that comes with alpha: read the alpha range, not the mode (an RGBA file can be 255 all
+over), and expect alpha 1 to 5 in areas that look empty. Those widen a crop, so use `pxw.py crop IN OUT --floor 16`.
 
 ## 2. Render on a key the subject cannot use, then key it
 

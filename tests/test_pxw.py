@@ -1549,6 +1549,45 @@ class TestRound2Gates(Base):
                 self.assertGreater(hits, 0)
 
 
+    def test_arc_discharge_flashes_breaks_up_and_dies_out(self):
+        """rappenem-pixel-materials: whole bolts, a hot third one, single blanks, then pieces shrinking to a pixel."""
+        s = sw.Sprite(brief(x=PULSE), str(self.dir))
+        s.regions["wide"] = np.ones((32, 32), bool)
+        core, glow, hot = [0, 200, 255], [0, 90, 160], [255, 255, 255]
+        for paths in ([[2, 16, 29, 14]], [[2, 5, 29, 5], [16, 9, 16, 30]], [[4, 4, 4, 4]]):
+            t = {"region": "wide", "colours": [core, glow, hot], "paths": paths, "discharge": [1, 12], "seed": 5}
+            frames = []
+            for i in range(23):
+                frames.append(np.zeros((32, 32, 4), np.float32))
+                sw.fx_arc(s, frames[-1], 1.0, t, i)
+            lit = [int((f[..., 3] > 0).sum()) for f in frames]
+            drawn = [n > 0 for n in lit]
+            one = [True] * 3 + [False, True, False] + [True] * 4
+            self.assertEqual(drawn, [False] + one + [False] + one + [False], paths)
+            self.assertTrue((frames[3][frames[3][..., 3] > 0][:, :3] == hot).all(), "the third bolt is the flash")
+            tail = [lit[1 + b] for b in (2, 4, 6, 7, 8, 9)]
+            self.assertEqual(tail, sorted(tail, reverse=True), paths)
+            self.assertEqual(tail[-1], len(paths), "one pixel a bolt at the end")
+            if paths[0][0] != paths[0][2]:
+                self.assertLess(tail[1], 0.7 * tail[0])
+                self.assertTrue((frames[1] != frames[12]).any(), "the second discharge draws new shapes")
+        off = np.zeros((32, 32, 4), np.float32)
+        sw.fx_arc(s, off, 0.0, t, 1)
+        self.assertFalse(off.any())
+        for bad in (None, "5", [1.5], 3):
+            with self.assertRaises(ValueError):
+                sw.fx_arc(s, off, 1.0, {**t, "discharge": bad}, 1)
+
+    def test_buildup_moves_a_discharge_with_the_frames_it_adds(self):
+        spark = {"frames": 12, "focal": "body", "tracks": [
+            {"effect": "arc", "region": "body", "paths": [[6, 14, 26, 26]], "colours": [CYAN, DARK], "discharge": [1]}]}
+        (self.dir / "b.json").write_text(json.dumps(brief(use=spark)))
+        code, _ = self.run_sw("buildup", "b.json", "b2.json", "--anim", "use", "--frames", "6")
+        self.assertEqual(code, 0)
+        made = json.loads((self.dir / "b2.json").read_text())
+        self.assertEqual(made["animations"]["use"]["tracks"][0]["discharge"], [7])
+
+
 class TestDownscale(unittest.TestCase):
     def test_box_filter_leaves_no_halo(self):
         """A white disc on mid grey reduced 8x: Lanczos rings below the grey outside the edge; box (linear light)

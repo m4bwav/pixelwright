@@ -1,3 +1,4 @@
+# harvestwright: luckystrike-marks-place https://www.theluckystrike.co.uk/writing/marks-place blog - 2026-12-22 (TestIsoOrder)
 # harvestwright: 1yj8lh0 https://www.reddit.com/r/ClaudeGameDev/comments/1yj8lh0/how_im_building_my_game_with_claude_code_and_my/ tier - 2026-12-14 (TouchupTest)
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
 # harvestwright: sg-chroma-alpha https://github.com/aldegad/sprite-gen/blob/main/docs/chroma-alpha.md tier - 2026-12-03 (TestMeasuredKey)
@@ -350,6 +351,29 @@ class TestCropTile(Base):
         self.assertTrue(np.array_equal(tight(self.load("c2.png")), tight(self.sprite)))
         code, res = self.run_pxw("crop", "potion.png", "c3.png", "--size", "8x8")
         self.assertEqual(code, 1)
+
+    def test_crop_stray_alpha(self):
+        a = np.zeros((64, 64, 4), np.uint8)
+        a[20:40, 24:40] = [200, 40, 40, 255]
+        a[19, 24:40] = [200, 40, 40, 90]                       # a soft edge stays
+        Image.fromarray(a).save(self.dir / "clean.png")
+        a[2, 3] = [255, 255, 255, 5]
+        a[60, 61] = [255, 255, 255, 1]
+        Image.fromarray(a).save(self.dir / "stray.png")
+        code, clean = self.run_pxw("crop", "clean.png", "a.png")
+        self.assertEqual((code, clean["sprite"]), (0, [16, 21]))
+        self.assertNotIn("stray_alpha", clean)
+        code, res = self.run_pxw("crop", "stray.png", "b.png")  # no floor: unchanged box, but named
+        self.assertEqual((code, res["sprite"]), (0, [59, 59]))
+        self.assertEqual(res["stray_alpha"]["sprite_without"], [16, 21])
+        code, res = self.run_pxw("crop", "stray.png", "c.png", "--floor", 16)
+        self.assertEqual((code, res["sprite"], res["cleared"]), (0, [16, 21], 2))
+        self.assertTrue(np.array_equal(self.load("a.png"), self.load("c.png")))
+        a[..., 3] = np.minimum(a[..., 3], 5)                   # nothing above the floor
+        Image.fromarray(a).save(self.dir / "faint.png")
+        self.assertEqual(self.run_pxw("crop", "faint.png", "d.png")[0], 0)
+        self.assertEqual(self.run_pxw("crop", "faint.png", "d.png", "--floor", 16)[0], 1)
+        self.assertEqual(self.run_pxw("crop", "clean.png", "d.png", "--floor", -1)[0], 2)
 
     def test_tile_wraps_without_new_colours(self):
         rng = np.random.default_rng(3)
@@ -1801,6 +1825,90 @@ class TestLines(unittest.TestCase):
         code, res = self.cli("lines", self.line([3, 3, 3, 3, 3], "t.png", extra=[(1, 2), (2, 2)]), "--color", "000000")
         self.assertEqual(code, 1)
         self.assertTrue(res["thick_spots"])
+
+
+class TestIsoOrder(unittest.TestCase):
+    """isoorder: an order only between boxes that share pixels, and an answer when no order is right."""
+
+    def run(self, result=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = Path(d)
+            super().run(result)
+
+    def cli(self, parts, *args):
+        (self.dir / "p.json").write_text(parts if isinstance(parts, str) else json.dumps(parts))
+        r = subprocess.run([sys.executable, str(PXW), "isoorder", "p.json", *args], capture_output=True, text=True,
+                           cwd=self.dir)
+        return r.returncode, json.loads(r.stdout or "{}")
+
+    @staticmethod
+    def box(name, at, size, **kw):
+        return dict(name=name, at=at, size=size, **kw)
+
+    def test_order_follows_the_turn(self):
+        seat = [self.box("back", [0, 0, 0], [0.2, 1, 1.5]), self.box("seat", [0.2, 0, 0], [0.8, 1, 0.5])]
+        code, res = self.cli(seat, "--out", "s.png")
+        self.assertEqual((code, [r["order"][0] for r in res["rotations"]]), (0, ["back", "back", "seat", "seat"]))
+        self.assertTrue(all(r["wrong_px"] == 0 and not r["no_order"] for r in res["rotations"]))
+        with Image.open(self.dir / "s.png") as im:
+            self.assertGreater(im.width, 4 * 60)
+
+    def test_ring_has_no_order(self):
+        ring = [self.box("a", [1, 0, 0], [1, 3, 1]), self.box("b", [0, 1, 1], [2, 1, 2]),
+                self.box("c", [0, 2, 0], [1, 1, 2])]
+        code, res = self.cli(ring, "--rot", "0", "--out", "s.png")
+        row = res["rotations"][0]
+        self.assertEqual((code, sorted(row["no_order"][0]), row["both_ways"]), (1, ["a", "b", "c"], []))
+        self.assertGreater(row["wrong_px"], 0)
+        red = (pxw.load_u8(self.dir / "s.png") == [255, 0, 0, 255]).all(-1).sum()
+        self.assertEqual(int(red), row["wrong_px"])
+        self.assertEqual(self.cli(ring[:2], "--rot", "0")[0], 0)
+
+    def test_parts_that_never_meet_are_not_ordered(self):
+        """The first and third box share no pixel. Ordering them as well would close a ring that is not there."""
+        code, res = self.cli([self.box("a", [1, 3, 1], [1, 1, 2]), self.box("b", [1, 1, 2], [3, 2, 1]),
+                              self.box("c", [3, 1, 1], [2, 3, 1])], "--rot", "0")
+        self.assertEqual((code, res["rotations"][0]["no_order"], res["rotations"][0]["wrong_px"]), (0, [], 0))
+
+    def test_an_item_someone_stands_on(self):
+        court = [self.box("floor", [0, 0, 0], [4, 3, 0], item="court"),
+                 self.box("hoop", [0, 1, 0], [0.2, 1, 3], item="court"), self.box("player", [0.4, 2.6, 0], [0.4, 0.4, 1.6])]
+        code, res = self.cli(court, "--items")  # turned twice, the hoop is in front of the player
+        self.assertEqual((code, [bool(r["wrong_px"]) for r in res["rotations"]]), (1, [False, False, True, False]))
+        pair = res["rotations"][2]["both_ways"][0]
+        self.assertEqual(sorted(map(tuple, pair["in_front"])), [("hoop", "player"), ("player", "floor")])
+        court[1]["item"] = "hoop"
+        self.assertEqual(self.cli(court, "--items")[0], 0)
+
+    def test_random_rooms_paint_like_the_depth_test(self):
+        rng, clean = np.random.default_rng(3), 0
+        for _ in range(60):
+            boxes = []
+            while len(boxes) < 7:
+                a, s = rng.integers(0, 9, 3) / 2.0, rng.integers(1, 5, 3) / 2.0
+                if all((np.minimum(a + s, b + t) <= np.maximum(a, b)).any() for b, t in boxes):
+                    boxes.append((a, s))
+            lo = np.array([b[0] for b in boxes])
+            hi = lo + np.array([b[1] for b in boxes])
+            order, rings = pxw.iso_sequence(pxw.iso_relation(lo, hi, 0.8), ((lo + hi) / 2).sum(1))
+            self.assertEqual(sorted(order), list(range(7)))
+            if rings:
+                continue
+            clean += 1
+            layers, shape = pxw._iso_layers([dict(colour=[90, 90, 90])] * 7, lo, hi, (32, 16), 20)
+            true, got = (pxw._iso_paint(layers, shape, order, np.arange(7), t)[0] for t in (True, False))
+            self.assertEqual(int((true != got).sum()), 0)
+        self.assertGreater(clean, 50)
+
+    def test_bad_input(self):
+        good = self.box("a", [0, 0, 0], [1, 1, 1])
+        for bad in ("[]", "null", "{", "[3]", '[{"at": [0, 0, 0], "size": [1, 1, NaN]}]', [good, good],
+                    [dict(good, size=[1, 1, -1])], [dict(good, size=[0, 0, 1])], [dict(good, color="1,2")],
+                    [dict(good, size=[900000, 1, 1])]):
+            code, res = self.cli(bad)
+            self.assertEqual((code, res["ok"]), (1, False), bad)
+        for args in (("--tile", "0x0"), ("--rise", "0"), ("--rise", "-4")):
+            self.assertEqual(self.cli([good], *args)[0], 2, args)
 
 
 class TestYSort(unittest.TestCase):
