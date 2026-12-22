@@ -112,7 +112,9 @@ Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P 
   removed, the darkest band inside the shadow, a second light from the far side). Measured on the sphere card, greys from
   the light to the far rim: 176, then 98, then 164. Gold keeps warm, strongly coloured lights, against the steel
   convention in `ramp --check --material metal`.
-- Response: `pixelwright-make/references/materials.md`. The order is the artist's practice, not a tested result.
+- Response: `pixelwright-make/references/materials.md`. The order is the artist's practice, not a tested result; in one
+  drawn 32 px sphere, an independent check saw most of the gain come from choosing a light side. Where the cards differ
+  from this plugin's rules (steel's darks, inner lines, outline, white on glass), the rule stays and the card is a variant.
 - Not covered: the feed shows animated posts as one still, so the artist's effect animations were not studied.
 
 ### R-20261218-1 · 2026-12-18 · Quiet check: Aseprite 1.3.18.7 patch; sprite MCP field unchanged
