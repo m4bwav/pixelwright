@@ -1697,6 +1697,7 @@ def fx_site(s, f, k, t, i):
         f[show] = src.reshape(-1, src.shape[-1])[idx[show]]
 
 
+ARC_PASSES = 18  # a bolt still too coarse after this many halvings never ends
 ARC_BEATS = 10  # frames of one discharge
 ARC_REMAINS = {4: 0.5, 6: 0.28, 7: 0.16, 8: 0.08, 9: 0.0}  # beat: share of the last bolt still drawn (0 = one pixel)
 
@@ -1704,13 +1705,21 @@ ARC_REMAINS = {4: 0.5, 6: 0.28, 7: 0.16, 8: 0.08, 9: 0.0}  # beat: share of the 
 def _arc_path(rnd, path, jag):
     """Pixels of one jagged bolt from [x0, y0] to [x1, y1], in order (midpoint displacement)."""
     x0, y0, x1, y1 = path
-    pts = [(float(x0), float(y0)), (float(x1), float(y1))]
+    ends = [(float(x0), float(y0)), (float(x1), float(y1))]
+    pts, state, passes, most = ends, rnd.getstate(), 0, math.inf
     while max(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:])) > 3:
+        if passes == ARC_PASSES and most == math.inf:
+            # a jag of about 7 or more can bend a piece so far that its halves are as long as it was: start again
+            # and bend by at most half a piece's length, so that every pass makes the pieces shorter
+            pts, most = ends, 0.5
+            rnd.setstate(state)
+        passes += 1
         nxt = [pts[0]]
         for a, b in zip(pts, pts[1:]):
             dx, dy = b[0] - a[0], b[1] - a[1]
             ln = math.hypot(dx, dy) or 1.0
             o = rnd.uniform(-jag, jag) * min(1.0, ln / 8)
+            o = max(-most * ln, min(most * ln, o))
             nxt += [((a[0] + b[0]) / 2 - dy / ln * o, (a[1] + b[1]) / 2 + dx / ln * o), b]
         pts = nxt
     px = []
@@ -1729,6 +1738,8 @@ def _arc_discharge(s, f, k, t, i):
     starts = t["discharge"]
     if not isinstance(starts, list) or not all(type(b) is int for b in starts):
         raise ValueError(f"arc: discharge must be a list of whole start frames, got {starts!r}")
+    if len(t["colours"]) < 2:
+        raise ValueError("arc: discharge needs at least two colours, [core, glow]; a third is the flash")
     zone = s.regions[t["region"]]
     cols = [np.asarray(c, dtype=np.float32) for c in t["colours"][:3]]
     core, glow, hot = cols[0], cols[1], cols[-1] if len(cols) == 3 else cols[0]
@@ -1744,17 +1755,19 @@ def _arc_discharge(s, f, k, t, i):
         if not 0 <= beat < ARC_BEATS:
             continue
         for n, path in enumerate(paths):
-            bolts = [_pixel_perfect(_arc_path(random.Random(f"{t.get('seed', 21)}/{start}/{n}/{b}"), path,
-                                              t.get("jag", 2.5))) for b in range(3)]
+            def bolt(b):
+                px = _arc_path(random.Random(f"{t.get('seed', 21)}/{start}/{n}/{b}"), path, t.get("jag", 2.5))
+                return _pixel_perfect(px) if t.get("perfect", True) else px
             if beat < 3:
                 if beat == 1:
-                    draw(bolts[0], glow)
-                draw(bolts[beat], hot if beat == 2 else core)
+                    draw(bolt(0), glow)
+                draw(bolt(beat), hot if beat == 2 else core)
             elif beat in ARC_REMAINS:
-                last = len(bolts[2]) - 1
+                rest = bolt(2)
+                last = len(rest) - 1
                 half = ARC_REMAINS[beat] * last / 4  # a whole piece in the middle, half a piece at each end
                 spots = [0, last // 2, last] if beat < 9 else [last // 2]
-                draw([p for j, p in enumerate(bolts[2]) if any(abs(j - m) <= max(half, 0.5) for m in spots)],
+                draw([p for j, p in enumerate(rest) if any(abs(j - m) <= max(half, 0.5) for m in spots)],
                      hot if beat == 6 else core)
 
 
@@ -3016,6 +3029,15 @@ def cmd_mask(a):
     out(dict(ok=not empty, out=a.out, pixels_per_region=counts, empty_regions=empty), 0 if not empty else 1)
 
 
+def _shift_starts(t, n):
+    """Move a track's start frames n frames later, for the frames put in front of the animation."""
+    for key, kinds, want in (("bornFrames", (int, float), "frame numbers"), ("discharge", (int,), "whole start frames")):
+        if key in t:
+            if not isinstance(t[key], list) or any(type(x) not in kinds for x in t[key]):
+                fail(f"{t.get('effect')}: {key} must be a list of {want}, got {t[key]!r}")
+            t[key] = [x + n for x in t[key]]
+
+
 def cmd_buildup(a):
     brief = json.loads(Path(a.brief).read_text(encoding="utf-8"))
     anims = brief.get("animations", brief)
@@ -3024,9 +3046,7 @@ def cmd_buildup(a):
     for t in anim["tracks"]:
         if "curve" in t:
             t["curve"] = [t["curve"][0]] * n + t["curve"]
-        for key in ("bornFrames", "discharge"):
-            if key in t:
-                t[key] = [x + n for x in t[key]]
+        _shift_starts(t, n)
     weld = [[255, 250, 220], [255, 214, 110], [255, 150, 40]]
     ghost = [90, 190, 225]
     brief["regions"]["build"] = {"rects": "all", "alpha": True}
@@ -3066,9 +3086,7 @@ def cmd_assemble(a):
                 dustCol = t.get("colour")
             else:
                 t["curve"] = [t["curve"][0]] * n + t["curve"]
-        for key in ("bornFrames", "discharge"):
-            if key in t:
-                t[key] = [x + n for x in t[key]]
+        _shift_starts(t, n)
     brief["regions"].update(plan.get("regions", {}))
     brief["regions"]["build"] = {"rects": "all", "alpha": True}
     track = {"effect": "assemble", "region": "build", "steps": plan["steps"], "frames": old + n}
@@ -3119,9 +3137,7 @@ def _assemble_natural(a, brief, briefPath, plan):
     for t in anim["tracks"]:
         if "curve" in t:
             t["curve"] = [t["curve"][0]] * n + t["curve"]
-        for key in ("bornFrames", "discharge"):
-            if key in t:
-                t[key] = [x + n for x in t[key]]
+        _shift_starts(t, n)
     brief["regions"].update(plan.get("regions", {}))
     brief["regions"]["build"] = {"rects": "all", "alpha": True}
     track = {"effect": "site", "region": "build", "siteFrames": n, "frames": old + n}
@@ -12022,7 +12038,11 @@ def main(argv=None):
     c.add_argument("--to", help="sprite whose colours are the target palette (e.g. the player)")
     c.add_argument("--red", action="store_true", help="target a built-in red set")
     c.set_defaults(fn=cmd_flash)
-    c = sub.add_parser("isoorder", help="isometric boxes: draw order per rotation, and what no order can draw right")
+    c = sub.add_parser("isoorder", help="isometric boxes: draw order per rotation, and what no order can draw right",
+                       epilog="ok and exit 0 mean only that wrong_px is 0 at every turn. Identical boxes, or flat parts "
+                              "overlapping in one plane, exit 0 with an arbitrary order, so a script must read no_order "
+                              "as well. no_order also counts overlaps hidden behind a third part: a listed group can "
+                              "sometimes be painted right in another order.")
     c.add_argument("input", help='JSON list of {"name", "at": [x,y,z], "size": [w,d,h], "item"?, "color"?} in tiles')
     c.add_argument("--items", action="store_true", help="sort whole items (parts sharing \"item\"), each one sprite")
     c.add_argument("--tile", default="64x32", help="floor tile in pixels (default 64x32)")
