@@ -60,12 +60,12 @@ Seeds make every run byte-identical; change `seed` for a different scatter.
 
 ## Patterns
 
-- **Deck plates, not one stripe.** A full-width pad welded in 3 frames reads as a flat sweep (Mark: "too exactly
-  even"). Split it into 2 or 3 plates (`<pad>0..2`), each its own `weld` step, starts one frame apart, `at` 4 frames.
+- **Deck plates, not one stripe.** A full-width pad welded in 3 frames reads as a flat sweep (a reviewer: "too
+  exactly even"). Split it into 2 or 3 plates (`<pad>0..2`), each its own `weld` step, starts one frame apart, `at` 4 frames.
 - **Machines working on a building need their own colour.** Grey drones on a grey building vanish; give a `drone`
   or `cart` in a use animation a `machine` livery the still lacks (cyan: dark [20,40,60], mid [70,170,210]).
 - **Sparks come from a tool, not from nowhere.** Put a `drone` with a `torch` at the sparks' `source` so the
-  sparks have a visible cause (Mark: "sparks are randomly placed").
+  sparks have a visible cause (a reviewer: "sparks are randomly placed").
 - **Charge reads as electricity, not sparks.** For a railgun or coil: `arc` rungs across the rails lit bottom to
   top, a cool `spill` on the barrel, one long `arc` up the channel on the shot frame (guard_post).
 
@@ -131,14 +131,38 @@ What reviewers and failed gates taught. Read before writing tracks.
 - **Flares**: `strength` 1.0 and 3 to 4 graded hot colours in `extraColours`, since the snap gives a pulse only as
   many visible steps as the ramp has colours (L-006).
 - **Lights on at rest**: `pulse` barely moves them; carry the motion with a warm `spill` on the surface around them,
-  same curve. That reaches the 8% share only on a big lit area; small lights need a moving part (L-012).
+  same curve. That reaches the 8% share only on a big lit area; small lights need a moving part (L-012). Keep the
+  `source` box narrower than the region (the lamp column, not its whole band) and `strength` near 0.35 on a large
+  region: a source as big as its region paints one flat tinted rectangle (L-013).
 - **Painted fire**: `brighten` with `hotspot` at the deepest, hottest point, `radius` the distance from the back to
   the mouth minus 2, `floor` 0.15 to 0.25, `coreTint` [1, 1, 1]. Mask by what it is (saturated pixels plus the dark
   inner walls) inside an ellipse, 2 px edge ring at gain 0.25, outer stone lip at 0.12 or less, so the rim stays near
-  its painted tone (L-023).
+  its painted tone (L-023). White `coreTint` is for fire painted dark or dull; on fire already bright yellow it snaps
+  to a pale grey blotch, so use gain about 0.6 and `coreTint` [1, 0.85, 0.45] (L-032). `brighten` multiplies, so an
+  opening painted near-black stays black at any gain: it needs new paint (a lit keyframe through `external`) or
+  another motion (L-033).
 - **Parts set into a building**: `rotate` with `"behind": "still"` and a disc polygon on the real hub; the default
   punches holes in an opaque rim. `alpha: true` only against sky, or on a `shift` or `scroll` zone whose source has
-  partial alpha (L-014).
+  partial alpha (L-014). A rect region also turns the brace or wall behind a wheel, and no gate can tell: spin a mask
+  made from the wheel's colour and radius, leave the rest on the plate, and fill rim gaps by angle (L-103).
+- **What moves is already painted**: animate an object in the still before composing a new one, which reads as
+  foreign however well it is shaded. A slow lift is 32 frames at 8 fps with a long rest and an eased lowering, over
+  `behind: grow`. Compose a prop only when nothing in the still can move: contrasting tones, a shadow row, a cast
+  shadow, no closed outline (L-027).
+- **Soft edges**: a polygon cuts a painted part's soft rim and `shift` then leaves a line of holes. Take the mask from
+  the part's connected alpha (flood fill alpha > 0 from inside it, boxed away from its neighbours and clipped where
+  they touch) and the zone as that mask plus the travel (L-016). Move the rim along with `soft: over`; in a plate,
+  clear the pixels behind rim pixels under alpha 200 and fill only the opaque ones (L-028). The gates see neither
+  fault: zoom a moved frame at 10x over a flat colour.
+- **Cloth and plants**: a gentle `bend` of small pale cloths changes 2 to 3% of a painted building and fails
+  `noticeable`. Use it as a second track beside a motion with area or contrast, never with a bigger swing (L-022).
+  Cloth that travels one way takes `bands` (gain -0.3, period 4, width 1.2), with the drape as a second region on the
+  same period and an `origin` that carries the lines over the edge (L-029).
+- **Dark openings on a cold still** (door, kiln mouth, window): give each dark pixel the colour of the nearest rim
+  pixel, dimmed with its distance inside (0.8 at 1 px, under 0.1 by most of the half-width), a little darker
+  under the top and lighter toward the floor, in the still's palette. A drawn back wall reads as a flat surface
+  stuck in the hole. Under about 14 px across use a 1 px reveal of the rim's stone at half brightness, then a flat
+  dark back with a slightly lighter bottom row (L-078).
 - **One moving effect per pixel**: `shift`, `scroll` and `rotate` all copy from the still, so the last one wins
   outright. Compose both motions into a sheet and paste it with `external` on a zone covering the travel. An arm with
   a hanging load is `rotate` on the arm plus `shift` on the load by the wrist's offset, same curve (L-015).
@@ -189,6 +213,13 @@ Beyond SKILL.md step 2. The gates pass all of these; judge the 1x and 3x rows.
 
 - **Chimney, lantern, belfry**: follow it down at 8x. Notch it out of the roof polygon only when its masonry reaches
   the ground diamond; one on the roof slope stays in the polygon or it floats over half-built walls (L-066).
+- **Odd shapes** (a field, a stump, a camp, a tower) take the natural plan too, never a home-made reveal line, which
+  reads as a laser: pit mode with `floor` and `props`. What grew there (a stump, a tree) stands from frame 0, and only
+  what people add arrives. Scaffold goes where a builder would climb. When no polygon separates a part (sails over a
+  cap), use a `maskImage`: on a looping still, the pixels that differ between its frames are the moving part (L-092).
+- **Eave and ridge run parallel**: rafters join matching points of the two lines, so opposite slopes cross them into a
+  zig-zag. Put the ridge on the still's top roof edge and the eave on the same slope, lower by the roof's depth. The
+  roof region must hold the whole roof, or the missed strip shows during the wall stage (L-105).
 - **Low or wide sites**: no scaffold on fenced yards, docks or anything under about a third as tall as wide; it reads
   as wire. In a pit-order yard with a painted floor, a building standing on the floor goes with the rim, and props
   are for things against the sky, with `propGround` naming only them. Keep `"clear"` for bare floors (L-080).

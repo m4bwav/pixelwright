@@ -139,6 +139,10 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
 - **crop**: tight to opaque pixels, centred across, bottom-anchored by default so sprites share a baseline.
 - **tile**: the copy rolled by half a tile has edges that continue each other; pixels near the edge come from it,
   pixels in the middle from the original, crossing over through a Bayer pattern, so no colour is new.
+  A variant of an autotile (blob) sheet that must mix with the original keeps each tile's outer band (4 px at 48 px
+  tiles) pixel-identical and re-lays only the inside: an offset copy of the full tile, faded in by ordered dither,
+  never over the outline's shading ring. Compare the border pixels tile by tile instead of trusting a seam score.
+  Seasonal recolours take their grass mask from the base sheet (L-089).
 
 ## Rules from the books (2026-10-25)
 
