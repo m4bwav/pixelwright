@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261222-5 · 2026-12-22 · `doctor` and the help answer without numpy and Pillow, and the help explains all commands (1.40.1)
+- because: `pxw.py doctor` is the first command to run and is meant to name missing packages. On a computer without numpy it ended in a traceback: a table built while the file loads used numpy (the flow effect). `find` and `tech` had the same fault.
+- files: skills/pixelwright/scripts/pxw.py, pxfind.py, pxtech.py, tests/test_pxw.py (TestBare), .claude-plugin/plugin.json
+- 24 commands, among them `make`, `snap`, `bg` and `frames`, had no line in `--help`. A test now fails when a command has none.
+
 ### C-20261222-4 · 2026-12-22 · `crop --floor`: near-invisible pixels no longer widen the box (1.40.0)
 - because: R-20261222-2
 - files: skills/pixelwright/scripts/pxw.py (tight_crop), skills/pixelwright-make/references/recipe.md, skills/pixelwright/references/transparent-assets.md, tests/test_make.py, RESEARCH.md, version fields
