@@ -176,7 +176,8 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
 ## Materials and lines (saint11 tutorial cards, 2026-12-05)
 
 - Metal: cool, less saturated lights and warm, more saturated darks, with a hard jump between them; ice is a
-  pale cool ramp with white glints; slime and goo need only about 4 tones plus a highlight.
+  pale cool ramp with white glints; slime and goo need only about 4 tones plus a highlight. Gold keeps warm lights;
+  the shading order and fourteen materials: [materials](materials.md).
 - Lines: keep a regular step pattern (1-1-2-1-1-2, not 1-3-1-2); on a curve the steps shrink toward the
   flattest part. No 2x2 block of one colour inside a line.
 - Backgrounds: the sky takes 2 colours or fewer, a far layer 3; far layers carry less contrast than near ones.
