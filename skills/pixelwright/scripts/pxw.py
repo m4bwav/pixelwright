@@ -7355,6 +7355,12 @@ def _alpha_box(op):
     return int(ys.min()), int(ys.max()) + 1, int(xs.min()), int(xs.max()) + 1
 
 
+def _reaches_too_far(inner, mid, outer):
+    """A glow fades, so its next step down adds at most about twice the last one on every side of the box (Gaussian
+    1.5, exponential 1.8). Haze over the empty area adds far more. Two pixels of slack for rounding."""
+    return any(abs(o - m) > 2 * abs(m - i) + 2 for i, m, o in zip(inner, mid, outer))
+
+
 def _grow_into(seed, m):
     """The pixels of `m` 8-connected to `seed` (a subset of `m`)."""
     todo = np.pad(m & ~seed, 1)
@@ -7371,8 +7377,8 @@ def _grow_into(seed, m):
 
 def tight_crop(a, pad=0, size=None, anchor="bottom", floor=0):
     """Crop to the pixels with alpha of at least `floor` (0 or 1: anything not fully clear). Fainter pixels are
-    cleared. With no floor, near-invisible pixels that widen the box and touch nothing solid are named in
-    `stray_alpha`, never dropped; the faint end of a glow or a soft edge is part of the sprite and is not stray."""
+    cleared. With no floor, near-invisible pixels that widen the box are named in `stray_alpha`, never dropped: those
+    that touch nothing solid, and haze that touches the sprite but does not fade out from it as a glow does."""
     if isinstance(floor, bool) or not isinstance(floor, int) or not 0 <= floor <= 255:
         fail(f"crop floor must be a whole number from 0 to 255, not {floor!r}")
     op = a[..., 3] >= max(1, floor)
@@ -7388,10 +7394,20 @@ def tight_crop(a, pad=0, size=None, anchor="bottom", floor=0):
         info["faint"] = f"no pixel reaches alpha {STRAY_ALPHA}: the sprite is all but invisible"
     else:
         solid = a[..., 3] >= STRAY_ALPHA
-        b = _alpha_box(_grow_into(solid, op))
+        joined = _grow_into(solid, op)
+        b, b6, b16 = _alpha_box(joined), _alpha_box(solid | (joined & (a[..., 3] > 5))), _alpha_box(solid)
+        haze = int((op & ~joined).sum()) > 0.01 * op.size or _reaches_too_far(b16, b6, b)
+        if haze:
+            b = b6
+        # an even veil of alpha 6 to 15 ends without the fainter rim a fade has
+        if b == b6 and (a[..., 3] >= 64).any() and _reaches_too_far(_alpha_box(a[..., 3] >= 64), b16, b6):
+            b, haze = b16, True
         if b != (y0, y1, x0, x1):
             fix = f"--floor {STRAY_ALPHA} (recipe: \"floor\": {STRAY_ALPHA})"
-            if b != _alpha_box(solid):
+            if haze:
+                fix += (" if the faint pixels round the sprite are haze from an image model; if they are a glow or a soft "
+                        "shadow you want, leave the crop as it is, since the floor cuts them")
+            elif b != b16:
                 fix += "; it also cuts the faint end of a soft edge or glow, so erase the stray pixels to keep that"
             info["stray_alpha"] = dict(sprite_without=[b[3] - b[2], b[1] - b[0]], fix=fix)
     c = a[y0:y1, x0:x1]

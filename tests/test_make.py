@@ -384,11 +384,37 @@ class TestCropTile(Base):
         code, glow = self.run_pxw("crop", "glow.png", "g.png")
         self.assertEqual(code, 0)
         self.assertNotIn("stray_alpha", glow)
+        d = np.hypot(x - 32, y - 32)
+        for al in (255 * np.exp(-d / 5), 255 * (1 - d / 28), np.maximum((d < 8) * 255, 20 * np.exp(-(d / 14) ** 2))):
+            b = a.copy()
+            b[..., 3] = np.clip(al, 0, 255)
+            Image.fromarray(b).save(self.dir / "shape.png")
+            self.assertNotIn("stray_alpha", self.run_pxw("crop", "shape.png", "s.png")[1])
         a[0, 0, 3] = 3
         Image.fromarray(a).save(self.dir / "both.png")
         code, res = self.run_pxw("crop", "both.png", "b.png")
         self.assertEqual(res["stray_alpha"]["sprite_without"], glow["sprite"])
         self.assertIn("also cuts the faint end", res["stray_alpha"]["fix"])
+
+    def test_crop_haze_round_a_sprite_is_named(self):
+        y, x = np.mgrid[:128, :128]
+        d = np.hypot(x - 64, y - 64)
+        r = np.random.default_rng(4)
+        for name, body in (("hard", (d < 20) * 255.0), ("soft", np.clip(20.5 - d, 0, 1) * 255)):
+            size = {}
+            for share in (0, 0.02, 0.1, 0.35, 1):          # alpha 1 to 5 over that share of the empty area
+                a = np.zeros((128, 128, 4), np.uint8)
+                haze = np.where(r.random(d.shape) < share, r.integers(1, 6, d.shape), 0)
+                a[..., 3] = np.maximum(body, haze)
+                Image.fromarray(a).save(self.dir / "haze.png")
+                code, res = self.run_pxw("crop", "haze.png", "h.png")
+                self.assertEqual(code, 0)
+                size[share] = res["stray_alpha"]["sprite_without"] if share else res["sprite"]
+                if share:
+                    self.assertIn("if they are a glow", res["stray_alpha"]["fix"], (name, share))
+                else:
+                    self.assertNotIn("stray_alpha", res)
+            self.assertEqual(set(map(tuple, size.values())), {tuple(size[0])}, name)
 
     def test_crop_faint_picture_is_named(self):
         a = np.zeros((32, 32, 4), np.uint8)
