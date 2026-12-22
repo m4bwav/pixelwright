@@ -1924,6 +1924,21 @@ class TestIsoOrder(unittest.TestCase):
         self.assertEqual(int(red), row["wrong_px"])
         self.assertEqual(self.cli(ring[:2], "--rot", "0")[0], 0)
 
+    def test_parts_without_an_order_can_still_exit_0(self):
+        """Nothing is painted wrong when either order gives the same picture, so a script has to read no_order; the
+        help and blocks.md say so."""
+        for size in ([1, 1, 1], [2, 2, 0]):
+            at = [0, 0, 0] if size[2] else [1, 1, 0]
+            code, res = self.cli([self.box("a", [0, 0, 0], size), self.box("b", at, size)])
+            self.assertEqual((code, res["ok"]), (0, True))
+            self.assertTrue(all(sorted(r["no_order"][0]) == ["a", "b"] for r in res["rotations"]))
+        said = subprocess.run([sys.executable, str(PXW), "isoorder", "--help"], capture_output=True, text=True).stdout
+        doc = (PXW.parents[2] / "pixelwright-make" / "references" / "blocks.md").read_text(encoding="utf-8")
+        for text in (said, doc):
+            text = " ".join(text.split())
+            self.assertIn("read no_order as well", text.replace("`", ""))
+            self.assertIn("hidden behind a third part", text)
+
     def test_parts_that_never_meet_are_not_ordered(self):
         """The first and third box share no pixel. Ordering them as well would close a ring that is not there."""
         code, res = self.cli([self.box("a", [1, 3, 1], [1, 1, 2]), self.box("b", [1, 1, 2], [3, 2, 1]),
