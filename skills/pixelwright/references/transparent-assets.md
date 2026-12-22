@@ -19,7 +19,8 @@ transparency. An img.ly test found 13 of 15 models scored zero on real alpha.
 
 Ask for a flat key colour that the subject does not use: magenta (#FF00FF) for green zombies, green for pink or red
 subjects. Never use grey or lavender behind grey or green skin. Then run `pxw.py bg IN OUT --key auto`. It refuses,
-and names the better key, when the subject comes too close to the background.
+and names the better key, when the subject comes too close to the background. It also refuses a render on flat
+white: cut that with `pxw.py bg IN OUT --colour fefefe --tol 12` (L-107).
 
 ## 3. Cut a light or grey background safely (fallback)
 
@@ -30,11 +31,12 @@ and names the better key, when the subject comes too close to the background.
   tol/4). Before 1.23.0 it cleared any patch within tol, which caused the ghost faces.
 - `--shadow` clears the cast shadow (the background's hue, darker), which a tight tol would keep. Since 1.24.0
   it grows only through channels 3 px wide: before that it also took dark clothes of the background hue (navy
-  jeans, black armour on lavender) through 1-2 px outline gaps.
+  jeans, black armour on lavender) through 1-2 px outline gaps. Only the bottom band at the feet counts as
+  shadow, since dark clothes can also open to the background through a wide gap (L-099).
 - Matting models (BiRefNet, RMBG in ComfyUI) work for photos and soft edges. They also clear enclosed
   background-coloured areas, so run `holes` after them too. ComfyUI's native `RemoveBackground` node loads
   BiRefNet v1 (`birefnet.safetensors`, MIT) and, since 0.48, BiRefNet v2 (`birefnet_v2_dis5k_bf16`, DINOv3-L
-  backbone). Measured 2026-12-17 (LEARNINGS `birefnet-v2-keeps-strands`): v2 keeps hair and fur strands v1
+  backbone). Measured 2026-12-17 (L-109 `birefnet-v2-keeps-strands`): v2 keeps hair and fur strands v1
   drops, and on a sprite with known alpha its edge error was 4x lower (0.010 vs 0.045 on a flat key; 0.010 vs
   0.039 on a painted backdrop, where `bg` fails outright). The v2 weights are under Meta's DINOv3 License
   (commercial use allowed, weapons and military uses barred, "Built with DINOv3" if redistributed): use v1 by
@@ -71,7 +73,21 @@ Two more faults `intact` was blind to by default, both seen in play:
   cut the arm on a line measured from the hand's back edge, with the strip running to the hand's lowest row (L-100).
 - Clothing that swings with an attacking arm (a coat panel, a shirt edge, a jacket hem) means the rig cut a rectangle,
   not the limb. Cut a sleeve-wide band from the hand up to the shoulder, leave the rest on the body, fill the torso
-  behind it, and gate the piece with `pxw.py limbcut <still> <mask> --hand <hand box>` (L-101).
+  behind it, and gate the piece with `pxw.py limbcut <still> <mask> --hand <hand box>` (L-101). The band is about
+  1.35 times the hand's width and turns at its top. Find the hand by a skin vote filtered on chroma (a white hat or
+  a blue gown wins a plain one), measured on the blob's bottom rows, where a bare forearm does not widen it. An arm
+  bent round a prop swings the forearm only.
+- **Backdrop left at the feet.** `holes` and `intact` do not look at the gap between the legs (enclosed, so the
+  border flood never reaches it), at haze, drips and shadow under the shoes, or at 1 to 4 px see-through specks.
+  A walk tears the leg gap into a strip and swings the floor bits like shards. Run `pxw.py debris <cut> --bg-from
+  <uncut> --fix` on every still before the rig and on the built frames (`--lying` for death and trip frames), then
+  look at the feet at 4x. Cleaning moves the figure box, so keep hand boxes and arm lines in still pixels, never as
+  fractions of it. Where a prop covers both shins, sway the lower body as one piece (L-102).
+- **Loose pixels.** Specks the still carried, and crumbs from a rotation or shear, flicker in play even when
+  `intact` passes. Gate every built frame with `pxw.py islands <frames> --fix` (L-099).
+- **A lying figure rests on its body, not on a limb.** Its bottom row sits on the floor, so a limb hanging below
+  the body lifts the body into the air. Turn the limb to point along the body. The lowest tenth of the rows should
+  hold the widest run of the figure; no gate checks that yet, so look (L-108).
 - **Split skirt.** A floor-length gown, robe or apron has no gap between the legs. A leg rig splits the cloth in two
   and swings the halves apart (darkening the far one), which reads as a torn dress. Keep the lower body one piece
   (a small pendulum sway for the walk; whole-figure rotations for falls and trips) and judge which figures have

@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261221-1 · 2026-12-21 · 1.39.1: learnings consolidation, their rules moved into the references
+- because: the audit counted 27 active lessons over a limit of 25, and six more had no id, so no count saw them. Most were already a command, a gate or a reference line; the rest sat where nobody drawing a track would read them.
+- 33 active lessons to 2. New lines in effects.md (spill size, core tint, near-black openings, soft edges, cloth, dark openings, odd construction shapes, parallel eaves), transparent-assets.md (feet and leg gaps, loose pixels, lying figures, flat white), recipe.md (autotile variants).
+- L-110 `every-gate-passed` keeps what ten of them share. The second L-086 is now L-103; the entries without an id are L-104 to L-109.
+- files: LEARNINGS.md, LEARNINGS-ARCHIVE.md, effects.md, transparent-assets.md, recipe.md, plugin.json, pxw.py (VERSION only)
+
 ### C-20261218-1 · 2026-12-18 · 1.39.0: `neonrain`; `find` reads videos
 - because: harvest item pixelart-neon-rain. A wallpaper loop has rain in every colour of its lights falling into pools of horizontal colour dashes; the earlier pass closed it as covered by `rain`, which makes one faint shade and no pool (moving-pixel measure: rain 1 colour vs 62 in the piece). `neonrain` matched the piece on held-out frames (dash median 4 vs 4, streak median 2 vs 2, rain and pool share all colours) and a real-over-ours strip. `find` skipped every video in the folder: 6 of 22 mp4s were pixel art (harvestwright L-091).
 - files: pxw.py (neonrain, neon_palette, neonrain_frames, neon_stats), pxfind.py (VIDEO_EXTS, video_frames, `videos` list), SKILL.md, tests/test_pxw.py, tests/test_pxfind.py, plugin.json

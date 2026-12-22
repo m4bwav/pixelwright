@@ -165,7 +165,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.39.0"
+VERSION = "1.39.1"
 
 try:
     import numpy as np
