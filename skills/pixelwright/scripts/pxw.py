@@ -3,6 +3,7 @@
 # harvestwright: pixelart-neon-rain local private folder - 2026-12-18 (neonrain; written fresh)
 # harvestwright: pixelart-rapids, pixelart-lightning, pixelart-dissolve, pixelart-block-wipe, pixelart-relight, pixelart-reflection-shimmer, pixelart-scan-glint, pixelart-smoke-billow, pixelart-stipple, pixelart-bokeh, pixelart-snow-wobble, pixelart-glitch-split, pixelart-wind-sway local private folder - 2026-12-17 (foam, sway, bolt, dissolve, wipe, relight, mirror, glint scan, billow, stipple, bokeh, snow --wobble, glitch --split; written fresh)
 # harvestwright: 1yj8lh0 https://www.reddit.com/r/ClaudeGameDev/comments/1yj8lh0/how_im_building_my_game_with_claude_code_and_my/ tier - 2026-12-14 (touchup; method only, written fresh)
+# harvestwright: luckystrike-marks-place https://www.theluckystrike.co.uk/writing/marks-place blog - 2026-12-22 (isoorder; no licence stated, ideas only, written fresh)
 # harvestwright: xikhar-pixelcore https://github.com/xikhar/pixelcore tier - 2026-12-15 (snap_shift, palette --hue-gate, recipe hue_gate; MIT, limits confirmed, written fresh)
 # harvestwright: rd-1bit-reflection https://www.reddit.com/comments/1yds0kl/ tier - 2026-12-12 (reflect; ideas only, written fresh)
 # Provenance: harvested from https://www.slynyrd.com/pixelblog-catalogue (items slynyrd-color-light, slynyrd-projection, slynyrd-scene-studies, slynyrd-tiles-env, slynyrd-animation, slynyrd-sprites-scale), methods written fresh
@@ -138,6 +139,9 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   aseprite <out.aseprite> [frame.png...] [--sheet W] [--duration ms] [--tag name:A-B[:dir]]  layered file; no frames = summary
   iso     <tex.png> <out.png> [--scale 1|2]                  square texture to a 2:1 isometric tile, no new colours
   isolines <img> [--ratio 2] [--tile WxH]                    diagonal edges keep whole 2:1 runs; diamond lattice
+  isoorder <parts.json> [--items] [--tile 64x32] [--rise 32] [--rot 0-3|all] [--out S.png]  isometric boxes: draw
+                                                             order per rotation, parts with no right order, pixels
+                                                             a painted order gets wrong against a depth test
   isocircle <out.png> [--w 16] [--plane top|left|right]      symmetric iso ellipse or sheared side circle
   flash   <sprite> <outdir> (--to player.png | --red)        hit flash: palette swap and inverse, no new colours
   parallax <layers...> <outdir> --width W [--overlay S:N] [--plan]  pixel-perfect loop: W frames, whole speeds
@@ -10189,6 +10193,208 @@ def cmd_ysort(a):
     out(res)
 
 
+# ---- isometric draw order (written fresh from notes on one developer's account of a life sim) ----
+# Boxes sit in tile units: x runs down-right on screen, y down-left, z up. Points along (1, 1, tile_h / rise) land on
+# one pixel, so for two boxes the range of distances along that line says all: empty, they never share a pixel; all
+# positive, the first is in front; both signs, each is partly in front of the other.
+ISO_EPS = 1e-6
+ISO_LISTED = 20  # pairs written out per rotation; the count is always whole
+ISO_HUES = ("c8553d", "588b8b", "f2c14e", "7768ae", "8fb339", "d17a9b", "4f86c6", "b08968")
+
+
+def _iso_parts(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        fail(f"cannot read {path}: {e}")
+    rows = data.get("parts") if isinstance(data, dict) else data
+    if not isinstance(rows, list) or not rows:
+        fail('no parts: give a list, or {"parts": [...]}, of {"name", "at": [x, y, z], "size": [w, d, h]}')
+    parts = []
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict):
+            fail(f"part {i} is not an object")
+        name = str(r.get("name") or f"part{i}")
+        vals = []
+        for key in ("at", "size"):
+            v = r.get(key)
+            if (not isinstance(v, list) or len(v) != 3
+                    or not all(type(n) in (int, float) and abs(n) < 1e6 for n in v)):  # NaN fails the comparison too
+                fail(f"part {name}: '{key}' must be three numbers in tiles")
+            vals.append([float(n) for n in v])
+        at, size = vals
+        if min(size) < 0 or sum(n < ISO_EPS for n in size) > 1:
+            fail(f"part {name}: size {size}: no side may be negative and at most one may be 0 (a rug, a picture)")
+        try:
+            colour = parse_rgb(r.get("color") or r.get("colour") or ISO_HUES[i % len(ISO_HUES)])
+        except (ValueError, TypeError, AttributeError):
+            colour = []
+        if len(colour) != 3 or not all(0 <= c <= 255 for c in colour):
+            fail(f"part {name}: colour must be a hex string or 'R,G,B'")
+        parts.append(dict(name=name, item=str(r.get("item") or name), lo=at, hi=[a + n for a, n in zip(at, size)],
+                          colour=colour))
+    names = [p["name"] for p in parts]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        fail(f"part names used twice: {twice[:5]}")
+    return parts
+
+
+def iso_relation(lo, hi, dz):
+    """front[i, j]: box i is somewhere in front of box j where both cover the same pixels. Both front[i, j] and
+    front[j, i] mean the two cut through each other. dz is how far z moves along the line of sight per tile."""
+    n = len(lo)
+    near, far = np.full((n, n), -np.inf), np.full((n, n), np.inf)
+    flat, held = np.zeros((n, n), bool), np.zeros((n, n))
+    for ax, step in enumerate((1.0, 1.0, dz)):
+        a = (lo[:, None, ax] - hi[None, :, ax]) / step
+        b = (hi[:, None, ax] - lo[None, :, ax]) / step
+        thin = b - a < ISO_EPS  # both have no thickness here: one distance only
+        flat |= thin
+        held = np.where(thin, (a + b) / 2, held)
+        near, far = np.where(thin, near, np.maximum(near, a)), np.where(thin, far, np.minimum(far, b))
+    share = np.where(flat, (held > near + ISO_EPS) & (held < far - ISO_EPS), far - near > ISO_EPS)
+    near, far = np.where(flat, held, near), np.where(flat, held, far)
+    front = share & (far > ISO_EPS)
+    level = share & flat & (np.abs(held) <= ISO_EPS)  # two flat parts in one plane: no order at all
+    front |= level
+    np.fill_diagonal(front, False)
+    return front
+
+
+def iso_sequence(front, depth):
+    """Back-to-front order from front[i, j], and the groups that have none (each member is, through the others, both
+    in front of and behind itself). Inside a group the order is a fair guess, around it it is right: of two parts
+    that cut through each other the one with the nearer middle goes later."""
+    n = len(front)
+    depth = np.asarray(depth, float)
+    reach = front | np.eye(n, dtype=bool)
+    while True:
+        more = (reach.astype(np.float32) @ reach.astype(np.float32)) > 0
+        if (more == reach).all():
+            break
+        reach = more
+    same = reach & reach.T
+    lead = front & ~(front.T & (depth[:, None] < depth[None, :]))
+    left, order = np.ones(n, bool), []
+    while left.any():
+        ready = left & ~(front & left[None, :] & ~same).any(1)
+        behind = lead & left[None, :]
+        order.append(min(np.flatnonzero(ready), key=lambda i: (int(behind[i].sum()), depth[i], i)))
+        left[order[-1]] = False
+    groups = {tuple(np.flatnonzero(row)) for row in same if row.sum() > 1}
+    return [int(i) for i in order], sorted(groups)
+
+
+def _iso_layers(parts, lo, hi, tile, rise):
+    """Per part: where it lands on the canvas, its depth per pixel and its shaded colour per pixel."""
+    tw, th = tile
+    c = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)], bool)
+    pts = np.where(c[None], hi[:, None], lo[:, None])
+    sx, sy = (pts[..., 0] - pts[..., 1]) * tw / 2, (pts[..., 0] + pts[..., 1]) * th / 2 - pts[..., 2] * rise
+    x0, y0 = math.floor(sx.min()), math.floor(sy.min())
+    w, h = math.ceil(sx.max()) - x0 + 1, math.ceil(sy.max()) - y0 + 1
+    if w * h > 4096 * 4096:
+        fail(f"the picture would be {w}x{h} px; give a smaller --tile, or fewer parts")
+    layers = []
+    for i, p in enumerate(parts):
+        ax, ay = math.floor(sx[i].min()) - x0, math.floor(sy[i].min()) - y0
+        bx, by = math.ceil(sx[i].max()) - x0, math.ceil(sy[i].max()) - y0
+        # a hair off the pixel centre, so that no sample falls on an edge two boxes share
+        px, py = np.meshgrid(np.arange(ax, bx) + x0 + 0.5137, np.arange(ay, by) + y0 + 0.5071)
+        u, v = px / (tw / 2), py / (th / 2)
+        at = np.stack([(u + v) / 2, (v - u) / 2, np.zeros_like(u)], -1)
+        step = np.array([1.0, 1.0, th / rise])
+        far, near = (hi[i] - at) / step, (lo[i] - at) / step
+        depth, back = far.min(-1), near.max(-1)
+        face = np.array([0.64, 0.82, 1.0])[far.argmin(-1)]  # right, left, top
+        rgb = np.clip(np.round(np.asarray(p["colour"]) * face[..., None]), 0, 255).astype(np.uint8)
+        layers.append((ax, ay, np.where(depth >= back - 1e-9, depth, -np.inf), rgb))
+    return layers, (h, w)
+
+
+def _iso_paint(layers, shape, order, group, tested):
+    """Which part owns each pixel (-1: none), and the picture. group[i] is the sprite a part belongs to: inside one
+    sprite the depth test always holds; tested=True holds it between sprites as well."""
+    owner, img = np.full(shape, -1), np.zeros((*shape, 4), np.uint8)
+    top = np.full(shape, -np.inf)
+    for g in order:
+        depth = top if tested else np.full(shape, -np.inf)
+        for i in np.flatnonzero(group == g):
+            ax, ay, d, rgb = layers[i]
+            box = np.s_[ay:ay + d.shape[0], ax:ax + d.shape[1]]
+            win = np.isfinite(d) & (d >= depth[box] - 1e-7)
+            depth[box][win] = d[win]
+            owner[box][win] = i
+            img[box][win] = np.concatenate([rgb[win], np.full((int(win.sum()), 1), 255, np.uint8)], 1)
+    return owner, img
+
+
+def cmd_isoorder(a):
+    """Draw order for isometric boxes, at each quarter turn. Only parts that share pixels get an order: ordering
+    every pair lets parts that never touch on screen drag others to the wrong side. Reports the parts that have no
+    right order (rings, and boxes that cut through each other) and how many pixels the best order still gets wrong
+    against a depth test per pixel. --items: each item is one finished sprite, so ask whether whole items can be sorted."""
+    # harvestwright: luckystrike-marks-place https://www.theluckystrike.co.uk/writing/marks-place blog - 2026-12-22 (written fresh from notes)
+    need_deps()
+    m = re.fullmatch(r"(\d+)x(\d+)", a.tile.lower())
+    if not m or not all(2 <= int(v) <= 1024 for v in m.groups()):
+        out(dict(ok=False, error="--tile takes WxH in pixels, each 2 to 1024, e.g. 64x32"), 2)
+    tile = tuple(int(v) for v in m.groups())
+    if not 1 <= a.rise <= 1024:
+        out(dict(ok=False, error="--rise takes the pixels one tile of height covers, 1 to 1024"), 2)
+    parts = _iso_parts(a.input)
+    label = [p["item"] if a.items else p["name"] for p in parts]
+    names = list(dict.fromkeys(label))
+    if len(parts) > 1500:
+        fail(f"{len(parts)} parts; the most is 1500, so check a room at a time")
+    group = np.array([names.index(v) for v in label])
+    base_lo, base_hi = (np.array([p[k] for p in parts]) for k in ("lo", "hi"))
+    rows, sheets = [], []
+    for rot in (range(4) if a.rot == "all" else [int(a.rot)]):
+        lo, hi = base_lo.copy(), base_hi.copy()
+        for _ in range(rot):
+            lo, hi = (np.stack([-hi[:, 1], lo[:, 0], lo[:, 2]], 1), np.stack([-lo[:, 1], hi[:, 0], hi[:, 2]], 1))
+        rel = iso_relation(lo, hi, tile[1] / a.rise)
+        front = np.zeros((len(names), len(names)), bool)
+        i, j = np.nonzero(rel)
+        front[group[i], group[j]] = True
+        np.fill_diagonal(front, False)
+        mid = ((lo + hi) / 2).sum(1)
+        order, rings = iso_sequence(front, [float(mid[group == g].mean()) for g in range(len(names))])
+        layers, shape = _iso_layers(parts, lo, hi, tile, a.rise)
+        # the painted order runs first in both, so parts lying in one plane give the same pixel to the same part
+        true, right = _iso_paint(layers, shape, order, group, True)
+        got, _ = _iso_paint(layers, shape, order, group, False)
+        wrong = true != got
+        both = []
+        pairs = np.argwhere(np.triu(front & front.T))
+        for g, k in pairs[:ISO_LISTED]:
+            seen = [np.argwhere(rel & (group == p)[:, None] & (group == q)[None, :])[0] for p, q in ((g, k), (k, g))]
+            both.append(dict(pair=[names[g], names[k]], in_front=[[parts[s]["name"], parts[t]["name"]] for s, t in seen]))
+        rows.append(dict(rot=rot, order=[names[g] for g in order], no_order=[[names[g] for g in r] for r in rings],
+                         both_ways=both, both_ways_count=len(pairs), wrong_px=int(wrong.sum()), drawn_px=int((true >= 0).sum())))
+        marked = right.copy()
+        marked[wrong] = (255, 0, 0, 255)
+        sheets.append((right, marked))
+    if a.out:
+        h, w = max(s[0].shape[0] for s in sheets), max(s[0].shape[1] for s in sheets)
+        sheet = np.zeros((2 * h + 2, len(sheets) * (w + 2) - 2, 4), np.uint8)
+        for n, pair in enumerate(sheets):
+            for k, pic in enumerate(pair):
+                sheet[k * (h + 2):k * (h + 2) + pic.shape[0], n * (w + 2):n * (w + 2) + pic.shape[1]] = pic
+        save_u8(sheet, a.out)
+    ok = not any(r["wrong_px"] for r in rows)
+    res = dict(ok=ok, file=a.input, parts=len(parts), sprites=len(names), rotations=rows)
+    if a.out:
+        res["out"] = a.out
+    if not ok:
+        res["fix"] = ("keep a depth per pixel and let the nearest part win"
+                      + (", or cut the item that both_ways names into sprites that sort alone (floor and tall part)"
+                         if a.items else ", or cut a part in no_order in two"))
+    out(res, 0 if ok else 1)
+
+
 def cmd_isolines(a):
     """Diagonal edges keep a whole step rhythm (2:1 iso lines: every inner run exactly --ratio px); --tile checks
     a 2:1 diamond tile against the lattice and its own mirror images."""
@@ -11741,6 +11947,14 @@ def main(argv=None):
     c.add_argument("--to", help="sprite whose colours are the target palette (e.g. the player)")
     c.add_argument("--red", action="store_true", help="target a built-in red set")
     c.set_defaults(fn=cmd_flash)
+    c = sub.add_parser("isoorder", help="isometric boxes: draw order per rotation, and what no order can draw right")
+    c.add_argument("input", help='JSON list of {"name", "at": [x,y,z], "size": [w,d,h], "item"?, "color"?} in tiles')
+    c.add_argument("--items", action="store_true", help="sort whole items (parts sharing \"item\"), each one sprite")
+    c.add_argument("--tile", default="64x32", help="floor tile in pixels (default 64x32)")
+    c.add_argument("--rise", type=int, default=32, help="pixels one tile of height covers (default 32)")
+    c.add_argument("--rot", default="all", choices=["0", "1", "2", "3", "all"], help="quarter turn (default all)")
+    c.add_argument("--out", help="PNG: each rotation drawn right, and below it the pixels a painted order gets wrong in red")
+    c.set_defaults(fn=cmd_isoorder)
     c = sub.add_parser("isolines", help="diagonal edges keep a whole step rhythm (2:1 iso); --tile checks a diamond")
     c.add_argument("input")
     c.add_argument("--ratio", type=int, default=2)

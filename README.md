@@ -94,7 +94,7 @@ See [Tutorial cards](https://github.com/m4bwav/pixelwright/wiki/Tutorial-Cards).
 |---|---|
 | Turn a render into pixel art | `make` (all steps from a recipe), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells`, `offgrid` (flags renders that are half vector art), `blocks` (block size, then whether it holds everywhere; `--expect WxH`, `--fix`), `holes` (see-through bites a background cut left in faces; `--source`, `--fill`) |
 | Colour | `palette`, `palettes`, `swap`, `ramp`, `fit` (Game Boy and NES budgets; `--sprite`/`--scene` NES colour rules), `ladder` (one item at 16/24/32 px); `ramp --check` shape flags, `ramp --wheel` palette grids |
-| Tiles and UI | `tile`, `tileset`, `cubenet` (fold a cross sheet into a block), `iso`, `isolines` (2:1 line rhythm), `isocircle`, `nineslice`, `font`, `parallax` (pixel-perfect loop), `screen` (native resolution and tile fit) |
+| Tiles and UI | `tile`, `tileset`, `cubenet` (fold a cross sheet into a block), `iso`, `isolines` (2:1 line rhythm), `isocircle`, `isoorder` (draw order of isometric boxes), `nineslice`, `font`, `parallax` (pixel-perfect loop), `screen` (native resolution and tile fit) |
 | Docs | `tutorial` (an animated tutorial card GIF from a JSON spec, for a README or wiki page) |
 | Animate a still in code | `frames`, `grid`, `mask`, `buildup`, `assemble`, `collapse`, `breathe`, `idle-breathe` |
 | Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact` |
