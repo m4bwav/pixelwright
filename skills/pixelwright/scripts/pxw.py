@@ -7355,9 +7355,26 @@ def _alpha_box(op):
     return int(ys.min()), int(ys.max()) + 1, int(xs.min()), int(xs.max()) + 1
 
 
+def _grow_into(seed, m):
+    """The pixels of `m` 8-connected to `seed` (a subset of `m`)."""
+    todo = np.pad(m & ~seed, 1)
+    ys, xs = np.nonzero(np.pad(seed, 1))
+    while len(ys):
+        ny = (ys[:, None] + [-1, -1, -1, 0, 0, 1, 1, 1]).ravel()
+        nx = (xs[:, None] + [-1, 0, 1, -1, 1, -1, 0, 1]).ravel()
+        hit = todo[ny, nx]
+        new = np.unique(ny[hit] * todo.shape[1] + nx[hit])
+        ys, xs = new // todo.shape[1], new % todo.shape[1]
+        todo[ys, xs] = False
+    return m & ~todo[1:-1, 1:-1]
+
+
 def tight_crop(a, pad=0, size=None, anchor="bottom", floor=0):
     """Crop to the pixels with alpha of at least `floor` (0 or 1: anything not fully clear). Fainter pixels are
-    cleared. With no floor, near-invisible pixels that widen the box are named in `stray_alpha`, never dropped."""
+    cleared. With no floor, near-invisible pixels that widen the box and touch nothing solid are named in
+    `stray_alpha`, never dropped; the faint end of a glow or a soft edge is part of the sprite and is not stray."""
+    if isinstance(floor, bool) or not isinstance(floor, int) or not 0 <= floor <= 255:
+        fail(f"crop floor must be a whole number from 0 to 255, not {floor!r}")
     op = a[..., 3] >= max(1, floor)
     if not op.any():
         fail("nothing opaque to crop")
@@ -7367,11 +7384,16 @@ def tight_crop(a, pad=0, size=None, anchor="bottom", floor=0):
         a = a.copy()
         info["cleared"] = int(((a[..., 3] > 0) & ~op).sum())
         a[~op] = 0
-    elif (a[..., 3] >= STRAY_ALPHA).any():
-        b = _alpha_box(a[..., 3] >= STRAY_ALPHA)
+    elif not (a[..., 3] >= STRAY_ALPHA).any():
+        info["faint"] = f"no pixel reaches alpha {STRAY_ALPHA}: the sprite is all but invisible"
+    else:
+        solid = a[..., 3] >= STRAY_ALPHA
+        b = _alpha_box(_grow_into(solid, op))
         if b != (y0, y1, x0, x1):
-            info["stray_alpha"] = dict(sprite_without=[b[3] - b[2], b[1] - b[0]],
-                                       fix=f"--floor {STRAY_ALPHA} (recipe: \"floor\": {STRAY_ALPHA})")
+            fix = f"--floor {STRAY_ALPHA} (recipe: \"floor\": {STRAY_ALPHA})"
+            if b != _alpha_box(solid):
+                fix += "; it also cuts the faint end of a soft edge or glow, so erase the stray pixels to keep that"
+            info["stray_alpha"] = dict(sprite_without=[b[3] - b[2], b[1] - b[0]], fix=fix)
     c = a[y0:y1, x0:x1]
     h, w = c.shape[:2]
     if size == "pow2":

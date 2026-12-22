@@ -137,7 +137,8 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   leaves out. Two colours mapped to one merge those parts; to recolour one part alone, give it its own colour first.
   Uses: enemy tiers, team colours, night tiles.
 - **crop**: tight to opaque pixels, centred across, bottom-anchored by default so sprites share a baseline. `stray_alpha` in the result means near-invisible pixels
-  widened the box: crop again with `--floor 16`.
+  away from the sprite widened the box: crop again with `--floor 16`. That also cuts the faint end of a glow, so on a
+  soft sprite erase the strays instead. `faint` means nothing in the picture is really visible.
 - **tile**: the copy rolled by half a tile has edges that continue each other; pixels near the edge come from it,
   pixels in the middle from the original, crossing over through a Bayer pattern, so no colour is new.
   A variant of an autotile (blob) sheet that must mix with the original keeps each tile's outer band (4 px at 48 px
