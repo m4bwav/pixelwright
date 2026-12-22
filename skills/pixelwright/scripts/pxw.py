@@ -7295,12 +7295,32 @@ def outline(a, mode, pal, light="top-left", width=None, shape="diamond", inside=
     return b, int(edge.sum())
 
 
-def tight_crop(a, pad=0, size=None, anchor="bottom"):
-    op = a[..., 3] > 0
+STRAY_ALPHA = 16   # a model's transparent PNG leaves alpha 1 to 5 in empty areas (Google's image guide, R-20261222-2)
+
+
+def _alpha_box(op):
+    ys, xs = np.nonzero(op)
+    return int(ys.min()), int(ys.max()) + 1, int(xs.min()), int(xs.max()) + 1
+
+
+def tight_crop(a, pad=0, size=None, anchor="bottom", floor=0):
+    """Crop to the pixels with alpha of at least `floor` (0 or 1: anything not fully clear). Fainter pixels are
+    cleared. With no floor, near-invisible pixels that widen the box are named in `stray_alpha`, never dropped."""
+    op = a[..., 3] >= max(1, floor)
     if not op.any():
         fail("nothing opaque to crop")
-    ys, xs = np.nonzero(op)
-    c = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    y0, y1, x0, x1 = _alpha_box(op)
+    info = {}
+    if floor > 1:
+        a = a.copy()
+        info["cleared"] = int(((a[..., 3] > 0) & ~op).sum())
+        a[~op] = 0
+    elif (a[..., 3] >= STRAY_ALPHA).any():
+        b = _alpha_box(a[..., 3] >= STRAY_ALPHA)
+        if b != (y0, y1, x0, x1):
+            info["stray_alpha"] = dict(sprite_without=[b[3] - b[2], b[1] - b[0]],
+                                       fix=f"--floor {STRAY_ALPHA} (recipe: \"floor\": {STRAY_ALPHA})")
+    c = a[y0:y1, x0:x1]
     h, w = c.shape[:2]
     if size == "pow2":
         side = 1 << int(math.ceil(math.log2(max(w, h) + 2 * pad)))
@@ -7315,7 +7335,7 @@ def tight_crop(a, pad=0, size=None, anchor="bottom"):
     y0 = H - pad - h if anchor == "bottom" else (H - h) // 2
     o = np.zeros((H, W, 4), np.uint8)
     o[y0:y0 + h, x0:x0 + w] = c
-    return o, dict(sprite=[w, h], canvas=[W, H], at=[x0, y0])
+    return o, dict(sprite=[w, h], canvas=[W, H], at=[x0, y0], **info)
 
 
 def make_tile(a, band=None):
@@ -7424,7 +7444,8 @@ def run_make(rec, root, outdir, use_aw=True):
         steps["clean"] = st
     cr = rec.get("crop")
     if cr:
-        a, steps["crop"] = tight_crop(a, cr.get("pad", 0), cr.get("size"), cr.get("anchor", "bottom"))
+        a, steps["crop"] = tight_crop(a, cr.get("pad", 0), cr.get("size"), cr.get("anchor", "bottom"),
+                                      cr.get("floor", 0))
     if rec.get("tile"):
         tl = rec["tile"] if isinstance(rec["tile"], dict) else {}
         a = make_tile(a, tl.get("band"))
@@ -8185,7 +8206,7 @@ def _swap_shade(a):
 
 def cmd_crop(a):
     need_deps()
-    img, info = tight_crop(load_u8(a.input), a.pad, a.size, a.anchor)
+    img, info = tight_crop(load_u8(a.input), a.pad, a.size, a.anchor, a.floor)
     save_u8(img, a.out)
     out(dict(ok=True, out=a.out, **info))
 
@@ -11922,6 +11943,8 @@ def main(argv=None):
     c.add_argument("--pad", type=int, default=0)
     c.add_argument("--size", help="pow2 or WxH")
     c.add_argument("--anchor", default="bottom", choices=["bottom", "centre"])
+    c.add_argument("--floor", type=int, default=0, choices=range(256), metavar="0-255",
+                   help="treat alpha below this as empty and clear it (16 for a model's transparent PNG)")
     c.set_defaults(fn=cmd_crop)
     c = sub.add_parser("tile")
     c.add_argument("input")
