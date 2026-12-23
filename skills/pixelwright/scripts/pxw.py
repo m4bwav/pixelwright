@@ -171,7 +171,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.41.1"
+VERSION = "1.41.2"
 
 try:
     import numpy as np
@@ -2937,7 +2937,7 @@ def aw_frames(paths):
     aw = find_aw()
     if not aw:
         return {"skipped": "artwright's aw.py not found (set PIXELWRIGHT_AW)"}
-    r = subprocess.run([sys.executable, str(aw), "pixel", "--frames", *map(str, paths)], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(aw), "pixel", "--frames", *map(str, paths)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     try:
         return json.loads(r.stdout)
     except ValueError:
@@ -4432,7 +4432,7 @@ def _video_frames(path):
         fail("reading a video needs ffmpeg on PATH; or pass the extracted frames (a folder or the PNGs in order)")
     td = tempfile.mkdtemp(prefix="pxw_")
     try:
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, os.path.join(td, "f%05d.png")], check=True)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, os.path.join(td, "f%05d.png")], check=True, stdin=subprocess.DEVNULL)
         return [np.array(Image.open(f).convert("RGBA")) for f in sorted(Path(td).glob("*.png"))]
     finally:
         shutil.rmtree(td, ignore_errors=True)
@@ -7479,7 +7479,7 @@ def aw_pixel(path, budget=None, tile=False):
     # make output is native size: on a sprite of a few pixels aw's grid search can fit a false lattice (L-048)
     cmd = [sys.executable, str(aw), "pixel", str(path), "--scale", "1"] \
         + (["--budget", str(budget)] if budget else []) + (["--tile"] if tile else [])
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     try:
         return json.loads(r.stdout)
     except ValueError:

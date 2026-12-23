@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261223-1 · 2026-12-23 · a caller's list stays whole: ffmpeg gets no standard input (1.41.2)
+- because: ffmpeg reads key presses from the input it inherits. In a shell loop such as `while read f; do ... "$f"; done` it took file names out of the list (of five names two were left), and a `q` in there ended a file early with exit code 0; 1,004 of 4,000 frames of a video were read.
+- files: skills/pixelwright/scripts/pxw.py, skills/pixelwright/scripts/pxfind.py, tests/test_child_stdin.py, version fields
+
 ### C-20261222-9 · 2026-12-22 · `review`: a damaged picks.json is kept and reported (1.41.1)
 - because: a cut-off picks file was read as "no picks yet", and the next click saved over it. Saves that arrived together dropped picks: 40 at once on top of 5 old ones left 30.
 - files: skills/pixelwright/scripts/pxw.py (load_picks, save_picks, review_page, cmd_review), skills/pixelwright-animate/SKILL.md, tests/test_pxw.py, .claude-plugin/plugin.json
