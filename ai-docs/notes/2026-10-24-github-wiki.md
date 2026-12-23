@@ -156,4 +156,4 @@ Found in the 0.8.2 pass (10 to 12 addressed in 0.8.4; tag archive verified and w
 - Another session had 0.6.1 changes uncommitted in this clone while the wiki was written; only the wiki files were committed.
 - artwright run by hand without `--scale` still fails outlined `make` output on blend pixels; the make gate is fine because it passes `--scale 1`.
 
-Related: see also [../log.md](../log.md).
+Related: see also [the log](../log/).

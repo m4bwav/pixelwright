@@ -131,7 +131,7 @@ Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P 
   rules doc.
 - pixelwright already had every step but the last: snap, bg, clean (orphans, light side), crop anchors, the
   Aseprite route, pad/unpad and locality for model edits. Nothing read a human's edit back as rules.
-- Adopted (C-20261214-33): `pxw.py touchup` (mirror and shift alignment, removed/added/recoloured, colour swaps,
+- Adopted (C-20261215-33): `pxw.py touchup` (mirror and shift alignment, removed/added/recoloured, colour swaps,
   orphans cleared, rim share, regions, hints) and the five-step loop in make's recipe.md. Measured on code-drawn
   planted edits: 28 of 28 facts named, `locality` none (harvest notes 1yj8lh0).
 - Also from the thread: models do big images well and small props badly (the author redraws all but the shape),
