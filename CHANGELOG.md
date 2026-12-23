@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261222-9 · 2026-12-22 · `review`: a damaged picks.json is kept and reported (1.41.1)
+- because: a cut-off picks file was read as "no picks yet", and the next click saved over it. Saves that arrived together dropped picks: 40 at once on top of 5 old ones left 30.
+- files: skills/pixelwright/scripts/pxw.py (load_picks, save_picks, review_page, cmd_review), skills/pixelwright-animate/SKILL.md, tests/test_pxw.py, .claude-plugin/plugin.json
+- The first save moves a damaged file to `picks.json.damaged-<time>` and starts a new one; the page and the terminal name the kept file. A file that cannot be read or written right now stays as it is, and the page asks to click again. Saves take turns, so the same 40 leave all 45 picks.
+
 ### C-20261222-8 · 2026-12-22 · an option value may start with a minus on every Python (1.41.0)
 - because: Python before 3.14 refused `stack --shift -1,-1` and `--offset -2,0` with "expected one argument": argparse took anything after a minus for an option unless it was a plain number. On 3.14 the same command ran.
 - files: skills/pixelwright/scripts/pxw.py (`_Parser`), tests/test_make.py, version fields
