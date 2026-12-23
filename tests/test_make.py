@@ -103,6 +103,13 @@ class TestErrors(Base):
         self.assertFalse(res["ok"])
         self.assertIn("nowhere.png", res["error"])
 
+    def test_a_value_may_start_with_a_minus(self):
+        """`stack --shift -1,-1`: Python before 3.14 asked for an equals sign, so the command got no further than its options."""
+        code, res = self.run_pxw("stack", "nowhere.png", "s.png", "--shift", "-1,-1")
+        self.assertEqual(code, 1)
+        self.assertIn("nowhere.png", str(res))
+        self.assertNotIn("expected one argument", str(res))
+
     def test_find_aw_looks_in_claude_config_dir_first(self):
         aw = self.dir / "cfg" / "plugins" / "cache" / "artwright" / "scripts" / "aw.py"
         aw.parent.mkdir(parents=True)
