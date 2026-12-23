@@ -20,10 +20,12 @@ Entry shape: `### T-YYYYMMDD-n · date · harness · env · passed/total`, then 
 - led to: C-20261120-2, L-095
 
 ### T-20261110-1 · 2026-11-10 · unittest · Windows · 82 animation tests (2 new Breathe) and make tests passed; breathe matched 9/9 real sleep strips
+- led to: none
 
 ### T-20261106-1 · 2026-11-06 · action-1 only, claude -p with --plugin-dir, 3 runs, with arm only · Windows 11, Opus 5.5, Mark's full plugin set loaded (not isolated) · 1/3
 - action-1 · action · undertrigger · the T-20261023-2 note blamed the evidence regex, and the regex is not the cause here. Run 3 loaded pixelwright-animate, ran `pxw.py frames` and left out/machine.gates.json. Runs 1 and 2 never called Skill and wrote the sheet with their own PIL code; both report a correct-looking sheet. Sheets not graded for correctness.
 - Cost $1.60. Not tuned: T-20261023-2 found a small single-glow task comes out as well without the skill, so forcing the trigger here may not add value. Re-run in `claude plugin eval` isolation before changing the description. led to: none yet.
+- led to: none
 
 ### T-20261026-1 · 2026-10-26 · unittest + structure checks · Windows · 55 animation tests and 37 make tests passed
 - Coordinating session ran `python tests/test_pxw.py`: 55 tests passed in 13.473 seconds.
@@ -126,6 +128,7 @@ Entry shape: `### T-YYYYMMDD-n · date · harness · env · passed/total`, then 
 ### T-20261109-1 · 2026-11-09 · unittest + side-by-side vs the kasperzackgames kit · Windows 11, Opus · 117/117
 - `tests/test_pxw.py` Anim: a 3 px-grid GIF on magenta with spill and x jitter detects scale 3, keeps the palette, reduces wobble, leaves no magenta; a soft GIF stops and asks for `--scale`.
 - Side by side on the kit's explosion.gif: numbers in L-090; contact sheets compared by eye, frames 2/6/10/13 match the kit's look.
+- led to: L-090
 
 ### T-20261023-2 · 2026-10-23 · evergreen worth --ab (claude -p) + unittest · Windows 11, Opus · unit 23/23; A/B action 2/3 with vs 0/3 without; outcome 3/3 vs 3/3 (re-graded)
 - `tests/test_sw.py`: 23/23 (every effect, every gate fails when its rule breaks, review page, legacy gates files).
