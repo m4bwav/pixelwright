@@ -4,6 +4,25 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261222-8 · 2026-12-22 · an option value may start with a minus on every Python (1.41.0)
+- because: Python before 3.14 refused `stack --shift -1,-1` and `--offset -2,0` with "expected one argument": argparse took anything after a minus for an option unless it was a plain number. On 3.14 the same command ran.
+- files: skills/pixelwright/scripts/pxw.py (`_Parser`), tests/test_make.py, version fields
+
+### C-20261222-7 · 2026-12-22 · `crop`: recipe floor checked, haze told from a glow (1.41.0)
+- because: an independent check of C-20261222-4. A recipe with `"floor": "16"` or `null` ended in a traceback, a real soft glow was reported as stray pixels, and a picture with nothing above alpha 15 cropped without a word.
+- files: skills/pixelwright/scripts/pxw.py (tight_crop, _grow_into, _reaches_too_far), skills/pixelwright-make/references/recipe.md, tests/test_make.py
+- A wrong floor gives one clear error. Faint pixels that reach much further than a glow fades are named as possible haze, with both readings; `faint` marks an all-faint picture. Without `--floor` the files are byte-identical.
+
+### C-20261222-6 · 2026-12-22 · `arc` and `isoorder`: faults found by an independent check (1.41.0)
+- because: `arc` with `discharge` and one colour, and `buildup` or `assemble` with a `discharge` that is no list, ended in a traceback; `perfect: false` was ignored with `discharge`; a `jag` of about 7 or more could loop forever.
+- files: skills/pixelwright/scripts/pxw.py (`_arc_path`, `_arc_discharge`, `_shift_starts`, isoorder help), effects.md, blocks.md, tests/test_pxw.py, tests/test_make.py
+- 1,728 of 1,728 frames are byte-identical to 1.40.1 for `jag` up to 6.5. `isoorder`'s help now says that identical boxes exit 0 with an arbitrary order, so a script must read `no_order` too, and effects.md says when a discharge needs `fxcheck --wisps 0.15`.
+
+### C-20261222-2 · 2026-12-22 · shading order and fourteen materials (1.41.0)
+- because: R-20261222-1. The make skill had no order for shading an item and rules for three materials only.
+- files: skills/pixelwright-make/references/materials.md (new), pixelwright-make SKILL.md, references/recipe.md, RESEARCH.md
+- Nine steps from outline to clean-up, and what each material changes and how its hue moves from dark to light. After Matthieu Rappeneau's tutorial cards (https://www.artstation.com/rappenem): method only, in our own words. Whether an agent draws better sprites with it is not measured.
+
 ### C-20261222-5 · 2026-12-22 · `doctor` and the help answer without numpy and Pillow, and the help explains all commands (1.40.1)
 - because: `pxw.py doctor` is the first command to run and is meant to name missing packages. On a computer without numpy it ended in a traceback: a table built while the file loads used numpy (the flow effect). `find` and `tech` had the same fault.
 - files: skills/pixelwright/scripts/pxw.py, pxfind.py, pxtech.py, tests/test_pxw.py (TestBare), .claude-plugin/plugin.json

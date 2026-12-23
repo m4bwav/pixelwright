@@ -169,7 +169,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.40.1"
+VERSION = "1.41.0"
 
 try:
     import numpy as np
@@ -11897,8 +11897,16 @@ def _delegate(mod, rest):
     __import__(mod).main(rest)
 
 
+class _Parser(argparse.ArgumentParser):
+    """Python before 3.14 refuses an option value such as -0.75,0.1: anything after a minus had to be a plain number."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._negative_number_matcher = re.compile(r"-\.?\d")
+
+
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="pxw.py", description=__doc__.split("\n")[0])
+    p = _Parser(prog="pxw.py", description=__doc__.split("\n")[0])
     p.add_argument("--version", action="version", version=VERSION)
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("make", help="build sprites from a recipe: snap, cut, palette and clean-up steps on a render, then the gates")
