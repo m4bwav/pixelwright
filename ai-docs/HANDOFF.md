@@ -23,7 +23,7 @@ Earlier:
 1.35.0 and 1.36.0 measured stills only and missed what moves. After Mark pointed at a spinning moon and lava-lamp
 crystals, 1.37.0 added `spin`, `flow` and `tech --sheets` (PR #166). A read of every animated piece found 10 effects
 pixelwright lacks; they are `left:` lines in harvest-local/candidates/local-pixelart-motion.md. Next:
-`Execute D:/m4bwa/Claude/Projects/Ai/photowright/ai-docs/plans/2026-12-17-pixelart-techniques-continue-prompt.md`
+`Execute ../photowright/ai-docs/plans/2026-12-17-pixelart-techniques-continue-prompt.md`
 
 ## Current work: wiki Effects Catalog
 

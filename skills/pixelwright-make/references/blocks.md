@@ -18,7 +18,10 @@ Back to [pixelwright-make](../SKILL.md).
 - Whole items as finished sprites: `isoorder room.json --items`, with the character as one more box. An item that
   comes out both behind and in front of the character (a court with its hoop, a bed with a canopy) has to ship as
   two sprites, the floor part and the tall part. Check all four turns; a fault can show at one of them only.
-  Trust `wrong_px` 0 for boxes; the tool knows nothing of a drawing that leaves its box. Two flat parts at one
-  height are listed as having no order: raise one a little.
+  Trust `wrong_px` 0 for boxes; the tool knows nothing of a drawing that leaves its box.
+- `ok: true` and exit 0 mean only that `wrong_px` is 0 at every turn. Identical boxes, or flat parts overlapping in
+  one plane, exit 0 with an arbitrary order, so a script must read `no_order` as well; raise one of the parts a
+  little. The other way round, `no_order` also counts overlaps hidden behind a third part, so a listed group can
+  sometimes be painted right in another order: look at `--out` before cutting anything.
 
 `--scale 1` on `iso` keeps only half the texels; use `--scale 2` for blocks shown as tiles.

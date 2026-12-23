@@ -4,6 +4,24 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261222-5 · 2026-12-22 · `doctor` and the help answer without numpy and Pillow, and the help explains all commands (1.40.1)
+- because: `pxw.py doctor` is the first command to run and is meant to name missing packages. On a computer without numpy it ended in a traceback: a table built while the file loads used numpy (the flow effect). `find` and `tech` had the same fault.
+- files: skills/pixelwright/scripts/pxw.py, pxfind.py, pxtech.py, tests/test_pxw.py (TestBare), .claude-plugin/plugin.json
+- 24 commands, among them `make`, `snap`, `bg` and `frames`, had no line in `--help`. A test now fails when a command has none.
+
+### C-20261222-4 · 2026-12-22 · `crop --floor`: near-invisible pixels no longer widen the box (1.40.0)
+- because: R-20261222-2
+- files: skills/pixelwright/scripts/pxw.py (tight_crop), skills/pixelwright-make/references/recipe.md, skills/pixelwright/references/transparent-assets.md, tests/test_make.py, RESEARCH.md, version fields
+
+### C-20261222-3 · 2026-12-22 · `isoorder`: draw order for isometric boxes and items (1.40.0)
+- because: a life sim's bunk bed, desk and court were painted in the wrong order (https://www.theluckystrike.co.uk/writing/marks-place; idea only, written fresh).
+- New `isoorder PARTS.json [--items] [--tile 64x32] [--rise 32] [--rot 0-3|all] [--out S.png]`: back-to-front order per quarter turn between parts that share pixels, parts with no right order, pixels wrong against a depth test. Exit 1 when any pixel is wrong.
+- files: pxw.py (iso_relation, iso_sequence, _iso_layers, _iso_paint, cmd_isoorder, parser), tests/test_make.py (TestIsoOrder), pixelwright-make references/blocks.md and SKILL.md, pixelwright SKILL.md, README.md
+
+### C-20261222-1 · 2026-12-22 · `arc` can play a single discharge (1.40.0)
+- because: Matthieu Rappeneau's electricity tutorial card (https://www.artstation.com/rappenem) shows a spark in beats. A plain `arc` is full length on every lit frame, so one spark never flashed, broke up or faded (`fxcheck --wisps 0.15`: 0 of 20 before, 20 of 20 after, held-out gaps the same).
+- files: pxw.py (`discharge`, `_arc_path`, `_arc_discharge`; buildup and assemble shift it), effects.md, tests/test_pxw.py
+
 ### C-20261221-1 · 2026-12-21 · 1.39.1: learnings consolidation, their rules moved into the references
 - because: the audit counted 27 active lessons over a limit of 25, and six more had no id, so no count saw them. Most were already a command, a gate or a reference line; the rest sat where nobody drawing a track would read them.
 - 33 active lessons to 2. New lines in effects.md (spill size, core tint, near-black openings, soft edges, cloth, dark openings, odd construction shapes, parallel eaves), transparent-assets.md (feet and leg gaps, loose pixels, lying figures, flat white), recipe.md (autotile variants).
@@ -61,6 +79,9 @@ Entry shape: see the line under the newest entries.
 - because: user request: pixel art sorted out of a wallpaper folder for a later technique harvest; photowright got the sorter (`pixelart`), pixelwright the study side.
 - New `find PATHS [--threshold 0.75] [--study DIR] [--move-to DIR --apply] [--report R]` (pxfind.py): the photowright detector (calibrated on 600 real wallpapers: hits 0.82-1.0, best false positive 0.66) plus `--study`, which snaps hits to native pixels with `snap_with_fallback`. New `tech PATHS [--json J] [--md M]` (pxtech.py): palette and 90% cover, hue-family ramps with hue shift toward yellow in the lights, outline style (single dark vs selout), checkerboard dither share, AA share, cluster size and orphans, value contrast; aggregate with best examples per technique.
 - files: pxfind.py, pxtech.py, pxw.py (find/tech delegates, help, VERSION), tests/test_pxw.py (FindTechTest), skills/pixelwright/SKILL.md, plugin.json.
+
+### C-20261215-34 · 2026-12-15 · palette `shift`: the areas whose hue a palette snap moves (1.32.0)
+- `palette` and make's `steps.palette` report `shift` (`mean_de`, `l_p5`, `hue_areas`, `areas`). `palette --hue-gate` and the recipe `hue_gate` add the gate `hue_kept`. Reason: R-20261215-1. A mean distance hid a lamp pool that went grey. Images are unchanged.
 
 ### C-20261215-33 · 2026-12-15 · 1.32.0: `touchup` (a human's hand edit read back as rules)
 - because: user request (harvest touchup); an independent re-run found that the alignment shift dropped agent pixels it pushed off the canvas, so edge strays went uncounted (1 of 4 on a held-out sprite with edge strays).

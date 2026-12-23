@@ -16,8 +16,12 @@ import shutil
 import sys
 from pathlib import Path
 
-import numpy as np
-from PIL import Image, ImageSequence
+try:
+    import numpy as np
+    from PIL import Image, ImageSequence
+except ImportError as e:  # pxw.py find and tech come through here too
+    print(json.dumps({"ok": False, "error": f"missing dependency: {e}; install with: python -m pip install numpy pillow"}, indent=2))
+    raise SystemExit(1)
 
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".m4v", ".avi"}
 EXTS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".tif", ".tiff"} | VIDEO_EXTS

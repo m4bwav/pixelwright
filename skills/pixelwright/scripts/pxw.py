@@ -171,7 +171,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.39.1"
+VERSION = "1.40.1"
 
 try:
     import numpy as np
@@ -1699,6 +1699,7 @@ def fx_site(s, f, k, t, i):
         f[show] = src.reshape(-1, src.shape[-1])[idx[show]]
 
 
+ARC_PASSES = 18  # a bolt still too coarse after this many halvings never ends
 ARC_BEATS = 10  # frames of one discharge
 ARC_REMAINS = {4: 0.5, 6: 0.28, 7: 0.16, 8: 0.08, 9: 0.0}  # beat: share of the last bolt still drawn (0 = one pixel)
 
@@ -1706,13 +1707,21 @@ ARC_REMAINS = {4: 0.5, 6: 0.28, 7: 0.16, 8: 0.08, 9: 0.0}  # beat: share of the 
 def _arc_path(rnd, path, jag):
     """Pixels of one jagged bolt from [x0, y0] to [x1, y1], in order (midpoint displacement)."""
     x0, y0, x1, y1 = path
-    pts = [(float(x0), float(y0)), (float(x1), float(y1))]
+    ends = [(float(x0), float(y0)), (float(x1), float(y1))]
+    pts, state, passes, most = ends, rnd.getstate(), 0, math.inf
     while max(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:])) > 3:
+        if passes == ARC_PASSES and most == math.inf:
+            # a jag of about 7 or more can bend a piece so far that its halves are as long as it was: start again
+            # and bend by at most half a piece's length, so that every pass makes the pieces shorter
+            pts, most = ends, 0.5
+            rnd.setstate(state)
+        passes += 1
         nxt = [pts[0]]
         for a, b in zip(pts, pts[1:]):
             dx, dy = b[0] - a[0], b[1] - a[1]
             ln = math.hypot(dx, dy) or 1.0
             o = rnd.uniform(-jag, jag) * min(1.0, ln / 8)
+            o = max(-most * ln, min(most * ln, o))
             nxt += [((a[0] + b[0]) / 2 - dy / ln * o, (a[1] + b[1]) / 2 + dx / ln * o), b]
         pts = nxt
     px = []
@@ -1731,6 +1740,8 @@ def _arc_discharge(s, f, k, t, i):
     starts = t["discharge"]
     if not isinstance(starts, list) or not all(type(b) is int for b in starts):
         raise ValueError(f"arc: discharge must be a list of whole start frames, got {starts!r}")
+    if len(t["colours"]) < 2:
+        raise ValueError("arc: discharge needs at least two colours, [core, glow]; a third is the flash")
     zone = s.regions[t["region"]]
     cols = [np.asarray(c, dtype=np.float32) for c in t["colours"][:3]]
     core, glow, hot = cols[0], cols[1], cols[-1] if len(cols) == 3 else cols[0]
@@ -1746,17 +1757,19 @@ def _arc_discharge(s, f, k, t, i):
         if not 0 <= beat < ARC_BEATS:
             continue
         for n, path in enumerate(paths):
-            bolts = [_pixel_perfect(_arc_path(random.Random(f"{t.get('seed', 21)}/{start}/{n}/{b}"), path,
-                                              t.get("jag", 2.5))) for b in range(3)]
+            def bolt(b):
+                px = _arc_path(random.Random(f"{t.get('seed', 21)}/{start}/{n}/{b}"), path, t.get("jag", 2.5))
+                return _pixel_perfect(px) if t.get("perfect", True) else px
             if beat < 3:
                 if beat == 1:
-                    draw(bolts[0], glow)
-                draw(bolts[beat], hot if beat == 2 else core)
+                    draw(bolt(0), glow)
+                draw(bolt(beat), hot if beat == 2 else core)
             elif beat in ARC_REMAINS:
-                last = len(bolts[2]) - 1
+                rest = bolt(2)
+                last = len(rest) - 1
                 half = ARC_REMAINS[beat] * last / 4  # a whole piece in the middle, half a piece at each end
                 spots = [0, last // 2, last] if beat < 9 else [last // 2]
-                draw([p for j, p in enumerate(bolts[2]) if any(abs(j - m) <= max(half, 0.5) for m in spots)],
+                draw([p for j, p in enumerate(rest) if any(abs(j - m) <= max(half, 0.5) for m in spots)],
                      hot if beat == 6 else core)
 
 
@@ -2182,7 +2195,7 @@ def fx_spin(s, f, k, t, i):
     f[ys[ok], xs[ok]] = src[qy[ok], qx[ok]]
 
 
-_BAYER4 = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) + 0.5) / 16
+_BAYER4 = None if np is None else (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) + 0.5) / 16
 
 
 def fx_flow(s, f, k, t, i):
@@ -3018,6 +3031,15 @@ def cmd_mask(a):
     out(dict(ok=not empty, out=a.out, pixels_per_region=counts, empty_regions=empty), 0 if not empty else 1)
 
 
+def _shift_starts(t, n):
+    """Move a track's start frames n frames later, for the frames put in front of the animation."""
+    for key, kinds, want in (("bornFrames", (int, float), "frame numbers"), ("discharge", (int,), "whole start frames")):
+        if key in t:
+            if not isinstance(t[key], list) or any(type(x) not in kinds for x in t[key]):
+                fail(f"{t.get('effect')}: {key} must be a list of {want}, got {t[key]!r}")
+            t[key] = [x + n for x in t[key]]
+
+
 def cmd_buildup(a):
     brief = json.loads(Path(a.brief).read_text(encoding="utf-8"))
     anims = brief.get("animations", brief)
@@ -3026,9 +3048,7 @@ def cmd_buildup(a):
     for t in anim["tracks"]:
         if "curve" in t:
             t["curve"] = [t["curve"][0]] * n + t["curve"]
-        for key in ("bornFrames", "discharge"):
-            if key in t:
-                t[key] = [x + n for x in t[key]]
+        _shift_starts(t, n)
     weld = [[255, 250, 220], [255, 214, 110], [255, 150, 40]]
     ghost = [90, 190, 225]
     brief["regions"]["build"] = {"rects": "all", "alpha": True}
@@ -3068,9 +3088,7 @@ def cmd_assemble(a):
                 dustCol = t.get("colour")
             else:
                 t["curve"] = [t["curve"][0]] * n + t["curve"]
-        for key in ("bornFrames", "discharge"):
-            if key in t:
-                t[key] = [x + n for x in t[key]]
+        _shift_starts(t, n)
     brief["regions"].update(plan.get("regions", {}))
     brief["regions"]["build"] = {"rects": "all", "alpha": True}
     track = {"effect": "assemble", "region": "build", "steps": plan["steps"], "frames": old + n}
@@ -3121,9 +3139,7 @@ def _assemble_natural(a, brief, briefPath, plan):
     for t in anim["tracks"]:
         if "curve" in t:
             t["curve"] = [t["curve"][0]] * n + t["curve"]
-        for key in ("bornFrames", "discharge"):
-            if key in t:
-                t[key] = [x + n for x in t[key]]
+        _shift_starts(t, n)
     brief["regions"].update(plan.get("regions", {}))
     brief["regions"]["build"] = {"rects": "all", "alpha": True}
     track = {"effect": "site", "region": "build", "siteFrames": n, "frames": old + n}
@@ -7357,9 +7373,32 @@ def _alpha_box(op):
     return int(ys.min()), int(ys.max()) + 1, int(xs.min()), int(xs.max()) + 1
 
 
+def _reaches_too_far(inner, mid, outer):
+    """A glow fades, so its next step down adds at most about twice the last one on every side of the box (Gaussian
+    1.5, exponential 1.8). Haze over the empty area adds far more. Two pixels of slack for rounding."""
+    return any(abs(o - m) > 2 * abs(m - i) + 2 for i, m, o in zip(inner, mid, outer))
+
+
+def _grow_into(seed, m):
+    """The pixels of `m` 8-connected to `seed` (a subset of `m`)."""
+    todo = np.pad(m & ~seed, 1)
+    ys, xs = np.nonzero(np.pad(seed, 1))
+    while len(ys):
+        ny = (ys[:, None] + [-1, -1, -1, 0, 0, 1, 1, 1]).ravel()
+        nx = (xs[:, None] + [-1, 0, 1, -1, 1, -1, 0, 1]).ravel()
+        hit = todo[ny, nx]
+        new = np.unique(ny[hit] * todo.shape[1] + nx[hit])
+        ys, xs = new // todo.shape[1], new % todo.shape[1]
+        todo[ys, xs] = False
+    return m & ~todo[1:-1, 1:-1]
+
+
 def tight_crop(a, pad=0, size=None, anchor="bottom", floor=0):
     """Crop to the pixels with alpha of at least `floor` (0 or 1: anything not fully clear). Fainter pixels are
-    cleared. With no floor, near-invisible pixels that widen the box are named in `stray_alpha`, never dropped."""
+    cleared. With no floor, near-invisible pixels that widen the box are named in `stray_alpha`, never dropped: those
+    that touch nothing solid, and haze that touches the sprite but does not fade out from it as a glow does."""
+    if isinstance(floor, bool) or not isinstance(floor, int) or not 0 <= floor <= 255:
+        fail(f"crop floor must be a whole number from 0 to 255, not {floor!r}")
     op = a[..., 3] >= max(1, floor)
     if not op.any():
         fail("nothing opaque to crop")
@@ -7369,11 +7408,26 @@ def tight_crop(a, pad=0, size=None, anchor="bottom", floor=0):
         a = a.copy()
         info["cleared"] = int(((a[..., 3] > 0) & ~op).sum())
         a[~op] = 0
-    elif (a[..., 3] >= STRAY_ALPHA).any():
-        b = _alpha_box(a[..., 3] >= STRAY_ALPHA)
+    elif not (a[..., 3] >= STRAY_ALPHA).any():
+        info["faint"] = f"no pixel reaches alpha {STRAY_ALPHA}: the sprite is all but invisible"
+    else:
+        solid = a[..., 3] >= STRAY_ALPHA
+        joined = _grow_into(solid, op)
+        b, b6, b16 = _alpha_box(joined), _alpha_box(solid | (joined & (a[..., 3] > 5))), _alpha_box(solid)
+        haze = int((op & ~joined).sum()) > 0.01 * op.size or _reaches_too_far(b16, b6, b)
+        if haze:
+            b = b6
+        # an even veil of alpha 6 to 15 ends without the fainter rim a fade has
+        if b == b6 and (a[..., 3] >= 64).any() and _reaches_too_far(_alpha_box(a[..., 3] >= 64), b16, b6):
+            b, haze = b16, True
         if b != (y0, y1, x0, x1):
-            info["stray_alpha"] = dict(sprite_without=[b[3] - b[2], b[1] - b[0]],
-                                       fix=f"--floor {STRAY_ALPHA} (recipe: \"floor\": {STRAY_ALPHA})")
+            fix = f"--floor {STRAY_ALPHA} (recipe: \"floor\": {STRAY_ALPHA})"
+            if haze:
+                fix += (" if the faint pixels round the sprite are haze from an image model; if they are a glow or a soft "
+                        "shadow you want, leave the crop as it is, since the floor cuts them")
+            elif b != b16:
+                fix += "; it also cuts the faint end of a soft edge or glow, so erase the stray pixels to keep that"
+            info["stray_alpha"] = dict(sprite_without=[b[3] - b[2], b[1] - b[0]], fix=fix)
     c = a[y0:y1, x0:x1]
     h, w = c.shape[:2]
     if size == "pow2":
@@ -11922,7 +11976,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="pxw.py", description=__doc__.split("\n")[0])
     p.add_argument("--version", action="version", version=VERSION)
     sub = p.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("make")
+    c = sub.add_parser("make", help="build sprites from a recipe: snap, cut, palette and clean-up steps on a render, then the gates")
     c.add_argument("recipe")
     c.add_argument("outdir")
     c.add_argument("--root", default=".")
@@ -11933,7 +11987,7 @@ def main(argv=None):
         c = sub.add_parser(name, help=hlp, add_help=False)
         c.add_argument("rest", nargs=argparse.REMAINDER)
         c.set_defaults(fn=lambda a, mod=mod: _delegate(mod, a.rest))
-    c = sub.add_parser("snap")
+    c = sub.add_parser("snap", help="find the pixel grid of an enlarged or generated image and write it at native size")
     c.add_argument("input")
     c.add_argument("out")
     c.add_argument("--scale", type=float)
@@ -11944,7 +11998,7 @@ def main(argv=None):
     c.add_argument("--pitch-fallback", default="runlen", choices=["runlen", "off"],
                    help="no grid found: snap at the modal same-colour run length (elastic); off keeps the image")
     c.set_defaults(fn=cmd_snap)
-    c = sub.add_parser("bg")
+    c = sub.add_parser("bg", help="clear the background: a flat colour, or --key for a keyed or measured one")
     c.add_argument("input")
     c.add_argument("out")
     c.add_argument("--colour", default="auto")
@@ -11958,7 +12012,7 @@ def main(argv=None):
     c.add_argument("--ramp", help="LOW,HIGH key-channel excess for a soft alpha ramp (default binary cut at 62.5)")
     c.add_argument("--shadow", action="store_true", help="also clear the cast shadow (background hue, darker)")
     c.set_defaults(fn=cmd_bg)
-    c = sub.add_parser("holes")
+    c = sub.add_parser("holes", help="find holes a background cut left in a figure, against the uncut source; --fill closes them")
     c.add_argument("input"); c.add_argument("--source", help="the uncut render, same size: sorts gaps from bites")
     c.add_argument("--min", type=int, default=4); c.add_argument("--tol", type=float, default=40)
     c.add_argument("--leak", type=int, default=12, help="subject pixels cleared from outside allowed (needs --source)")
@@ -11978,7 +12032,7 @@ def main(argv=None):
     c.add_argument("--lying", help="regex on file names of lying frames (death, trip): only pinholes are judged")
     c.add_argument("--fix", action="store_true", help="rewrite the files in place")
     c.set_defaults(fn=cmd_debris)
-    c = sub.add_parser("intact")
+    c = sub.add_parser("intact", help="gate animation frames made from one still: no extra pieces, no colour mass that grows or vanishes")
     c.add_argument("ref", help="the still the frames were made from")
     c.add_argument("frames", nargs="+", help="frame PNGs or folders")
     c.add_argument("--mass", type=float, default=0.25, help="hue-bin change allowed, as a fraction of the still's")
@@ -11988,7 +12042,7 @@ def main(argv=None):
     c.add_argument("--speck", type=float, default=0.02, help="still pieces under this fraction of the figure are ignored")
     c.add_argument("--ghost", type=float, default=0, help="opt-in: flag inner dark outline growth over this fraction (old edge of a moved arm left behind); use on arm/upper-body frames, crossing legs raise it")
     c.set_defaults(fn=cmd_intact)
-    c = sub.add_parser("limbcut")
+    c = sub.add_parser("limbcut", help="gate the part cut out to swing: the limb only, no clothing cut along with it")
     c.add_argument("ref", help="the still the piece was cut from")
     c.add_argument("mask", help="PNG, white where the piece is (same size as the still)")
     c.add_argument("--hand", required=True, help="x0,y0,x1,y1 of the hand (or the limb's end) in still pixels")
@@ -11997,7 +12051,7 @@ def main(argv=None):
     c.add_argument("--side", type=float, default=0.14)
     c.add_argument("--cross", type=float, default=0.05)
     c.set_defaults(fn=cmd_limbcut)
-    c = sub.add_parser("rigid")
+    c = sub.add_parser("rigid", help="gate a part that moves as one piece (hand, prop): one offset for all its pixels in every frame")
     c.add_argument("ref", help="the still the frames were made from")
     c.add_argument("frames", nargs="+", help="frame PNGs or folders")
     c.add_argument("--box", required=True, help="x0,y0,x1,y1 in still pixels: the part that must move as one piece (a hand)")
@@ -12005,7 +12059,7 @@ def main(argv=None):
     c.add_argument("--torn", type=float, default=0.10, help="share of torn rows allowed per frame")
     c.add_argument("--reach", type=int, default=8, help="largest sideways move of the part searched, px")
     c.set_defaults(fn=cmd_rigid)
-    c = sub.add_parser("palette")
+    c = sub.add_parser("palette", help="map an image to a palette file, or reduce it to a number of colours; optional ordered dither")
     c.add_argument("input")
     c.add_argument("out")
     c.add_argument("--palette")
@@ -12023,7 +12077,7 @@ def main(argv=None):
     c.add_argument("--hue-gate", action="store_true",
                    help="exit 1 when an area changes hue at the snap (shift.hue_areas; always reported)")
     c.set_defaults(fn=cmd_palette)
-    c = sub.add_parser("clean")
+    c = sub.add_parser("clean", help="clean a sprite: hard alpha, stray pixels, doubled outline pixels, corners, an outline")
     c.add_argument("input")
     c.add_argument("out")
     c.add_argument("--alpha", type=int, default=128)
@@ -12038,7 +12092,7 @@ def main(argv=None):
     c.add_argument("--outline-shape", default="diamond", choices=["diamond", "square", "circle"])
     c.add_argument("--inside", action="store_true", help="band on the sprite's own edge pixels (inline)")
     c.set_defaults(fn=cmd_clean)
-    c = sub.add_parser("swap")
+    c = sub.add_parser("swap", help="recolour by an exact colour map: team colours, enemy tiers, night tiles")
     c.add_argument("input", help="a PNG, or a folder of PNGs (frames)")
     c.add_argument("out", help="a PNG, or a folder when input is one")
     c.add_argument("--map", help="JSON object: each hex colour to its replacement")
@@ -12064,7 +12118,7 @@ def main(argv=None):
     c.add_argument("--desat", type=float, help="with --wheel: add each row's middle steps with chroma times this")
     c.add_argument("--png", help="with --wheel: swatch grid PNG")
     c.set_defaults(fn=cmd_ramp)
-    c = sub.add_parser("crop")
+    c = sub.add_parser("crop", help="trim to the figure, then pad or place it on a canvas size")
     c.add_argument("input")
     c.add_argument("out")
     c.add_argument("--pad", type=int, default=0)
@@ -12073,12 +12127,12 @@ def main(argv=None):
     c.add_argument("--floor", type=int, default=0, choices=range(256), metavar="0-255",
                    help="treat alpha below this as empty and clear it (16 for a model's transparent PNG)")
     c.set_defaults(fn=cmd_crop)
-    c = sub.add_parser("tile")
+    c = sub.add_parser("tile", help="make a texture repeat without a seam, using only its own colours")
     c.add_argument("input")
     c.add_argument("out")
     c.add_argument("--band", type=int)
     c.set_defaults(fn=cmd_tile)
-    c = sub.add_parser("fit")
+    c = sub.add_parser("fit", help="count unique cells and colours per cell against a console's limits (Game Boy, NES)")
     c.add_argument("input")
     c.add_argument("--target", choices=sorted(FIT_TARGETS))
     c.add_argument("--cell", type=int)
@@ -12097,7 +12151,11 @@ def main(argv=None):
     c.add_argument("--to", help="sprite whose colours are the target palette (e.g. the player)")
     c.add_argument("--red", action="store_true", help="target a built-in red set")
     c.set_defaults(fn=cmd_flash)
-    c = sub.add_parser("isoorder", help="isometric boxes: draw order per rotation, and what no order can draw right")
+    c = sub.add_parser("isoorder", help="isometric boxes: draw order per rotation, and what no order can draw right",
+                       epilog="ok and exit 0 mean only that wrong_px is 0 at every turn. Identical boxes, or flat parts "
+                              "overlapping in one plane, exit 0 with an arbitrary order, so a script must read no_order "
+                              "as well. no_order also counts overlaps hidden behind a third part: a listed group can "
+                              "sometimes be painted right in another order.")
     c.add_argument("input", help='JSON list of {"name", "at": [x,y,z], "size": [w,d,h], "item"?, "color"?} in tiles')
     c.add_argument("--items", action="store_true", help="sort whole items (parts sharing \"item\"), each one sprite")
     c.add_argument("--tile", default="64x32", help="floor tile in pixels (default 64x32)")
@@ -12293,41 +12351,41 @@ def main(argv=None):
     c.add_argument("--flip", action="store_true")
     c.add_argument("--columns", type=int, default=16)
     c.set_defaults(fn=cmd_tileset)
-    c = sub.add_parser("palettes")
+    c = sub.add_parser("palettes", help="list the built-in palettes and what else --palette takes")
     c.set_defaults(fn=cmd_palettes)
-    c = sub.add_parser("frames")
+    c = sub.add_parser("frames", help="render a brief's animations: frames, sheet, GIF and gates")
     c.add_argument("brief")
     c.add_argument("outdir")
     c.add_argument("--root", default=".")
     c.add_argument("--only")
     c.add_argument("--no-aw", action="store_true")
     c.set_defaults(fn=cmd_frames)
-    c = sub.add_parser("grid")
+    c = sub.add_parser("grid", help="enlarged copy with a numbered pixel grid, to read coordinates")
     c.add_argument("image")
     c.add_argument("out")
     c.add_argument("--zoom", type=int, default=8)
     c.add_argument("--step", type=int, default=8)
     c.set_defaults(fn=cmd_grid)
-    c = sub.add_parser("mask")
+    c = sub.add_parser("mask", help="show a brief's regions in colour over the still, with their pixel counts")
     c.add_argument("brief")
     c.add_argument("out")
     c.add_argument("--root", default=".")
     c.add_argument("--zoom", type=int, default=4)
     c.set_defaults(fn=cmd_mask)
-    c = sub.add_parser("buildup")
+    c = sub.add_parser("buildup", help="put welding and build-up frames before a brief's animation")
     c.add_argument("brief")
     c.add_argument("out")
     c.add_argument("--anim", default="place")
     c.add_argument("--frames", type=int, default=6)
     c.set_defaults(fn=cmd_buildup)
-    c = sub.add_parser("assemble")
+    c = sub.add_parser("assemble", help="put construction frames before an animation, part by part, from a plan")
     c.add_argument("brief")
     c.add_argument("out")
     c.add_argument("--plan", required=True)
     c.add_argument("--anim", default="place")
     c.add_argument("--root", default=".")
     c.set_defaults(fn=cmd_assemble)
-    c = sub.add_parser("collapse")
+    c = sub.add_parser("collapse", help="rubble, collapse and clear animations from a still and a plan")
     c.add_argument("still")
     c.add_argument("plan")
     c.add_argument("outdir")
@@ -12336,7 +12394,7 @@ def main(argv=None):
     c.add_argument("--seed", type=int, default=7)
     c.add_argument("--clear-to", dest="clear_to")
     c.set_defaults(fn=cmd_collapse)
-    c = sub.add_parser("contact")
+    c = sub.add_parser("contact", help="enlarged contact sheet of a frame strip")
     c.add_argument("sheet")
     c.add_argument("out")
     c.add_argument("--frames", type=int, required=True)
@@ -12641,7 +12699,7 @@ def main(argv=None):
     c.add_argument("--relit", action="store_true", help="also write <name>_relit.png: source | normals | lit from upper left")
     c.add_argument("--zoom", type=int, default=4)
     c.set_defaults(fn=cmd_normals)
-    c = sub.add_parser("pack")
+    c = sub.add_parser("pack", help="join frames of one size into a strip")
     c.add_argument("out")
     c.add_argument("frames", nargs="+")
     c.set_defaults(fn=cmd_pack)
@@ -12706,7 +12764,7 @@ def main(argv=None):
     c.add_argument("--pad", type=int, default=2, help="transparent gap between sprites")
     c.add_argument("--extrude", type=int, default=1, help="edge pixels repeated around each sprite")
     c.set_defaults(fn=cmd_atlas)
-    c = sub.add_parser("review")
+    c = sub.add_parser("review", help="serve a folder of takes on 127.0.0.1 and save the picks to picks.json")
     c.add_argument("dir")
     c.add_argument("--port", type=int, default=8765)
     c.add_argument("--extra")
@@ -12714,7 +12772,7 @@ def main(argv=None):
                    help="a link at the top of the page, e.g. the askwright question inbox; repeatable")
     c.add_argument("--print-page", action="store_true", help="print the page HTML and exit (for tests)")
     c.set_defaults(fn=cmd_review)
-    c = sub.add_parser("doctor")
+    c = sub.add_parser("doctor", help="what is installed and what is missing; run this first")
     c.set_defaults(fn=cmd_doctor)
     a = p.parse_args(argv)
     try:

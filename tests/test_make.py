@@ -375,6 +375,66 @@ class TestCropTile(Base):
         self.assertEqual(self.run_pxw("crop", "faint.png", "d.png", "--floor", 16)[0], 1)
         self.assertEqual(self.run_pxw("crop", "clean.png", "d.png", "--floor", -1)[0], 2)
 
+    def test_crop_glow_is_not_stray(self):
+        y, x = np.mgrid[:64, :64]
+        a = np.zeros((64, 64, 4), np.uint8)
+        a[..., :3] = [255, 220, 80]
+        a[..., 3] = 255 * np.exp(-(np.hypot(x - 32, y - 32) / 12) ** 2)
+        Image.fromarray(a).save(self.dir / "glow.png")
+        code, glow = self.run_pxw("crop", "glow.png", "g.png")
+        self.assertEqual(code, 0)
+        self.assertNotIn("stray_alpha", glow)
+        d = np.hypot(x - 32, y - 32)
+        for al in (255 * np.exp(-d / 5), 255 * (1 - d / 28), np.maximum((d < 8) * 255, 20 * np.exp(-(d / 14) ** 2))):
+            b = a.copy()
+            b[..., 3] = np.clip(al, 0, 255)
+            Image.fromarray(b).save(self.dir / "shape.png")
+            self.assertNotIn("stray_alpha", self.run_pxw("crop", "shape.png", "s.png")[1])
+        a[0, 0, 3] = 3
+        Image.fromarray(a).save(self.dir / "both.png")
+        code, res = self.run_pxw("crop", "both.png", "b.png")
+        self.assertEqual(res["stray_alpha"]["sprite_without"], glow["sprite"])
+        self.assertIn("also cuts the faint end", res["stray_alpha"]["fix"])
+
+    def test_crop_haze_round_a_sprite_is_named(self):
+        y, x = np.mgrid[:128, :128]
+        d = np.hypot(x - 64, y - 64)
+        r = np.random.default_rng(4)
+        for name, body in (("hard", (d < 20) * 255.0), ("soft", np.clip(20.5 - d, 0, 1) * 255)):
+            size = {}
+            for share in (0, 0.02, 0.1, 0.35, 1):          # alpha 1 to 5 over that share of the empty area
+                a = np.zeros((128, 128, 4), np.uint8)
+                haze = np.where(r.random(d.shape) < share, r.integers(1, 6, d.shape), 0)
+                a[..., 3] = np.maximum(body, haze)
+                Image.fromarray(a).save(self.dir / "haze.png")
+                code, res = self.run_pxw("crop", "haze.png", "h.png")
+                self.assertEqual(code, 0)
+                size[share] = res["stray_alpha"]["sprite_without"] if share else res["sprite"]
+                if share:
+                    self.assertIn("if they are a glow", res["stray_alpha"]["fix"], (name, share))
+                else:
+                    self.assertNotIn("stray_alpha", res)
+            self.assertEqual(set(map(tuple, size.values())), {tuple(size[0])}, name)
+
+    def test_crop_faint_picture_is_named(self):
+        a = np.zeros((32, 32, 4), np.uint8)
+        a[10:20, 8:24] = [1, 2, 3, 7]
+        Image.fromarray(a).save(self.dir / "faint.png")
+        code, res = self.run_pxw("crop", "faint.png", "f.png")
+        self.assertEqual((code, res["sprite"]), (0, [16, 10]))
+        self.assertIn("all but invisible", res["faint"])
+
+    def test_recipe_floor_is_checked(self):
+        def make(floor):
+            (self.dir / "r.json").write_text(json.dumps({"id": "p", "input": "potion.png", "crop": {"floor": floor}}))
+            return self.run_pxw("make", "r.json", "o")
+        for bad in ("16", None, [16], -1, 256, 1.5, True):
+            code, res = make(bad)
+            self.assertEqual((code, res["ok"]), (1, False), bad)
+            self.assertIn("crop floor must be a whole number", res["error"])
+        for good in (0, 16, 255):
+            self.assertNotIn("error", make(good)[1])
+
     def test_tile_wraps_without_new_colours(self):
         rng = np.random.default_rng(3)
         a = np.zeros((16, 16, 4), np.uint8)
@@ -1863,6 +1923,21 @@ class TestIsoOrder(unittest.TestCase):
         red = (pxw.load_u8(self.dir / "s.png") == [255, 0, 0, 255]).all(-1).sum()
         self.assertEqual(int(red), row["wrong_px"])
         self.assertEqual(self.cli(ring[:2], "--rot", "0")[0], 0)
+
+    def test_parts_without_an_order_can_still_exit_0(self):
+        """Nothing is painted wrong when either order gives the same picture, so a script has to read no_order; the
+        help and blocks.md say so."""
+        for size in ([1, 1, 1], [2, 2, 0]):
+            at = [0, 0, 0] if size[2] else [1, 1, 0]
+            code, res = self.cli([self.box("a", [0, 0, 0], size), self.box("b", at, size)])
+            self.assertEqual((code, res["ok"]), (0, True))
+            self.assertTrue(all(sorted(r["no_order"][0]) == ["a", "b"] for r in res["rotations"]))
+        said = subprocess.run([sys.executable, str(PXW), "isoorder", "--help"], capture_output=True, text=True).stdout
+        doc = (PXW.parents[2] / "pixelwright-make" / "references" / "blocks.md").read_text(encoding="utf-8")
+        for text in (said, doc):
+            text = " ".join(text.split())
+            self.assertIn("read no_order as well", text.replace("`", ""))
+            self.assertIn("hidden behind a third part", text)
 
     def test_parts_that_never_meet_are_not_ordered(self):
         """The first and third box share no pixel. Ordering them as well would close a ring that is not there."""

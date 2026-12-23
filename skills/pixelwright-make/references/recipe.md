@@ -136,8 +136,10 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   by a JSON map or by index between two palette files (file order). Exits 1 and lists any opaque colour the map
   leaves out. Two colours mapped to one merge those parts; to recolour one part alone, give it its own colour first.
   Uses: enemy tiers, team colours, night tiles.
-- **crop**: tight to opaque pixels, centred across, bottom-anchored by default so sprites share a baseline. `stray_alpha` in the result means near-invisible pixels
-  widened the box: crop again with `--floor 16`.
+- **crop**: tight to opaque pixels, centred across, bottom-anchored by default so sprites share a baseline.
+  `stray_alpha` in the result means near-invisible pixels widened the box, away from the sprite or as haze all round
+  it: crop again with `--floor 16`. That also cuts the faint end of a glow, so on a soft sprite erase the strays
+  instead. `faint` means nothing in the picture is really visible.
 - **tile**: the copy rolled by half a tile has edges that continue each other; pixels near the edge come from it,
   pixels in the middle from the original, crossing over through a Bayer pattern, so no colour is new.
   A variant of an autotile (blob) sheet that must mix with the original keeps each tile's outer band (4 px at 48 px
@@ -177,7 +179,8 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
 ## Materials and lines (saint11 tutorial cards, 2026-12-05)
 
 - Metal: cool, less saturated lights and warm, more saturated darks, with a hard jump between them; ice is a
-  pale cool ramp with white glints; slime and goo need only about 4 tones plus a highlight.
+  pale cool ramp with white glints; slime and goo need only about 4 tones plus a highlight. Gold keeps warm lights;
+  the shading order and fourteen materials: [materials](materials.md).
 - Lines: keep a regular step pattern (1-1-2-1-1-2, not 1-3-1-2); on a curve the steps shrink toward the
   flattest part. No 2x2 block of one colour inside a line.
 - Backgrounds: the sky takes 2 colours or fewer, a far layer 3; far layers carry less contrast than near ones.

@@ -104,6 +104,17 @@ Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P 
 - Magnitude: 0.1
 - Applied: `pxw.py crop --floor`, recipe `crop.floor`, transparent-assets.md, recipe.md
 
+### R-20261222-1 · 2026-12-22 · Matthieu Rappeneau (Rappenem), pixel art tutorial cards (technique harvest)
+
+- Source: artstation.com/rappenem, read through its public feed (224 posts, 480 pictures; 25 tutorial titles, 2024 to
+  2025). All rights reserved: method only.
+- Finding: the still cards share one shading order, and three of its steps were nowhere in this plugin (dark inner lines
+  removed, the darkest band inside the shadow, a second light from the far side). Measured on the sphere card, greys from
+  the light to the far rim: 176, then 98, then 164. Gold keeps warm, strongly coloured lights, against the steel
+  convention in `ramp --check --material metal`.
+- Response: `pixelwright-make/references/materials.md`. The order is the artist's practice, not a tested result.
+- Not covered: the feed shows animated posts as one still, so the artist's effect animations were not studied.
+
 ### R-20261218-1 · 2026-12-18 · Quiet check: Aseprite 1.3.18.7 patch; sprite MCP field unchanged
 - Summary: Aseprite v1.3.18.7 (2026-12-15) fixes Gradient and Text tools on cels with negative origin and a Lua stack leak; CLI sheet export unchanged. PixelLab: no dated API change found since the last check (v2 llms.txt still lists the (new) 8-rotation and map tools). Tooling: SpriteCook, PixelForge, Retro Diffusion and pixel-plugin MCP servers are already noted; nothing new adopted. Practice and testing: nothing new.
 - Track: subject (others quiet)
@@ -120,7 +131,7 @@ Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P 
   rules doc.
 - pixelwright already had every step but the last: snap, bg, clean (orphans, light side), crop anchors, the
   Aseprite route, pad/unpad and locality for model edits. Nothing read a human's edit back as rules.
-- Adopted (C-20261214-33): `pxw.py touchup` (mirror and shift alignment, removed/added/recoloured, colour swaps,
+- Adopted (C-20261215-33): `pxw.py touchup` (mirror and shift alignment, removed/added/recoloured, colour swaps,
   orphans cleared, rim share, regions, hints) and the five-step loop in make's recipe.md. Measured on code-drawn
   planted edits: 28 of 28 facts named, `locality` none (harvest notes 1yj8lh0).
 - Also from the thread: models do big images well and small props badly (the author redraws all but the shape),

@@ -74,7 +74,7 @@
     },
     {
       "id": "outcome-1",
-      "kind": "outcome",
+      "kind": "outcome", "holdout": true,
       "prompt": "First run python evals/fixtures/make_fixture.py machine.png to create the building image. machine.png in this folder is a 48x48 game building. Make a 10-frame 'use' animation where the furnace mouth (around x 16-28, y 30-38) flares bright and settles, as a horizontal sprite sheet named machine-use-10f.png. Nothing outside the furnace may change, no new colours beyond a white-hot highlight, and frame 0 must be the original image.",
       "files": [
         "evals/fixtures/make_fixture.py",

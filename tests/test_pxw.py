@@ -25,6 +25,7 @@ Run from the repository root: python tests/test_pxw.py
 import importlib.util
 import json
 import math
+import re
 import socket
 import subprocess
 import sys
@@ -106,6 +107,36 @@ class Base(unittest.TestCase):
 
     def sheet(self, name, out="out"):
         return np.array(Image.open(self.dir / out / f"{name}.png").convert("RGBA"))
+
+
+class TestBare(unittest.TestCase):
+    """A machine without numpy and Pillow: the tool must say what to install, not end in a traceback."""
+
+    def bare(self, *args):
+        r = subprocess.run([sys.executable, "-S", "-s", "-E", *map(str, args)], capture_output=True, text=True, timeout=60)
+        self.assertNotIn("Traceback", r.stdout + r.stderr)
+        return r
+
+    def test_doctor_says_what_is_missing(self):
+        r = self.bare(SW, "doctor")
+        self.assertEqual(r.returncode, 1)
+        res = json.loads(r.stdout)
+        self.assertFalse(res["ok"])
+        self.assertIn("No module named", res["missing"])
+
+    def test_the_other_commands_say_how_to_install(self):
+        for args in (["pxw.py", "find", "."], ["pxw.py", "tech", "x.png"], ["pxw.py", "snap", "a.png", "b.png"], ["pxfind.py", "."], ["pxtech.py", "x.png"]):
+            r = self.bare(SW.parent / args[0], *args[1:])
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn("pip install numpy pillow", json.loads(r.stdout)["error"], args)
+
+    def test_help_explains_every_command(self):
+        r = self.bare(SW, "--help")
+        self.assertEqual(r.returncode, 0)
+        names = re.search(r"\{([\w,-]+)\}", r.stdout).group(1).split(",")
+        self.assertGreater(len(names), 80)
+        silent = [n for n in names if not re.search(r"^ {4}%s(\s{2,}\S|$)" % re.escape(n), r.stdout, re.M)]
+        self.assertEqual(silent, [])
 
 
 class TestFrames(Base):
@@ -1671,6 +1702,53 @@ class TestRound2Gates(Base):
         for bad in (None, "5", [1.5], 3):
             with self.assertRaises(ValueError):
                 sw.fx_arc(s, off, 1.0, {**t, "discharge": bad}, 1)
+
+    def arc_frame(self, i=0, **t):
+        s = sw.Sprite(brief(x=PULSE), str(self.dir))
+        s.regions["wide"] = np.ones((32, 32), bool)
+        f = np.zeros((32, 32, 4), np.float32)
+        sw.fx_arc(s, f, 1.0, {"region": "wide", "colours": [[0, 200, 255], [0, 90, 160]], "paths": [[2, 16, 29, 14]],
+                              "seed": 3, "flicker": 0, **t}, i)
+        return f
+
+    def test_arc_discharge_with_one_colour_is_a_clean_error(self):
+        one = {"effect": "arc", "region": "body", "paths": [[6, 14, 26, 26]], "colours": [CYAN], "discharge": [1]}
+        (self.dir / "b.json").write_text(json.dumps(brief(use={"frames": 12, "focal": "body", "tracks": [one]})))
+        code, res = self.run_sw("frames", "b.json", "out", "--no-aw")
+        self.assertEqual(code, 1)
+        self.assertIn("two colours", res["error"])
+
+    def test_arc_discharge_keeps_the_corners_when_perfect_is_off(self):
+        self.assertTrue((self.arc_frame(discharge=[0]) == self.arc_frame(discharge=[0], perfect=True)).all())
+        lit = [(self.arc_frame(discharge=[0], perfect=p, seed=n)[..., 3] > 0).sum() for p in (True, False)
+               for n in range(6)]
+        self.assertLess(sum(lit[:6]), sum(lit[6:]))
+        self.assertEqual(int((self.arc_frame(9, discharge=[0], perfect=False)[..., 3] > 0).sum()), 1)
+
+    def test_arc_ends_at_any_jag(self):
+        """From about 7 on the pieces stopped getting shorter and the loop never ended: run it with a time limit."""
+        code = ("import random, sys; sys.path.insert(0, sys.argv[1]); import pxw\n"
+                "for jag in (8, 30, -12):\n"
+                "    px = pxw._arc_path(random.Random(1), [2, 16, 29, 14], jag)\n"
+                "    assert px[0] == (2, 16) and px[-1] == (29, 14)\n"
+                "    assert all(max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= 1 for a, b in zip(px, px[1:]))\n")
+        r = subprocess.run([sys.executable, "-c", code, str(SW.parent)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_frame_lists_that_are_no_lists_stop_buildup_and_assemble(self):
+        plan = {"frames": 4, "regions": {"p": {"rects": [[4, 12, 28, 32]]}},
+                "steps": [{"part": "p", "how": "weld", "at": [0, 3]}]}
+        (self.dir / "plan.json").write_text(json.dumps(plan))
+        for key, bad in (("discharge", True), ("discharge", 3), ("discharge", [True]), ("discharge", ["1"]),
+                         ("bornFrames", 2)):
+            track = {"effect": "arc", "region": "body", "paths": [[6, 14, 26, 26]], "colours": [CYAN, DARK], key: bad}
+            (self.dir / "b.json").write_text(json.dumps(brief(place={"frames": 12, "focal": "body", "tracks": [track]})))
+            for cmd in (("buildup", "b.json", "b2.json", "--frames", "4"),
+                        ("assemble", "b.json", "b2.json", "--plan", "plan.json")):
+                with self.subTest(key=key, bad=bad, cmd=cmd[0]):
+                    code, res = self.run_sw(*cmd)
+                    self.assertEqual(code, 1)
+                    self.assertIn(key, res["error"])
 
     def test_buildup_moves_a_discharge_with_the_frames_it_adds(self):
         spark = {"frames": 12, "focal": "body", "tracks": [
