@@ -135,7 +135,7 @@ several candidate stills, approve a text brief) come from `<batch>/review-extra.
 ([references/brief.md](references/brief.md#review-extra)). `--link URL LABEL` (repeatable) puts links at the top of the page,
 such as the askwright question set or inbox for questions that go with this review. Clicks save to `<batch>/picks.json` (`keep`, `redo`
 with a note, `drop`, or a candidate value); decided items leave the page, `redo` stays. Send the human one
-message: the URL and "click, then say done". When they say done, read `picks.json` and act on every item.
+message: the URL and "click, then say done". When they say done, read `picks.json` and act on every item. A `picks.json.damaged-<time>` beside it is an earlier file that could not be read: tell the human, and look in it for picks that are missing.
 
 ## Step 5: hand off to the engine
 
