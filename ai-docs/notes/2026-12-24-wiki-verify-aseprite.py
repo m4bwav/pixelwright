@@ -30,6 +30,14 @@ hand = Image.open("walk0.png")
 hand.putpixel((4, 4), (0, 0, 0, 0))
 hand.putpixel((6, 7), (255, 236, 39, 255))
 hand.save("edited.png")
+man = Image.new("RGBA", (20, 16))
+man.paste((40, 90, 200, 255), (4, 2, 14, 14))
+man.paste((20, 40, 110, 255), (4, 8, 14, 14))
+man.paste((220, 170, 120, 255), (8, 6, 18, 10))
+man.save("knight.png")
+glow = Image.new("RGBA", (16, 16))
+glow.putpixel((6, 7), (255, 236, 39, 255))
+glow.save("glow.png")
 
 CASES = [
     ("export frames", "aseprite walk.aseprite walk0.png walk1.png walk2.png walk3.png --duration 100,80,100,80 --tag walk:0-3"),
@@ -37,6 +45,8 @@ CASES = [
     ("summarise", "aseprite strip.aseprite"),
     ("bad sheet width", "aseprite bad.aseprite walk-strip.png --sheet 15"),
     ("mixed sizes", "aseprite bad.aseprite walk0.png walk-strip.png"),
+    ("layers", "layers knight.png parts --part arm=8,6,18,10"),
+    ("add a layer", "aseprite lit.aseprite walk0.png walk1.png walk2.png walk3.png --name body --layer glow=glow.png"),
     ("touchup", "touchup walk0.png edited.png --diff diff.png"),
 ]
 print("## version")

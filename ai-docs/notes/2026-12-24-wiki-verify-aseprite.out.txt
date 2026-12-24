@@ -1,5 +1,5 @@
 ## version
-1.41.2
+1.42.0
 
 ## export frames
 $ python pxw.py aseprite walk.aseprite walk0.png walk1.png walk2.png walk3.png --duration 100,80,100,80 --tag walk:0-3
@@ -69,6 +69,9 @@ $ python pxw.py aseprite strip.aseprite
       3,
       0
     ]
+  ],
+  "layers": [
+    "Layer 1"
   ]
 }
 $ echo $?
@@ -91,6 +94,55 @@ $ python pxw.py aseprite bad.aseprite walk0.png walk-strip.png
 }
 $ echo $?
 1
+
+## layers
+$ python pxw.py layers knight.png parts --part arm=8,6,18,10
+{
+  "ok": true,
+  "aseprite": "parts/knight.aseprite",
+  "size": [
+    20,
+    16
+  ],
+  "layers": [
+    {
+      "name": "base",
+      "pixels": 96,
+      "filled": 36,
+      "png": "parts/base.png"
+    },
+    {
+      "name": "arm",
+      "pixels": 40,
+      "filled": 0,
+      "png": "parts/arm.png"
+    }
+  ],
+  "stack_equals_still": true
+}
+$ echo $?
+0
+
+## add a layer
+$ python pxw.py aseprite lit.aseprite walk0.png walk1.png walk2.png walk3.png --name body --layer glow=glow.png
+{
+  "ok": true,
+  "out": "lit.aseprite",
+  "frames": 4,
+  "frame_size": [
+    16,
+    16
+  ],
+  "palette": 4,
+  "tags": [],
+  "bytes": 726,
+  "layers": [
+    "body",
+    "glow"
+  ]
+}
+$ echo $?
+0
 
 ## touchup
 $ python pxw.py touchup walk0.png edited.png --diff diff.png

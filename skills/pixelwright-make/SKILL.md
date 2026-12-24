@@ -171,7 +171,7 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
   --extrude 1` shelf-packs them into pages with TexturePacker hash JSON (Phaser `load.atlas`, PixiJS). Keep
   `--extrude 1`: without it filtering sampled 966 off-colour edge pixels on a 26-sprite test set, with it 0.
 - Editable hand-off: `pxw.py aseprite out.aseprite f0.png f1.png ... --duration 100 --tag walk:0-3` (or one strip
-  with `--sheet W`) gives the artist frames, timings and tags in Aseprite. Square floor texture to an isometric
+  with `--sheet W`) gives the artist frames, timings and tags in Aseprite; `--layer NAME=files` adds layers on top. Parts to move by hand or rig: `pxw.py layers out/<id>.png parts --part arm=arm.png` (front part first; a mask or `x0,y0,x1,y1`) fills 3 px of what each part hides, so a small move opens no hole. Square floor texture to an isometric
   tile: `pxw.py iso tex.png tile.png --scale 2`; blocks, items at 16/24/32, isometric draw order (`isoorder`): [blocks](references/blocks.md).
 - Hi-res art to pixels: ask the image model for clean flat lineless art (at most 3 tones per material, no
   outlines, plain backdrop), never for "pixel art", then `pxw.py pixelize master.png s.png --height 80

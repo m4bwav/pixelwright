@@ -2221,6 +2221,73 @@ class AsepriteAndIso(unittest.TestCase):
         code, _ = self.cli("aseprite", "p.aseprite", "s.png", "--sheet", "12", "--tag", "x:1-5")
         self.assertEqual(code, 1)
 
+    def test_aseprite_layers_round_trip(self):
+        fr = self.frames(2)
+        glow = np.zeros((8, 12, 4), np.uint8)
+        glow[3, 3] = [255, 240, 80, 255]
+        for i, f in enumerate(fr):
+            Image.fromarray(f, "RGBA").save(self.dir / f"f{i}.png")
+        Image.fromarray(glow, "RGBA").save(self.dir / "glow.png")
+        code, j = self.cli("aseprite", "l.aseprite", "f0.png", "f1.png", "--name", "body", "--layer", "glow=glow.png",
+                           "--layer", "copy=f1.png,f0.png")
+        self.assertEqual((code, j["layers"]), (0, ["body", "glow", "copy"]))
+        r = sw.read_aseprite(self.dir / "l.aseprite")
+        want = {"body": fr, "glow": [glow, glow], "copy": fr[::-1]}
+        self.assertEqual([n for n, _ in r["layers"]], list(want))
+        for name, got in r["layers"]:
+            self.assertTrue(all((x == y).all() for x, y in zip(want[name], got)) and len(got) == 2, name)
+        code, _ = self.cli("aseprite", "m.aseprite", "f0.png", "f1.png", "f0.png", "--layer", "x=f0.png,f1.png")
+        self.assertEqual(code, 1)  # two frames over three
+
+    def figure(self):
+        """A 20x16 body in two colours with an arm across it and past its edge."""
+        a = np.zeros((16, 20, 4), np.uint8)
+        a[2:14, 4:14] = [40, 90, 200, 255]
+        a[8:14, 4:14] = [20, 40, 110, 255]
+        a[6:10, 8:18] = [220, 170, 120, 255]
+        arm = np.zeros((16, 20), bool)
+        arm[6:10, 8:18] = True
+        return a, arm
+
+    def test_layers_stack_equals_still_and_move_opens_no_hole(self):
+        a, arm = self.figure()
+        body = np.zeros((16, 20), bool)
+        body[2:14, 4:14] = True
+        holes = {}
+        for fill in (0, 3):
+            (_, base, own, filled), (_, top, _, top_filled) = sw.split_layers(a, [("arm", arm)], fill)
+            flat = base.copy()
+            flat[top[..., 3] > 0] = top[top[..., 3] > 0]
+            self.assertTrue((flat == a).all())
+            self.assertFalse(top_filled.any())
+            self.assertLessEqual({tuple(c) for c in base[filled].tolist()}, {tuple(c) for c in base[own].tolist()})
+            moved = np.roll(top, 3, 1)  # the arm swings 3 px to the right
+            seen = (moved[..., 3] > 0) | (base[..., 3] > 0)
+            holes[fill] = int((body & ~seen).sum())
+        self.assertEqual(holes, {0: 12, 3: 0})
+
+    def test_layers_never_fill_under_a_see_through_pixel(self):
+        a, arm = self.figure()
+        a[6, 8:14, 3] = 128  # a soft top edge on the arm, over the body
+        (_, base, _, filled), _ = sw.split_layers(a, [("arm", arm)], 3)
+        self.assertFalse(filled[6, 8:14].any())
+        self.assertTrue(filled[7, 8:14].any() or filled[9, 8:14].any())
+        self.assertEqual(int(base[6, 8:14, 3].sum()), 0)
+
+    def test_layers_cli_files_and_refusals(self):
+        a, arm = self.figure()
+        Image.fromarray(a, "RGBA").save(self.dir / "man.png")
+        Image.fromarray((arm * 255).astype(np.uint8)).save(self.dir / "arm.png")
+        code, j = self.cli("layers", "man.png", "out", "--part", "hand=15,6,18,10", "--part", "arm=arm.png")
+        self.assertEqual((code, j["stack_equals_still"]), (0, True))
+        self.assertEqual([(x["name"], x["pixels"]) for x in j["layers"]], [("base", 96), ("arm", 28), ("hand", 12)])
+        self.assertGreater(j["layers"][1]["filled"], 0)  # the arm goes on under the hand
+        r = sw.read_aseprite(self.dir / "out/man.aseprite")
+        self.assertEqual([n for n, _ in r["layers"]], ["base", "arm", "hand"])
+        self.assertTrue((r["layers"][2][1][0] == np.array(Image.open(self.dir / "out/hand.png"))).all())
+        self.assertEqual(self.cli("layers", "man.png", "o2", "--part", "gone=0,0,2,2")[0], 1)
+        self.assertEqual(self.cli("layers", "man.png", "o2", "--part", "base=8,6,18,10")[0], 1)
+
     def test_pixelize_votes_never_blends(self):
         # flat two-colour figure on a grey backdrop; a 3-px stripe of red inside each 8-px cell must lose the vote
         t = np.full((80, 40, 4), [200, 200, 200, 255], np.uint8)

@@ -23,6 +23,7 @@
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
+# harvestwright: rd-studio-email https://retrodiffusion.ai/ post - 2026-12-24 (layers, aseprite --layer; product idea from a marketing email, no code seen)
 # harvestwright: retro-craft-email https://retrodiffusion.ai/retrocraft post - 2026-12-03 (cubenet, ladder; product idea from a marketing email, no code seen)
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas)
 # harvestwright: gh-sprite-stacking https://github.com/danielwh2/sprite-stacking local - 2026-12-03 (carve, stack --squash/--outline; MIT, clean room)
@@ -81,6 +82,9 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   grid    <image> <out.png> [--zoom 8] [--step 8]            zoomed still with coordinates, for writing regions
   mask    <brief.json> <out.png> [--root DIR] [--zoom 4]     every region tinted and labelled, to check a brief
   buildup <brief.json> <out.json> [--anim place] [--frames 6]  prefix an animation with construction frames
+  layers  <still.png> <outdir> --part NAME=mask.png|x0,y0,x1,y1 ... [--fill 3]
+                                                             parts as layers (PNGs + layered .aseprite), the
+                                                             pixels each part hides filled in for a small move
   assemble <brief.json> <out.json> --plan plan.json [--anim place]  prefix with crane/drone/trolley assembly,
                                                              or a natural site build ("vocabulary": "natural")
   collapse <still.png> <plan.json> <outdir> --name N [--frames 30] [--seed 7] [--clear-to first.png]
@@ -171,7 +175,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.41.2"
+VERSION = "1.42.0"
 
 try:
     import numpy as np
@@ -5589,16 +5593,19 @@ def parse_ase_tag(spec, n):
     return parts[0], lo, hi, ASE_DIRS[d]
 
 
-def write_aseprite(path, frames, durations, tags=(), layer="Layer 1"):
-    """frames: same-size RGBA uint8 arrays. Returns the palette size written."""
+def write_aseprite(path, frames, durations, tags=(), layer="Layer 1", over=()):
+    """frames: same-size RGBA uint8 arrays, the bottom layer; over: (name, frames) for each layer above it, bottom
+    first. Returns the palette size written."""
     h, w = frames[0].shape[:2]
-    cols = np.unique(np.vstack([f.reshape(-1, 4) for f in frames]), axis=0)
+    stack = [(layer, frames), *over]
+    cols = np.unique(np.vstack([f.reshape(-1, 4) for _, fs in stack for f in fs]), axis=0)
     pal = cols[:256] if len(cols) <= 256 else np.zeros((0, 4), np.uint8)
     body = b""
-    for i, (f, ms) in enumerate(zip(frames, durations)):
+    for i, ms in enumerate(durations):
         chunks = []
         if i == 0:
-            chunks.append(_ase_chunk(0x2004, struct.pack("<HHHHHHB3x", 3, 0, 0, 0, 0, 0, 255) + _ase_str(layer)))
+            for name, _ in stack:
+                chunks.append(_ase_chunk(0x2004, struct.pack("<HHHHHHB3x", 3, 0, 0, 0, 0, 0, 255) + _ase_str(name)))
             if len(pal):
                 pb = struct.pack("<III8x", len(pal), 0, len(pal) - 1)
                 pb += b"".join(struct.pack("<H4B", 0, *map(int, c)) for c in pal)
@@ -5608,9 +5615,10 @@ def write_aseprite(path, frames, durations, tags=(), layer="Layer 1"):
                 for name, lo, hi, d in tags:
                     tb += struct.pack("<HHBH6x3Bx", lo, hi, d, 0, 0, 0, 0) + _ase_str(name)
                 chunks.append(_ase_chunk(0x2018, tb))
-        cel = struct.pack("<HhhBHh5xHH", 0, 0, 0, 255, 2, 0, w, h) + zlib.compress(
-            np.ascontiguousarray(f, np.uint8).tobytes(), 9)
-        chunks.append(_ase_chunk(0x2005, cel))
+        for k, (_, fs) in enumerate(stack):
+            cel = struct.pack("<HhhBHh5xHH", k, 0, 0, 255, 2, 0, w, h) + zlib.compress(
+                np.ascontiguousarray(fs[i], np.uint8).tobytes(), 9)
+            chunks.append(_ase_chunk(0x2005, cel))
         data = b"".join(chunks)
         n = len(chunks)
         body += struct.pack("<IHHH2xI", len(data) + 16, 0xF1FA, min(n, 0xFFFF), int(ms), n) + data
@@ -5622,22 +5630,34 @@ def write_aseprite(path, frames, durations, tags=(), layer="Layer 1"):
 
 
 def read_aseprite(path):
-    """Minimal reader for what write_aseprite writes (tests and round trips): frames, durations, tags."""
+    """Minimal reader for what write_aseprite writes (tests and round trips): frames, durations, tags, and layers as
+    [name, frames] pairs, bottom first. `frames` is the bottom layer; a cel is put at its place on the canvas."""
     b = Path(path).read_bytes()
     size, magic, nf, w, h, depth = struct.unpack_from("<IHHHHH", b, 0)
     if magic != 0xA5E0 or depth != 32 or size != len(b):
         fail(f"{path}: not a 32-bit .aseprite file this reader handles")
-    pos, frames, durs, tags = 128, [], [], []
+    pos, durs, tags, layers = 128, [], [], []
     for _ in range(nf):
         flen, fmag, _old, ms, nch = struct.unpack_from("<IHHH2xI", b, pos)
         if fmag != 0xF1FA:
             fail(f"{path}: bad frame magic")
-        c, img = pos + 16, None
+        c = pos + 16
+        for ly in layers:
+            ly[1].append(np.zeros((h, w, 4), np.uint8))
         for _ in range(nch):
             clen, kind = struct.unpack_from("<IH", b, c)
-            if kind == 0x2005:
+            if kind == 0x2004:
+                (ln,) = struct.unpack_from("<H", b, c + 6 + 16)
+                layers.append([b[c + 24:c + 24 + ln].decode(), [np.zeros((h, w, 4), np.uint8)]])
+            elif kind == 0x2005:
+                k, cx, cy, _op, ctype = struct.unpack_from("<HhhBH", b, c + 6)
+                if ctype != 2:
+                    fail(f"{path}: cel type {ctype} is not one this reader handles; export a PNG from Aseprite")
                 cw, ch = struct.unpack_from("<HH", b, c + 6 + 16)
                 img = np.frombuffer(zlib.decompress(b[c + 6 + 20:c + clen]), np.uint8).reshape(ch, cw, 4)
+                x0, y0, x1, y1 = max(0, cx), max(0, cy), min(w, cx + cw), min(h, cy + ch)
+                if x1 > x0 and y1 > y0:
+                    layers[k][1][-1][y0:y1, x0:x1] = img[y0 - cy:y1 - cy, x0 - cx:x1 - cx]
             elif kind == 0x2018:
                 (nt,) = struct.unpack_from("<H", b, c + 6)
                 t = c + 6 + 10
@@ -5647,37 +5667,144 @@ def read_aseprite(path):
                     tags.append([b[t + 19:t + 19 + ln].decode(), lo, hi, d])
                     t += 19 + ln
             c += clen
-        frames.append(img)
         durs.append(ms)
         pos += flen
-    return dict(size=[w, h], frames=frames, durations=durs, tags=tags)
+    return dict(size=[w, h], frames=layers[0][1] if layers else [], durations=durs, tags=tags, layers=layers)
+
+
+def _ase_frames(paths, sheet):
+    """The frames in the files, or in the one strip cut every `sheet` px."""
+    ims = [load_u8(p) for p in paths]
+    if sheet:
+        if len(ims) != 1:
+            fail("--sheet takes one strip image")
+        if ims[0].shape[1] % sheet:
+            fail(f"strip width {ims[0].shape[1]} is not a multiple of --sheet {sheet}")
+        ims = [ims[0][:, x:x + sheet] for x in range(0, ims[0].shape[1], sheet)]
+    return ims
 
 
 def cmd_aseprite(a):
     need_deps()
     if not a.frames:  # no frames: summarise an existing file
+        if a.layer:
+            fail("--layer needs the bottom layer's frames before it")
         r = read_aseprite(a.out)
-        out(dict(ok=True, file=a.out, size=r["size"], frames=len(r["frames"]), durations=r["durations"],
-                 tags=r["tags"]))
-    ims = [load_u8(p) for p in a.frames]
-    if a.sheet:
-        if len(ims) != 1:
-            fail("--sheet takes one strip image")
-        fw = a.sheet
-        if ims[0].shape[1] % fw:
-            fail(f"strip width {ims[0].shape[1]} is not a multiple of --sheet {fw}")
-        ims = [ims[0][:, x:x + fw] for x in range(0, ims[0].shape[1], fw)]
-    if len({im.shape for im in ims}) != 1:
-        fail(f"frames differ in size: {sorted({im.shape[:2] for im in ims})}")
+        out(dict(ok=True, file=a.out, size=r["size"], frames=len(r["durations"]), durations=r["durations"],
+                 tags=r["tags"], layers=[n for n, _ in r["layers"]]))
+    ims = _ase_frames(a.frames, a.sheet)
+    over = []
+    for spec in a.layer or []:
+        name, eq, files = spec.partition("=")
+        if not (name and eq and files):
+            fail(f"bad --layer {spec!r}: want NAME=f0.png,f1.png")
+        fs = _ase_frames(files.split(","), None)
+        if a.sheet and len(fs) == 1 and fs[0].shape == (ims[0].shape[0], a.sheet * len(ims), 4):
+            fs = _ase_frames(files.split(","), a.sheet)
+        if len(fs) == 1:
+            fs = fs * len(ims)  # one still is held through the animation
+        if len(fs) != len(ims):
+            fail(f"--layer {name} has {len(fs)} frames, the bottom layer has {len(ims)}")
+        over.append((name, fs))
+    shapes = {im.shape for im in ims} | {f.shape for _, fs in over for f in fs}
+    if len(shapes) != 1:
+        fail(f"frames differ in size: {sorted(x[:2] for x in shapes)}")
     durs = [int(x) for x in a.duration.split(",")]
     if len(durs) == 1:
         durs = durs * len(ims)
     if len(durs) != len(ims) or min(durs) < 1:
         fail(f"--duration gives {len(durs)} values for {len(ims)} frames")
     tags = [parse_ase_tag(t, len(ims)) for t in a.tag or []]
-    npal = write_aseprite(a.out, ims, durs, tags)
-    out(dict(ok=True, out=a.out, frames=len(ims), frame_size=[ims[0].shape[1], ims[0].shape[0]],
-             palette=npal, tags=[t[0] for t in tags], bytes=Path(a.out).stat().st_size))
+    npal = write_aseprite(a.out, ims, durs, tags, over=over, **({"layer": a.name} if a.name else {}))
+    res = dict(ok=True, out=a.out, frames=len(ims), frame_size=[ims[0].shape[1], ims[0].shape[0]],
+               palette=npal, tags=[t[0] for t in tags], bytes=Path(a.out).stat().st_size)
+    if over:
+        res["layers"] = [a.name or "Layer 1"] + [n for n, _ in over]
+    out(res)
+
+
+# A still cut into parts for rigging or hand animation (idea: an editor's "split layers, backfill" tool, named in a
+# product email; no code seen). Every visible pixel belongs to exactly one layer, so the stack equals the still. A part
+# that moves uncovers what it hid, so each lower layer also grows `fill` px under the parts in front of it, in its own
+# colours only.
+def _grow_under(layer, hidden, n):
+    """Grow the layer's opaque pixels up to n px into `hidden`: each new pixel takes the colour most of its neighbours
+    in the layer have (the nearest in RGB order on a tie). Returns the pixels added."""
+    h, w = hidden.shape
+    added = np.zeros((h, w), bool)
+    for _ in range(n):
+        known = layer[..., 3] > 0
+        p = np.pad(known, 1)
+        near = np.zeros((h, w), bool)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                near |= p[1 + dy:h + 1 + dy, 1 + dx:w + 1 + dx]
+        front = near & hidden & ~known
+        if not front.any():
+            break
+        src = layer.copy()
+        for y, x in zip(*np.nonzero(front)):
+            nb = [tuple(int(v) for v in q) for q in
+                  src[max(0, y - 1):y + 2, max(0, x - 1):x + 2].reshape(-1, 4) if q[3] > 0]
+            layer[y, x] = max(sorted(set(nb)), key=nb.count)
+        added |= front
+    return added
+
+
+def split_layers(still, parts, fill=3, base="base"):
+    """parts: (name, bool mask), front first. Returns [(name, RGBA, visible mask, filled mask)], bottom first."""
+    solid = still[..., 3] > 0
+    free, front, res = solid.copy(), np.zeros(solid.shape, bool), []
+    for name, m in [*parts, (base, solid)]:
+        own = m & free
+        free &= ~own
+        lay = np.zeros_like(still)
+        lay[own] = still[own]
+        res.append((name, lay, own, _grow_under(lay, front, fill)))
+        front = front | (own & (still[..., 3] == 255))  # no fill under a see-through pixel: it would show
+    return res[::-1]
+
+
+def cmd_layers(a):
+    need_deps()
+    still = load_u8(a.still)
+    h, w = still.shape[:2]
+    parts = []
+    for spec in a.part:
+        name, eq, src = spec.partition("=")
+        if not (eq and re.fullmatch(r"[\w-]+", name)):
+            fail(f"bad --part {spec!r}: want NAME=mask.png or NAME=x0,y0,x1,y1")
+        if name in [n for n, _ in parts] + [a.base]:
+            fail(f"two layers are called {name}")
+        if re.fullmatch(r"\d+(,\d+){3}", src):
+            x0, y0, x1, y1 = map(int, src.split(","))
+            m = np.zeros((h, w), bool)
+            m[y0:y1, x0:x1] = True
+        else:
+            g = load_u8(src)
+            if g.shape != still.shape:
+                fail(f"{src} is {g.shape[1]}x{g.shape[0]}, the still is {w}x{h}")
+            m = (g[..., 3] > 0) & (g[..., :3].max(-1) > 127)
+        parts.append((name, m))
+    if a.fill < 0:
+        fail("--fill is 0 or more")
+    stack = split_layers(still, parts, a.fill, a.base)
+    empty = [n for n, _, own, _ in stack if not own.any()]
+    if empty:
+        fail(f"no visible pixel in: {', '.join(empty)} (off the sprite, or covered by a part named before it)")
+    od, rows = Path(a.outdir), []
+    for name, lay, own, filled in stack:
+        save_u8(lay, od / f"{name}.png")
+        rows.append(dict(name=name, pixels=int(own.sum()), filled=int(filled.sum()), png=(od / f"{name}.png").as_posix()))
+    flat = np.zeros_like(still)
+    for _, lay, _, _ in stack:
+        flat[lay[..., 3] > 0] = lay[lay[..., 3] > 0]
+    want = still.copy()
+    want[still[..., 3] == 0] = 0
+    ase = od / f"{Path(a.still).stem}.aseprite"
+    write_aseprite(ase, [stack[0][1]], [100], layer=stack[0][0], over=[(n, [lay]) for n, lay, _, _ in stack[1:]])
+    same = bool((flat == want).all())
+    out(dict(ok=same, aseprite=ase.as_posix(), size=[w, h], layers=rows, stack_equals_still=same), 0 if same else 1)
 
 
 # Flat to isometric (idea credit: Pixelorama's flat-to-isometric effect, MIT; written fresh). A square top-down
@@ -12717,7 +12844,19 @@ def main(argv=None):
     c.add_argument("--sheet", type=int, help="cut one horizontal strip into frames W pixels wide")
     c.add_argument("--duration", default="100", help="ms per frame, one value or a comma list")
     c.add_argument("--tag", action="append", help="name:FROM-TO[:forward|reverse|pingpong], frames from 0; repeatable")
+    c.add_argument("--layer", action="append", metavar="NAME=FILES",
+                   help="a layer above the frames: one still, a comma list with one file per frame, or a strip with "
+                        "--sheet; repeatable, bottom first")
+    c.add_argument("--name", help="name of the bottom layer (default: Layer 1)")
     c.set_defaults(fn=cmd_aseprite)
+    c = sub.add_parser("layers", help="cut a still into named layers, the pixels each part hides filled in")
+    c.add_argument("still")
+    c.add_argument("outdir")
+    c.add_argument("--part", action="append", required=True, metavar="NAME=MASK",
+                   help="mask PNG (white = the part) or x0,y0,x1,y1 (x1 and y1 not included); repeatable, front part first")
+    c.add_argument("--fill", type=int, default=3, help="px each lower layer grows under the parts in front (default 3)")
+    c.add_argument("--base", default="base", help="name of the layer that keeps the rest")
+    c.set_defaults(fn=cmd_layers)
     c = sub.add_parser("iso", help="square top-down texture to a 2:1 isometric diamond tile, no new colours")
     c.add_argument("inp")
     c.add_argument("out")
