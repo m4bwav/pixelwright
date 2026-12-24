@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261224-1 · 2026-12-24 · README: an Aseprite section and the true command count (no version change)
+- because: user request. `aseprite` and `touchup` were half a line in a list and a table cell, and the README said 56 commands where 1.41.2 has 82.
+- files: README.md; the wiki's new Aseprite page, checked by ai-docs/notes/2026-12-24-wiki-verify-aseprite.py
+
 ### C-20261223-1 · 2026-12-23 · a caller's list stays whole: ffmpeg gets no standard input (1.41.2)
 - because: ffmpeg reads key presses from the input it inherits. In a shell loop such as `while read f; do ... "$f"; done` it took file names out of the list (of five names two were left), and a `q` in there ended a file early with exit code 0; 1,004 of 4,000 frames of a video were read.
 - files: skills/pixelwright/scripts/pxw.py, skills/pixelwright/scripts/pxfind.py, tests/test_child_stdin.py, version fields
