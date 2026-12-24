@@ -1,5 +1,7 @@
 # pixelwright handoff
 
+Next: seven gaps from Retro Diffusion's public posts, tile families first. Nothing started. `Execute ai-docs/plans/2026-12-24-tile-families-continue-prompt.md`
+
 2026-12-24: 1.42.0 adds `layers` and `aseprite --layer`. Open idea, not started: let a segmentation model draw the part masks for `layers`. Log: ai-docs/log/2026-12-24-layers-1420.md.
 
 2026-12-24: the README and a new wiki page cover Aseprite; its check program is ai-docs/notes/2026-12-24-wiki-verify-aseprite.py. The exports also pass in the real Aseprite 1.3.18.7 (ai-docs/notes/2026-12-24-aseprite-app-check.py). Untested: an Aseprite MCP server. Log: ai-docs/log/2026-12-24-aseprite-docs.md.
