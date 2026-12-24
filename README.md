@@ -16,7 +16,9 @@ human picks on a click page. Formerly **spritewright**, which did the animation 
 - **Gated.** Make: palette, budget, binary alpha, size, tile seam. Animate: rest frame, outside-mask changes,
   alpha, new colours, a "noticeable" floor, the loop seam. Both run artwright's `aw.py pixel` when it is installed.
 - **Small.** One Python script, numpy and Pillow, no model weights, no network calls.
-- **Ships.** Engine atlases, `.aseprite` files, tilesets with a tilemap, normal maps, drop shadows with feet
+- **Works with Aseprite.** Exports `.aseprite` files with frames, timings and tags, and reads back what a person
+  changed by hand. Aseprite itself is optional.
+- **Ships.** Engine atlases, tilesets with a tilemap, normal maps, drop shadows with feet
   anchors, 9-slice checks and TTF fonts from a glyph sheet.
 
 Version 1.0: the commands, the make recipe and the animation brief are stable, and a breaking change now waits
@@ -88,7 +90,8 @@ See [Tutorial cards](https://github.com/m4bwav/pixelwright/wiki/Tutorial-Cards).
 
 ## Commands by job
 
-`pxw.py` has 56 commands; each prints one JSON object and exits 1 when a gate fails.
+`pxw.py` has 82 commands; each prints one JSON object and exits 1 when a gate fails. The main ones are below, and
+the wiki has the [full list](https://github.com/m4bwav/pixelwright/wiki/Command-List).
 
 | Job | Commands |
 |---|---|
@@ -100,10 +103,24 @@ See [Tutorial cards](https://github.com/m4bwav/pixelwright/wiki/Tutorial-Cards).
 | Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact` |
 | Edit models and poses | `pad`, `unpad`, `locality`, `action-inputs` |
 | 3D-ish | `rotate`, `stack`, `carve`, `normals`, `shadow`, `reflect` |
-| Ship it | `pack`, `atlas`, `aseprite`, `review`, `doctor` |
+| Aseprite | `aseprite` (frames or a strip to an `.aseprite` file with timings and tags), `touchup` (what a hand edit changed) |
+| Ship it | `pack`, `atlas`, `review`, `doctor` |
 
 Worked recipes for common jobs (a game-ready sprite from a render, a seamless tile, an idle loop, an engine atlas)
 are on the wiki: [Recipes](https://github.com/m4bwav/pixelwright/wiki/Recipes).
+
+## Aseprite
+
+Hand a sprite to [Aseprite](https://www.aseprite.org/) for finishing, then let the agent learn from the edit:
+
+```
+python pxw.py aseprite walk.aseprite walk0.png walk1.png walk2.png walk3.png --duration 100,80,100,80 --tag walk:0-3
+python pxw.py touchup walk0.png edited.png --diff diff.png     # what did the person change?
+```
+
+`--sheet 16` takes one strip in place of separate frames, and `palette --gpl` writes the locked colours as a palette
+file for Aseprite. pixelwright does not drive the editor itself; an Aseprite MCP server can, and the two meet at
+the file. Details: [Aseprite](https://github.com/m4bwav/pixelwright/wiki/Aseprite) on the wiki.
 
 ## Skills
 
