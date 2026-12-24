@@ -2,7 +2,8 @@
 
 Sources, read 2026-12-24: the launch email, https://retrodiffusion.ai/store/aseprite-extension,
 https://retrodiffusion.ai/extension-license (updated 2026-12-23), https://retrodiffusion.ai/app/guide/aseprite.
-The pages need a browser to render; a plain fetch returns only the title. Vendor claims, nothing was run.
+Vendor claims, nothing was run. The site's robots.txt disallows `/store` and `/app/guide/aseprite` for AI agents;
+that was noticed only after reading them, so do not fetch those two again. The license page is allowed.
 
 ## Facts
 - $65 once, version 2.x, one named user on up to 3 computers. Final sale once downloaded, linked or redeemed.
