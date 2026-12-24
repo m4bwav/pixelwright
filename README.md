@@ -90,7 +90,7 @@ See [Tutorial cards](https://github.com/m4bwav/pixelwright/wiki/Tutorial-Cards).
 
 ## Commands by job
 
-`pxw.py` has 82 commands; each prints one JSON object and exits 1 when a gate fails. The main ones are below, and
+`pxw.py` has 83 commands; each prints one JSON object and exits 1 when a gate fails. The main ones are below, and
 the wiki has the [full list](https://github.com/m4bwav/pixelwright/wiki/Command-List).
 
 | Job | Commands |
@@ -103,7 +103,7 @@ the wiki has the [full list](https://github.com/m4bwav/pixelwright/wiki/Command-
 | Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact` |
 | Edit models and poses | `pad`, `unpad`, `locality`, `action-inputs` |
 | 3D-ish | `rotate`, `stack`, `carve`, `normals`, `shadow`, `reflect` |
-| Aseprite | `aseprite` (frames or a strip to an `.aseprite` file with timings and tags), `touchup` (what a hand edit changed) |
+| Aseprite | `aseprite` (frames or a strip to an `.aseprite` file with timings, tags and layers), `layers` (cut a sprite into parts, with what each part hides filled in), `touchup` (what a hand edit changed) |
 | Ship it | `pack`, `atlas`, `review`, `doctor` |
 
 Worked recipes for common jobs (a game-ready sprite from a render, a seamless tile, an idle loop, an engine atlas)
@@ -115,6 +115,7 @@ Hand a sprite to [Aseprite](https://www.aseprite.org/) for finishing, then let t
 
 ```
 python pxw.py aseprite walk.aseprite walk0.png walk1.png walk2.png walk3.png --duration 100,80,100,80 --tag walk:0-3
+python pxw.py layers knight.png parts --part arm=arm.png       # parts as layers, hidden pixels filled in
 python pxw.py touchup walk0.png edited.png --diff diff.png     # what did the person change?
 ```
 

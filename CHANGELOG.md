@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261224-2 · 2026-12-24 · `layers` cuts a still into parts, `aseprite --layer` writes several layers (1.42.0)
+- because: user request (harvest of the Retro Diffusion Studio v2 launch email, a product idea only, no code seen). No command wrote more than one layer or filled what a cut-out part hides: `limbcut` only judges a cut, and the fills in `frames` stay inside an animation.
+- files: skills/pixelwright/scripts/pxw.py (`cmd_layers`, `split_layers`, `_grow_under`, `write_aseprite`, `read_aseprite`, `cmd_aseprite`), tests/test_pxw.py, skills/pixelwright-make/SKILL.md (Hand-offs), README.md, version fields
+- Measured on a code-drawn figure whose arm moves 3 px: 12 empty pixels in the body without the fill, 0 with it. The fill uses the layer's own colours only and never lies under a see-through pixel, so the stack equals the still. Checked in Aseprite 1.3.18.7: flattened equal, each layer equal, no hole after the move.
+- A file with one layer is byte-identical to 1.41.2. The summary of a file now lists its layers.
+
 ### C-20261224-1 · 2026-12-24 · README: an Aseprite section and the true command count (no version change)
 - because: user request. `aseprite` and `touchup` were half a line in a list and a table cell, and the README said 56 commands where 1.41.2 has 82.
 - files: README.md; the wiki's new Aseprite page, checked by ai-docs/notes/2026-12-24-wiki-verify-aseprite.py
