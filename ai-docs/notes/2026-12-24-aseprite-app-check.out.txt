@@ -10,6 +10,6 @@ ok    strip: tags [('idle', 0, 1, 'pingpong'), ('walk', 2, 3, 'forward')]
 ok    strip: one layer, Layer 1
 ok    palette --gpl loads; the indexed file keeps every pixel
 ok    touchup names the one pixel edited in Aseprite
-FAIL  layers: Aseprite lists base and arm
+ok    layers: Aseprite lists base and arm
 ok    layers: flattened in Aseprite, equal to the still
 ok    layers: the arm moved 3 px and the body has no hole
