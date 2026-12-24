@@ -25,6 +25,11 @@ that was noticed only after reading them, so do not fetch those two again. The l
   Animate has `plate` and `behind: grow` for one moving part; there is no command that writes a layered file.
 - Not covered, by design: generation, and live editing inside an open Aseprite canvas.
 
-## Verdict
-No code change. Revisit the layered `.aseprite` export when a project asks for it. If the extension is ever
-installed, first measure RD Native against the existing render-then-`make` route on the same prompts.
+## Decision (2026-12-24)
+The extension will not be bought: local models and this plugin cover its ground. Its emails and products stay a source
+of ideas, built fresh here.
+
+## Done (2026-12-24, 1.42.0)
+The layer split shipped as `pxw.py layers`, and `pxw.py aseprite --layer` writes several layers. Not built: masks found
+by meaning (the vendor's split names parts by itself). `layers` takes masks or boxes, so a segmentation model or the
+agent supplies them.
