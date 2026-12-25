@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.48.0"
+VERSION = "1.48.1"
 
 try:
     import numpy as np
@@ -7042,14 +7042,25 @@ def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runle
     (pitch_source "spectrum"), with walked edges when those leave under 0.4 of the even grid's colour spread (cells
     that vary or drift); on an even grid each cell takes the colour of its middle. detector "coherence" skips the check."""
     old = lambda: snap_with_fallback(a, scale, offset, smax, elastic, fallback)
-    g = None if scale or detector == "coherence" else pitch_grid(a, smax)
-    c = math.sqrt(g["contrast"][0] * g["contrast"][1]) if g else 1.0
-    if g is None or c > grid_limit(min(a.shape[1] / g["scale"][0], a.shape[0] / g["scale"][1])):
-        return old()
     seen = np.where(a[..., 3:] >= 128, a[..., :3], 0)
-    even = _grid_cuts(a, *g["scale"], *g["offset"], False)
-    spread, total = _cells_spread(seen, *even), 2 * float(seen.reshape(-1, 3).astype(np.float64).var(axis=0).sum())
-    if spread > min(0.1, 0.02 + 0.2 * c) * total:  # drawings inside the cells: the lattice of a sheet, not pixels
+    total = 2 * float(seen.reshape(-1, 3).astype(np.float64).var(axis=0).sum())
+
+    def fit(g):  # cells across, contrast, even cuts, their colour spread, and whether the cells are flat
+        c = math.sqrt(g["contrast"][0] * g["contrast"][1])
+        even = _grid_cuts(a, *g["scale"], *g["offset"], False)
+        spread = _cells_spread(seen, *even)
+        return min(a.shape[1] / g["scale"][0], a.shape[0] / g["scale"][1]), c, even, spread, \
+            spread <= min(0.1, 0.02 + 0.2 * c) * total
+    g = None if scale or detector == "coherence" else pitch_grid(a, smax)
+    if g is None:
+        return old()
+    cells, c, even, spread, flat = fit(g)
+    if cells < 12 and not flat:  # the spacing of a few big shapes, not of cells: look again among finer ones
+        g = pitch_grid(a, min(smax, min(a.shape[:2]) / 12))
+        if g is None or min(g["scale"]) < 3:  # finer than that, a native sprite's own rhythm passes too
+            return old()
+        cells, c, even, spread, flat = fit(g)
+    if c > grid_limit(cells) or not flat:  # not flat: the lattice of a sheet, drawings inside the cells
         return old()
     walk = bool(elastic)
     if elastic is None and min(g["scale"]) > 2:

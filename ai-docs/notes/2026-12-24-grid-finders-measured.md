@@ -83,3 +83,26 @@ cell, on 387 damaged pieces with the true grid given; share of pixels wrong afte
 
 The median of 30% was taken over the 20% ones because it holds up better under noise. On warped grids, where the cell
 edges are walked, the old fill is better (colour difference 1.9 against 2.4) and stays. Afterwards: 1.5 against the fixer's 2.0.
+
+A cell coloured by the larger of two colour clusters inside it (k-centroid) left 14.9% of pixels wrong. Not used.
+
+## A second look behind big shapes (2026-12-25, 1.48.1)
+
+The search takes the strongest spacing. On a sprite of a few large shapes that is often the distance between the shapes,
+which leaves under 12 cells and is refused. Exact native size on 900 drawn sprites of 4 to 9 shapes, smoothly enlarged
+4.4, 6.4 and 9 times, with and without JPEG:
+
+| Native size | 1.48.0 | 1.48.1 |
+|---|---|---|
+| 32 | 63.7% | 72.7% |
+| 48 | 46.0% | 59.7% |
+| 64 | 35.3% | 48.7% |
+
+- Leaving wide spacings out from the start gives the same gain but misreads 3 of 724 native crops as 2 to 2.4 px a cell
+  (1 before). Hence the second look with a floor of 3 px.
+- It runs only when the wide cells hold drawings. A real render with 29 px cells, 11.6 of them across, is flat inside
+  (colour spread 0.005 against 0.19 for the simple sprite), and without this condition it was halved. That costs 3 to 5
+  points on the drawn sprites.
+- 570 crops of paintings (128 to 400 px): 4 read as a grid before, 5 now.
+- Benchmark: 85.5% and 85.4%, unchanged. Its images have detail everywhere, so it does not show this fault.
+- Open: two in five to one in two of such simple sprites at 48 px and up still fails. `--scale` settles those by hand.
