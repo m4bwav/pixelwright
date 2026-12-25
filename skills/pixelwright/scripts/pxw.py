@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.51.0"
+VERSION = "1.52.0"
 
 try:
     import numpy as np
@@ -10843,6 +10843,145 @@ def cmd_tilevary(a):
     out(dict(ok=ok, **res), 0 if ok else 1)
 
 
+def hex_mask(w, h):
+    """Pixels of a pointy-topped hexagon tile in a w x h box, for rows 3/4 h apart that shift by half a tile: every pixel goes
+    to the nearest tile centre and a tie to one side, the same way everywhere, so laid tiles leave no gap and no overlap."""
+    y, x = np.mgrid[0:h, 0:w] + 0.5
+    m = np.ones((h, w), bool)
+    far = lambda cx, cy: 3 * ((x - w / 2 - cx) / w) ** 2 + 4 * ((y - h / 2 - cy) / h) ** 2  # a regular hexagon, stretched
+    own = far(0, 0)
+    for cx, cy, wins in ((w, 0, True), (-w, 0, False), (w / 2, 0.75 * h, True), (-w / 2, -0.75 * h, False),
+                         (-w / 2, 0.75 * h, True), (w / 2, -0.75 * h, False)):
+        d = far(cx, cy) - own
+        m &= (d > 1e-9) | (wins & (np.abs(d) <= 1e-9))
+    return m
+
+
+def _ring_path(cost):
+    """_least_path along a closed ring: the last row joins the first again."""
+    best = None
+    for s in range(cost.shape[1]):
+        c = cost.copy()
+        c[0] = np.inf
+        c[0, s] = cost[0, s]
+        c[-1, [k for k in range(cost.shape[1]) if abs(k - s) > 1]] = np.inf
+        path, total = _least_path(c)
+        if best is None or total < best[1]:
+            best = path, total
+    return best[0]
+
+
+def hex_ground(src, w, h, band):
+    """w x 3/4 h px of the texture that repeat to the right, and downwards shifted by half of w, as hexagon rows do. Both
+    joins run where the overlapping strips of the texture differ least; every colour is the texture's own."""
+    step, lab = h * 3 // 4, _tile_lab
+    src = np.tile(src, (-(-(step + band) // src.shape[0]), -(-(w + band) // src.shape[1]), 1))[:step + band, :w + band]
+
+    def cost(p, q):  # a join shows in the pixel on either side of it
+        d = np.linalg.norm(lab(p) - lab(q), axis=-1)
+        return d + np.concatenate([d[:, :1], d[:, :-1]], axis=1)
+    left, right, g = src[:, :band], src[:, w:], src[:, :w].copy()
+    k = np.arange(band)[None] >= _least_path(cost(left, right))[0][:, None]
+    g[:, :band] = np.where(k[..., None], left, right)
+    top, under = g[:band].transpose(1, 0, 2), np.roll(g[step:], -(w // 2), 1).transpose(1, 0, 2)
+    k = np.arange(band)[None] >= _ring_path(cost(top, under))[:, None]
+    g[:band] = np.where(k[..., None], top, under).transpose(1, 0, 2)
+    return g[:step]
+
+
+def hex_lay(t, cols, rows):
+    """The tile laid out: picture, tile number of every pixel (-1: none), and how often each pixel was covered."""
+    h, w = t.shape[:2]
+    m, step = t[..., 3] >= 128, h * 3 // 4
+    size = (step * (rows - 1) + h, w * cols + w // 2)
+    o, own, times = np.zeros((*size, 4), np.uint8), np.full(size, -1), np.zeros(size, int)
+    for r in range(rows):
+        for c in range(cols):
+            y, x = r * step, c * w + (r % 2) * (w // 2)
+            o[y:y + h, x:x + w][m], own[y:y + h, x:x + w][m] = t[m], r * cols + c
+            times[y:y + h, x:x + w] += m
+    return o, own, times
+
+
+def hex_check(t):
+    """Outline and seams of a pointy hexagon tile. A side's step is compared with the same outline laid elsewhere on the
+    same ground, so a texture's own contrast is not blamed: (pixels missing, pixels too many, rows per pair of sides)."""
+    h, w = t.shape[:2]
+    op, m = t[..., 3] >= 128, hex_mask(w, h)
+    full = np.where(m[..., None], t, 0)
+    o, own, _ = hex_lay(full, 7, 8)
+    f, step = o[..., :3].astype(np.float64), h * 3 // 4
+    y0, x0, bh, bw = 2 * step, 2 * w, 2 * step, 2 * w  # two periods each way, well inside
+    sides = {"left_right": (0, 1), "down_right": (1, 0), "down_left": (1, 0)}
+    right, down = np.abs(np.diff(f, axis=1)).mean(-1), np.abs(np.diff(f, axis=0)).mean(-1)
+    lay = lambda dy, dx: own[y0 + dy:y0 + dy + bh + 1, x0 + dx:x0 + dx + bw + 1]
+
+    def steps(dy, dx):
+        """Mean step across each pair of sides with the outlines moved by (dy, dx) against the ground."""
+        n, res = lay(dy, dx), {k: [] for k in sides}
+        for d, p, q in ((right, n[:-1, :-1], n[:-1, 1:]), (down, n[:-1, :-1], n[1:, :-1])):
+            d = d[y0:y0 + bh, x0:x0 + bw]
+            r = (q // 7) - (p // 7)
+            along = (q % 7) - (p % 7) + ((q // 7) % 2) / 2 - ((p // 7) % 2) / 2
+            along = np.where(r < 0, -along, along)
+            res["left_right"].append(d[(p != q) & (r == 0)])
+            res["down_right"].append(d[(r != 0) & (along > 0)])
+            res["down_left"].append(d[(r != 0) & (along < 0)])
+        return {k: float(np.concatenate(v).mean()) for k, v in res.items()}
+    here = steps(0, 0)
+    moved = [steps(dy, dx) for dy, dx in [(i, 5 * i % w) for i in range(step)] + [(5 * i % step, i) for i in range(w)]
+             if min(dy, step - dy) > 1 or min(dx, w - dx) > 1]  # every row and every column once
+    rows = {k: dict(step=round(v, 2), usual=round(float(np.median([s[k] for s in moved])), 2),
+                    high=round(max(s[k] for s in moved), 2)) for k, v in here.items()}
+    for r in rows.values():
+        r["seam"] = r["step"] > 1.1 * r["high"] and r["step"] > TILE_SEAM * r["usual"]
+    return int((m & ~op).sum()), int((op & ~m).sum()), rows
+
+
+def cmd_hextile(a):
+    """A hexagon tile from a texture, exact to the pixel, or the check of a finished one."""
+    need_deps()
+    img = load_u8(a.input)
+    turn = (lambda v: v.transpose(1, 0, 2)) if a.flat else (lambda v: v)  # flat topped: the same, lying on its side
+    res = dict(ok=True, input=a.input, top="flat" if a.flat else "pointy")
+    if a.check:
+        w, h = img.shape[1], img.shape[0]
+    else:
+        m = re.fullmatch(r"(\d+)x(\d+)", (a.size or "32x32").lower())
+        w, h = (int(v) for v in m.groups()) if m else (0, 0)
+    W, H = (h, w) if a.flat else (w, h)
+    if min(W, H) < 8 or W % 2 or H % 4 or max(W, H) > 512:
+        out(dict(ok=False, error=f"a {res['top']} hexagon is 8 to 512 px, with a {'height' if a.flat else 'width'} that is even and "
+                                 f"a {'width' if a.flat else 'height'} that divides by 4; got {w}x{h}"), 2)
+    if a.check:
+        t = turn(img)
+    else:
+        if not a.out:
+            out(dict(ok=False, error="name the tile to write, or give --check for a finished one"), 2)
+        band = a.band if a.band is not None else max(2, W // 4)
+        if not 1 <= band <= min(W, H) // 2:
+            out(dict(ok=False, error=f"--band takes 1 to {min(W, H) // 2} at this size"), 2)
+        if (img[..., 3] < 128).any():
+            fail(f"{a.input} has transparent pixels; a ground texture has none")
+        g, step = hex_ground(turn(img), W, H, band), H * 3 // 4
+        y, x = np.mgrid[0:H, 0:W]
+        t = g[y % step, (x - (y // step) * (W // 2)) % W].copy()
+        t[..., 3] = 255
+        t[~hex_mask(W, H)] = 0
+        save_u8(turn(t), a.out)
+        res.update(out=a.out, band_px=band)
+    missing, extra, rows = hex_check(t)
+    names = dict(left_right="top_bottom", down_right="right_down", down_left="right_up") if a.flat else {}
+    seams = [names.get(k, k) for k, r in rows.items() if r["seam"]]
+    res.update(size=[w, h], next_tile=[[w, 0], [w // 2, h * 3 // 4]] if not a.flat else [[0, h], [w * 3 // 4, h // 2]],
+               pixels=int(hex_mask(W, H).sum()), missing_px=missing, extra_px=extra, sides={names.get(k, k): r for k, r in rows.items()},
+               seams=seams)
+    if a.map:
+        save_u8(turn(hex_lay(t, 6, 6)[0]), a.map)
+    res["ok"] = not (missing or extra) and not (a.check and seams)
+    out(res, 0 if res["ok"] else 1)
+
+
 def cmd_tilelay(a):
     """Lay a tile family over a map: tiles.png, tilemap.json and a preview beside the naive repeat."""
     need_deps()
@@ -14161,6 +14300,15 @@ def main(argv=None):
     c.add_argument("--keep-colours", action="store_true", help="with --from: keep the pictures' own colours (features)")
     c.add_argument("--mask", action="store_true", help="also write the area an edit model may repaint (white)")
     c.set_defaults(fn=cmd_tilevary)
+    c = sub.add_parser("hextile", help="a hexagon tile from a texture, exact to the pixel and with its three seams closed; or check one")
+    c.add_argument("input", help="an opaque ground texture; with --check a finished hexagon tile")
+    c.add_argument("out", nargs="?")
+    c.add_argument("--size", help="WxH of the tile (default 32x32, whose slanted sides are clean 2:1 lines)")
+    c.add_argument("--flat", action="store_true", help="flat side on top (default: a point on top)")
+    c.add_argument("--band", type=int, help="px in which the texture may be joined to itself (default a quarter of the tile)")
+    c.add_argument("--map", help="also write 6 x 6 tiles laid out")
+    c.add_argument("--check", action="store_true", help="input is a finished tile: exit 1 on a wrong outline or a visible seam")
+    c.set_defaults(fn=cmd_hextile)
     c = sub.add_parser("tilelay", help="lay a tile family over a map: tilemap, and a preview beside the naive repeat")
     c.add_argument("outdir")
     c.add_argument("base")

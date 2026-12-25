@@ -11,7 +11,7 @@ each with its date and a link to the note.
 | 3 | `snap` on warped and drifting grids | shipped 1.50.0, 2026-12-25 ([note](2026-12-25-bent-grids-measured.md)) |
 | 4 | Leftovers: `tilecheck` false seam, `halo` two-pixel rim, `tilevary --mask` with a real model, hanging wiki check | shipped 1.50.1, 2026-12-25 ([note](2026-12-25-leftovers-measured.md)) |
 | 5 | UI kit cutter | shipped 1.51.0, 2026-12-25 ([note](2026-12-25-ui-kit-measured.md)) |
-| 6 | Hex tiles | open |
+| 6 | Hex tiles | shipped 1.52.0, 2026-12-25 ([note](2026-12-25-hex-tiles-measured.md)) |
 | 7 | Colours and mood from a reference picture | open |
 | 8 | Material maps | open |
 | 9 | Clean-edge rotation against `rotate` | open |

@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-11 · 2026-12-25 · `hextile`: hexagon tiles exact to the pixel (1.52.0)
+- because: work queue, item 6. A hexagon drawn as a polygon leaves 0.6 to 2.4% of the plane uncovered, and a texture cut into one shows its outline.
+- files: skills/pixelwright/scripts/pxw.py (`cmd_hextile`, `hex_mask`, `hex_ground`, `hex_lay`, `hex_check`), tests/test_make.py (TestHexTile), pixelwright-make SKILL.md and references/recipe.md (Hexagon tiles), README.md, version fields
+- Pointy or flat topped, any even size; the ground is joined where the texture differs least, in its own colours. `--check` tests a finished tile. Of 240 tiles cut straight from six textures the check calls a seam on 52%, of those made here on 3%. It looks only along the outline, so rows that cannot meet break unseen inside the tile; the recipe names the spacings that fit. No existing command changes its output.
+
 ### C-20261225-10 · 2026-12-25 · `uikit`: one template cuts every interface sheet of a layout (1.51.0)
 - because: work queue, item 5. `nineslice` checks one panel and `items` needs an even grid, so a sheet of panels, buttons and icons had to be cut by hand for every skin.
 - files: skills/pixelwright/scripts/pxw.py (`cmd_uikit`, `_kit_template`, `_kit_propose`, `_kit_look`), tests/test_make.py (TestUIKit), pixelwright-make SKILL.md and references/recipe.md (UI kits), README.md, version fields

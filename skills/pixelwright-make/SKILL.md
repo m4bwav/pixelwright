@@ -77,7 +77,7 @@ Choosing:
   keys an off-key painted background, no tinted rim; `--key auto` exits 1 naming a better key. A cut-out from elsewhere: `pxw.py halo in.png --view v.png [--fix out.png]` finds the old white, grey or key colour left in its edge.
 - **Far layers**: `"fog": {"colour": <the sky>, "amount": 0.4}` (middle) or 0.8 (far), with the palette step on.
 - **Orphans**: on for renders (they are noise). Off for hand-made art, where a lone pixel may be an eye or a glint.
-- **Tiles**: `"tile": true` (or `{"band": N}`) wraps a ground tile; the gate checks the seam. One tile still shows its grid: `tilecheck`, `tilevary`, `tilelay` ([recipe](references/recipe.md#tile-families)). **Many small items**: render them on one sheet, then `pxw.py items sheet.png out --sheet 4x4` ([recipe](references/recipe.md#item-sheets)); never cut first and `make` each cell.
+- **Tiles**: `"tile": true` (or `{"band": N}`) wraps a ground tile; the gate checks the seam. One tile still shows its grid: `tilecheck`, `tilevary`, `tilelay` ([recipe](references/recipe.md#tile-families)). Hexagons: `hextile` ([recipe](references/recipe.md#hexagon-tiles)). **Many small items**: render them on one sheet, then `pxw.py items sheet.png out --sheet 4x4` ([recipe](references/recipe.md#item-sheets)); never cut first and `make` each cell.
 
 ## Step 3: gates
 
