@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-3 · 2026-12-25 · `palette --reduce cluster`: fewer colours, nearer to the source (1.48.0)
+- because: Retro Diffusion's colour reducer page claims that weighting hue keeps small accents. Measured on our sprites, the default median cut was the weakest of the ways tried.
+- files: skills/pixelwright/scripts/pxw.py (`cluster_reduce`, `reduce_colours`), tests/test_make.py, pixelwright-make SKILL.md and references/recipe.md, version fields
+- Measured on 68 sprites and crops at 16 colours: mean colour error 3.0 (median), 1.8 (merge), 1.3 (cluster); pixels clearly off 10.4%, 8.3%, 3.6%; pixels whose hue moved 3.8%, 6.6%, 2.8%. `merge` keeps the most tiny accents. Numbers: ai-docs/notes/2026-12-25-colour-reducers-measured.md.
+- The default stays `median`, so every existing sprite is byte-identical. A recipe with an unknown `reduce` now stops with an error; it used to fall back to median cut without a word.
+- Ruled out: matching a whole palette so that light steps between touching colours survive. It saves steps (12.4% lost against 6.9% on PICO-8) but recolours: brown hair turned crimson, a green goblin yellow.
+
 ### C-20261225-2 · 2026-12-25 · `bg` clears a painted transparency checkerboard (1.47.0)
 - because: image models without real transparency paint the grey and white squares. `bg` knew one background colour, so on squares further apart than its tolerance it left one of the two greys. The idea came from a model comparison picture in Retro Diffusion's RD Flow 64 report.
 - files: skills/pixelwright/scripts/pxw.py (`painted_checker`, `_checker_near`, `remove_background`), tests/test_make.py (TestPaintedChecker), skills/pixelwright/references/transparent-assets.md, references/recipe.md, version fields

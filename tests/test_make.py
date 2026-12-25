@@ -678,6 +678,55 @@ class TestMake(Base):
         self.run_pxw("palette", "f.png", "f2.png", "--colours", 16, "--reduce", "merge")
         self.assertTrue(np.array_equal(self.load("f2.png"), a))
 
+    def shaded(self):
+        """A shaded figure in five hues with some noise, a small red gem and two green ones."""
+        rng = np.random.default_rng(5)
+        img = np.zeros((64, 64, 3), float)
+        for k, c in enumerate(((70, 92, 200), (60, 140, 70), (150, 96, 50), (200, 200, 204), (120, 60, 140))):
+            img[k * 13:k * 13 + 13] = np.array(c) * np.linspace(0.35, 1.15, 8).round(2)[np.arange(64) // 8][None, :, None]
+        img = np.clip(img + rng.normal(0, 3, img.shape), 0, 255)
+        img[30:33, 30:33] = (226, 30, 40)
+        img[5:7, 50:53] = (90, 240, 120)
+        return img.astype(np.uint8)
+
+    def test_cluster_reduce_stays_nearer_and_keeps_the_gem(self):
+        img = self.shaded()
+        px, lab = img.reshape(-1, 3), pxw.oklab(img.reshape(-1, 3))
+        src = {tuple(c) for c in px}
+        for n in (12, 16, 24):
+            far = {}
+            for how in ("median", "cluster"):
+                pal = pxw.reduce_colours(px, n, how)
+                self.assertLessEqual(len(pal), n)
+                far[how] = np.linalg.norm(lab - pxw.oklab(pal)[pxw._nearest(px, pxw.oklab(pal))[:, 0]], axis=1).mean()
+            self.assertTrue(all(tuple(c) in src for c in pal))
+            self.assertLess(far["cluster"], 0.85 * far["median"], n)
+            self.assertLess(np.abs(pal.astype(int) - [226, 30, 40]).max(1).min(), 24, n)
+            self.assertTrue(np.array_equal(pal, pxw.reduce_colours(px[::-1], n, "cluster")))  # order does not matter
+
+    def test_cluster_reduce_keeps_skin_apart_from_grey(self):
+        cols = [((232, 194, 170), 100), ((204, 204, 204), 100), ((60, 60, 64), 100), ((78, 78, 83), 100)]
+        px = np.concatenate([np.tile(np.array(c, np.uint8), (k, 1)) for c, k in cols])
+        pal = pxw.reduce_colours(px, 3, "cluster")
+        self.assertIn((232, 194, 170), {tuple(int(v) for v in c) for c in pal})
+        self.assertIn((204, 204, 204), {tuple(int(v) for v in c) for c in pal})
+        px = np.array([[60, 60, 64]] * 900 + [[170, 170, 170], [180, 180, 180], [190, 190, 190]], np.uint8)
+        self.assertEqual(pxw.reduce_colours(px, 1, "cluster").tolist(), [[60, 60, 64]])  # pixels count, not colours
+
+    def test_cluster_reduce_on_many_colours_and_by_name(self):
+        yy, xx = np.mgrid[0:160, 0:160]
+        img = np.dstack([xx, yy, (xx + yy) // 2]).astype(np.uint8)  # 25,600 colours
+        pal = pxw.reduce_colours(img.reshape(-1, 3), 16, "cluster")
+        self.assertEqual(len(pal), 16)
+        save(np.dstack([self.shaded(), np.full((64, 64), 255, np.uint8)]), self.dir / "g.png")
+        code, res = self.run_pxw("palette", "g.png", "c.png", "--colours", 12, "--reduce", "cluster")
+        self.assertEqual((code, len(res["palette"])), (0, 12))
+        for how, want in (("cluster", 0), ("clutser", 1)):
+            (self.dir / "r.json").write_text(json.dumps({"id": "g", "input": "g.png", "snap": False, "background": "none",
+                                                         "palette": {"colours": 12, "reduce": how}}))
+            code, res = self.run_pxw("make", "r.json", "out", "--no-aw")
+            self.assertEqual(code, want, res)
+
     def test_default_reduce_is_median_cut(self):
         _, img = self._noisy_six()
         save(np.dstack([img, np.full(img.shape[:2], 255, np.uint8)]), self.dir / "n.png")
