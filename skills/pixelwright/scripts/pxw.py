@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.46.1"
+VERSION = "1.47.0"
 
 try:
     import numpy as np
@@ -7081,9 +7081,53 @@ def _flood(near, seeds):
     return seen
 
 
+def painted_checker(a):
+    """The two greys of a painted transparency checkerboard along the border, or None. Both must be neutral, together
+    make up most of the border, and change places at least 8 times around it. A pair closer than 10 (OKLab lightness x 255) is
+    left to the plain cut, which takes both; one further apart than 100 is a drawing, not a board."""
+    if min(a.shape[:2]) < 8 or (a[..., 3] < 128).mean() > 0.02:
+        return None
+    lines = [oklab(v[:, :3]) * 255 for v in (a[0], a[-1], a[:, 0], a[:, -1])]
+    lab = np.concatenate(lines)
+    grey = np.hypot(lab[:, 1], lab[:, 2]) <= 6
+    if grey.mean() < 0.7:
+        return None
+    v = lab[grey, 0]
+    lo, hi = np.percentile(v, [10, 90])
+    for _ in range(8):
+        up = v > (lo + hi) / 2
+        if up.all() or not up.any():
+            return None
+        lo, hi = float(np.median(v[~up])), float(np.median(v[up]))
+    gap = hi - lo
+    if not 10 < gap <= 100 or not 0.2 <= up.mean() <= 0.8:
+        return None
+    if (np.minimum(np.abs(v - lo), np.abs(v - hi)) <= gap / 5).mean() < 0.8:  # a gradient has no two levels
+        return None
+    flips = 0
+    for s in lines:
+        side = np.where(np.abs(s[:, 0] - lo) <= gap / 5, 1, np.where(np.abs(s[:, 0] - hi) <= gap / 5, 2, 0))
+        side = side[(side > 0) & (np.hypot(s[:, 1], s[:, 2]) <= 6)]
+        flips += int((np.diff(side) != 0).sum())
+    return (lo, hi) if 8 <= flips <= len(v) / 2 else None
+
+
+def _checker_near(a, pair):
+    """(near, distance) for a painted checkerboard: pixels at either grey, and the blends on the seams, which count
+    only within 3 px of both greys so that a mid-grey subject is not taken for one."""
+    lab = oklab(a[..., :3]) * 255
+    lo, hi = pair
+    lim = min(16.0, max(8.0, (hi - lo) / 2.5))
+    off = [np.sqrt((lab[..., 0] - v) ** 2 + lab[..., 1] ** 2 + lab[..., 2] ** 2) for v in pair]
+    low, high = off[0] <= lim, off[1] <= lim
+    seam = (lab[..., 0] > lo) & (lab[..., 0] < hi) & (np.hypot(lab[..., 1], lab[..., 2]) <= 8)
+    return low | high | (seam & _grow8(low, 3) & _grow8(high, 3)), np.minimum(*off)
+
+
 def remove_background(a, colour="auto", tol=40, holes=0, fringe=0.0, shadow=False):
     """Clear the background: pixels connected to the border whose colour is within tol (OKLab x 255) of the
-    background colour (auto: the most common border colour). holes=N also clears enclosed patches of it of N+
+    background colour (auto: the most common border colour, or both greys
+    of a painted transparency checkerboard). holes=N also clears enclosed patches of it of N+
     pixels (inside a ring or a handle, between an arm and the body); off by default, since a window or a gap that
     shows the sky is often meant to stay. fringe=F (e.g. 2) then peels, up to two rings deep, edge pixels whose colour is a mix
     of the background and an inner neighbour (on that line within F x tol/4): the blend halo a soft render leaves around a keyed sprite. Every result
@@ -7100,6 +7144,9 @@ def remove_background(a, colour="auto", tol=40, holes=0, fringe=0.0, shadow=Fals
         bg = np.array(parse_rgb(colour), np.uint8)
     dist = np.linalg.norm(oklab(a[..., :3]) - oklab(bg), axis=2) * 255
     near = (dist <= tol) | (a[..., 3] < 128)
+    pair = painted_checker(a) if colour == "auto" else None
+    if pair:
+        near, dist = _checker_near(a, pair)
     seen = _flood(near, [(y, x) for y in range(h) for x in (0, w - 1)] + [(y, x) for x in range(w) for y in (0, h - 1)])
     inner = 0
     left = near & ~seen & (a[..., 3] >= 128)
@@ -7154,6 +7201,8 @@ def remove_background(a, colour="auto", tol=40, holes=0, fringe=0.0, shadow=Fals
     left = int((edge_of(seen) & (dist <= tol * 2)).sum())
     info = dict(colour=[int(v) for v in bg], cleared=int((seen & (a[..., 3] >= 128)).sum()), enclosed_cleared=inner,
                 fringe_cleared=peeled, fringe_left=left, shadow_cleared=shadowed)
+    if pair:
+        info["checkerboard"] = [round(v / 2.55, 1) for v in pair]
     if left and not fringe:
         info["hint"] = f"{left} edge pixels sit within 2 x tol of the background (a blend halo): try --fringe 2"
     return b, info

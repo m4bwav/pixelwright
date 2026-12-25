@@ -16,6 +16,11 @@ the route by what the model can do, best first.
 Prompting "transparent background" on a model without alpha output gives you a painted checkerboard, not
 transparency. An img.ly test found 13 of 15 models scored zero on real alpha.
 
+Already have such a picture? `pxw.py bg IN OUT` sees the board by itself (`checkerboard` in the summary) and clears both
+greys. Run it on the full-size render, before `snap`, since a thin outline can open there and let a white body leak out.
+`--holes 300` also clears gaps inside the subject, but takes white parts with it. Rendering on a key colour is still
+cleaner: a white or grey part that touches the board without an outline goes too.
+
 Two checks on any PNG that comes with alpha: read the alpha range, not the mode (an RGBA file can be 255 all
 over), and expect alpha 1 to 5 in areas that look empty. Those widen a crop, so use `pxw.py crop IN OUT --floor 16`.
 
