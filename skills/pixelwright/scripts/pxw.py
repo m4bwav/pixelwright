@@ -82,6 +82,8 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   ladder  <a.png> <b.png>... [--draft 16 24] [--sheet S]    one item at 16/24/32: shared colours and silhouette
   stack   <slices.png|dir> <out.png> [--angles 16] [--shift 0,-1] [--method nearest|rotsprite] [--gif G]
                                                              sprite stack: slices to a sheet of turned angles
+  halo    <sprite.png> [--view v.png] [--fix out.png]        old background left in a cut-out's edge (white, grey, key)
+  motion  <strip|gif|folder> [heat.png] [--still X0,Y0,X1,Y1]  where a strip moves, strays, boxes that must stay still
   palettes                                                   built-in palette names
   frames  <brief.json> <outdir> [--root DIR] [--only NAME]   sheets, frames, previews, contact sheets, gates
   grid    <image> <out.png> [--zoom 8] [--step 8]            zoomed still with coordinates, for writing regions
@@ -180,7 +182,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.43.0"
+VERSION = "1.44.0"
 
 try:
     import numpy as np
@@ -4514,11 +4516,9 @@ def loop_metrics(frames):
                 loop_seam_ok_max=seam_px <= max(px), loop_seam_ok=bool(som <= SEAM_OVER_MEDIAN and not jumps))
 
 
-def cmd_loopcheck(a):
-    """Loop gate on a GIF, a folder of frames or a horizontal strip: seam over the median step, jump frames by
-    flow-off, jolt; --find-loop also picks the best loop window (position plus velocity match)."""
-    need_deps()
-    src = Path(a.input)
+def _clip_frames(path, frame_width=None):
+    """Frames of a GIF, a folder of PNGs or a horizontal strip (square frames unless a width is given)."""
+    src = Path(path)
     if src.is_dir():
         # natural order (f_2 before f_10); a strip saved beside the frames has another size and is skipped
         files = sorted(src.glob("*.png"),
@@ -4535,8 +4535,16 @@ def cmd_loopcheck(a):
             frames.append(np.array(im.convert("RGBA")))
     else:
         img = load_u8(str(src))
-        fw = int(a.frame_width or img.shape[0])
+        fw = int(frame_width or img.shape[0])
         frames = [img[:, x:x + fw] for x in range(0, img.shape[1] - fw + 1, fw)]
+    return frames
+
+
+def cmd_loopcheck(a):
+    """Loop gate on a GIF, a folder of frames or a horizontal strip: seam over the median step, jump frames by
+    flow-off, jolt; --find-loop also picks the best loop window (position plus velocity match)."""
+    need_deps()
+    frames = _clip_frames(a.input, a.frame_width)
     if len(frames) < 3:
         fail("need at least 3 frames", frames=len(frames))
     res = dict(frames=len(frames), **loop_metrics(frames))
@@ -9158,6 +9166,154 @@ def cmd_stack(a):
              squash=a.squash, outline=a.outline, frame=[fw, fh], new_colours=new), 0 if new == 0 else 1)
 
 
+# ---- two checking views: what a cut-out still carries of its old background, and where a strip moves (idea from
+# Retro Diffusion's public posts; the halo test is the
+# blend line of `bg --fringe` without knowing the background, in sRGB, where renderers blend) ----
+HALO_COLOURS = {"white": (255, 255, 255), "grey": (150, 150, 150), "green": (0, 255, 0), "magenta": (255, 0, 255),
+                "blue": (0, 0, 255)}
+HALO_SHARE = 0.2  # of the edge: 86 clean sprites peak at 0.15
+
+
+def _halo_hits(a, colour):
+    """(edge pixels that are a mix of `colour` and the pixel inside them, all edge pixels)."""
+    op = a[..., 3] >= 128
+    p = np.pad(op, 1)
+    core = op & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    rgb, bg = a[..., :3].astype(np.float64), np.array(colour, np.float64)
+    hit = np.zeros_like(op)
+    for dy, dx in N8:  # core never touches the canvas border, so the wrap of roll cannot bring one in
+        d = np.roll(rgb, (-dy, -dx), (0, 1)) - bg
+        far = (d * d).sum(-1)
+        t = ((rgb - bg) * d).sum(-1) / np.maximum(far, 1e-6)
+        off = np.linalg.norm(rgb - (bg + t[..., None] * d), axis=-1)
+        hit |= np.roll(core, (-dy, -dx), (0, 1)) & (far > 3600) & (t > 0.1) & (t < 0.85) & (off <= 18)
+    edge = op & ~core
+    return hit & edge, edge
+
+
+def halo_check(a, colours=None):
+    """The background colour whose blend best explains the edge: (name, share of the edge, mask, share per colour)."""
+    best, shares = None, {}
+    for name, c in (colours or HALO_COLOURS).items():
+        hit, edge = _halo_hits(a, c)
+        shares[name] = round(float(hit.sum()) / max(1, int(edge.sum())), 3)
+        if best is None or shares[name] > best[1]:
+            best = (name, shares[name], hit)
+    return (*best, shares)
+
+
+def cmd_halo(a):
+    """Does a cut-out sprite still carry its old background in its edge? Black cannot be told from a dark outline."""
+    need_deps()
+    img = load_u8(a.input)
+    if not (img[..., 3] < 128).any() or not (img[..., 3] >= 128).any():
+        fail(f"{a.input} has no cut-out edge: it needs both opaque and transparent pixels")
+    colours = None
+    if a.colour:
+        try:
+            c = tuple(int(v) for v in a.colour.split(","))
+            assert len(c) == 3 and all(0 <= v <= 255 for v in c)
+        except (ValueError, AssertionError):
+            out(dict(ok=False, error=f"--colour takes R,G,B, got {a.colour!r}"), 2)
+        colours = {a.colour: c}
+    name, share, hit, shares = halo_check(img, colours)
+    found = share >= HALO_SHARE
+    res = dict(ok=not found, file=a.input, halo=name if found else None, share=share, limit=HALO_SHARE, shares=shares,
+               halo_px=int(hit.sum()) if found else 0)
+    if a.view:
+        z = max(1, 256 // max(img.shape[:2]))
+        rows = []
+        for bg in ((0, 0, 0), (255, 255, 255), (255, 0, 255)):
+            f = np.full(img.shape, 255, np.uint8)
+            f[..., :3] = bg
+            rows.append(np.array(Image.alpha_composite(Image.fromarray(f, "RGBA"), Image.fromarray(img, "RGBA"))))
+        mark = np.full(img.shape, 255, np.uint8)
+        mark[..., :3] = np.where(img[..., 3:] >= 128, 90, 40)
+        if found:
+            mark[hit, :3] = (255, 220, 0)
+        Path(a.view).parent.mkdir(parents=True, exist_ok=True)
+        preview(np.concatenate(rows + [mark], 1), z).save(a.view)
+        res["view"] = a.view + " (on black, white, magenta; halo pixels marked)"
+    if a.fix:
+        b = img.copy()
+        if found:
+            b[hit] = 0
+        save_u8(b, a.fix)
+        res.update(fixed=a.fix, share_after=halo_check(b, colours)[3][name])
+    out(res, 0 if not found or a.fix else 1)
+
+
+def _regions8(m):
+    """8-connected regions of a mask, largest first: [(pixel count, [x0, y0, x1, y1), rows, columns)]."""
+    todo, found = m.copy(), []
+    for y0, x0 in zip(*np.nonzero(m)):
+        if not todo[y0, x0]:
+            continue
+        todo[y0, x0] = False
+        st, got = [(int(y0), int(x0))], []
+        while st:
+            y, x = st.pop()
+            got.append((y, x))
+            for dy, dx in N8:
+                yy, xx = y + dy, x + dx
+                if 0 <= yy < m.shape[0] and 0 <= xx < m.shape[1] and todo[yy, xx]:
+                    todo[yy, xx] = False
+                    st.append((yy, xx))
+        ys, xs = np.array(got).T
+        found.append((len(got), [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1], ys, xs))
+    return sorted(found, key=lambda r: (-r[0], r[1]))
+
+
+def cmd_motion(a):
+    """Where a strip, GIF or folder moves: per pixel how many steps change it, as numbers and as a picture."""
+    need_deps()
+    frames = _clip_frames(a.input, a.frame_width)
+    if len(frames) < 2:
+        fail("need at least 2 frames", frames=len(frames))
+    fr = []
+    for f in frames:
+        f = f.copy()
+        f[f[..., 3] == 0] = 0
+        fr.append(f)
+    pairs = list(zip(fr, fr[1:])) + ([] if a.once or len(fr) < 3 else [(fr[-1], fr[0])])
+    ch = np.stack([(p != q).any(-1) for p, q in pairs])
+    n = ch.sum(0)
+    ever = np.stack([f[..., 3] > 0 for f in fr]).any(0)
+    regions = []
+    strays = []
+    for px, box, ys, xs in _regions8(n > 0):
+        row = dict(box=box, px=px, steps=int(ch[:, ys, xs].any(1).sum()))
+        (strays if px <= a.stray else regions).append(row)
+    res = dict(frames=len(fr), steps=len(pairs), moving_share=round(float((n > 0).sum()) / max(1, int(ever.sum())), 3),
+               still_steps=int((~ch.any((1, 2))).sum()), regions=regions[:12], more_regions=max(0, len(regions) - 12),
+               strays=strays[:12], more_strays=max(0, len(strays) - 12))
+    ok = True
+    if a.still:
+        res["still"] = []
+        for spec in a.still:
+            m = re.fullmatch(r"(\d+),(\d+),(\d+),(\d+)", spec)
+            x0, y0, x1, y1 = (int(v) for v in m.groups()) if m else (0, 0, 0, 0)
+            if not (x0 < x1 <= n.shape[1] and y0 < y1 <= n.shape[0]):
+                out(dict(ok=False, error=f"--still takes x0,y0,x1,y1 inside the {n.shape[1]}x{n.shape[0]} frame, got {spec!r}"), 2)
+            moved = int((n[y0:y1, x0:x1] > 0).sum())
+            res["still"].append(dict(box=[x0, y0, x1, y1], moved_px=moved))
+            ok = ok and not moved
+    if a.out:
+        z = max(1, 384 // max(n.shape))
+        back = fr[0][..., :3] @ np.array([0.299, 0.587, 0.114]) * 0.45 + 20
+        back = np.where(fr[0][..., 3] > 0, back, 12)[..., None].repeat(3, -1)
+        stops = np.array([[40, 110, 255], [50, 210, 120], [255, 210, 0], [255, 30, 20]], float)  # rarely ... every step
+        heat = np.stack([np.interp(n / len(pairs), [0, 1 / 3, 2 / 3, 1], stops[:, k]) for k in range(3)], -1)
+        pic = np.where((n > 0)[..., None], heat, back)
+        first = np.where(fr[0][..., 3:] > 0, fr[0][..., :3], 12)
+        both = np.full((n.shape[0], n.shape[1] * 2, 4), 255, np.uint8)
+        both[..., :3] = np.concatenate([first, pic], 1).round()
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        preview(both, z).save(a.out)
+        res["view"] = a.out + " (first frame; blue moves rarely, green and yellow more often, red every step)"
+    out(dict(ok=ok, **res), 0 if ok else 1)
+
+
 # ---- tile families: single-tile faults, variants that mix, a layout without the grid (idea from Retro Diffusion's
 # public posts on terrain tiles; written fresh and measured on hand-made tiles) ----
 TILE_SEAM = 1.5         # wrap step over the mean inside step, as in make's gate
@@ -12994,6 +13150,20 @@ def main(argv=None):
     c.add_argument("--find-loop", action="store_true", help="also pick the best loop window (position + velocity)")
     c.add_argument("--loop-min", type=int, default=8, help="shortest window for --find-loop")
     c.set_defaults(fn=cmd_loopcheck)
+    c = sub.add_parser("motion", help="where a strip or GIF moves: regions, strays, a heat picture; --still boxes as a gate")
+    c.add_argument("input", help="a GIF, a folder of frames or a horizontal strip")
+    c.add_argument("out", nargs="?", help="picture: the first frame beside how often each pixel changes")
+    c.add_argument("--frame-width", type=int, help="strip input: frame width (default: square frames)")
+    c.add_argument("--still", action="append", metavar="X0,Y0,X1,Y1", help="a box where nothing may change (exit 1); repeatable")
+    c.add_argument("--stray", type=int, default=3, help="regions of up to this many px are listed as strays (default 3)")
+    c.add_argument("--once", action="store_true", help="a one-shot: leave out the step from the last frame to the first")
+    c.set_defaults(fn=cmd_motion)
+    c = sub.add_parser("halo", help="does a cut-out sprite still carry its old background in its edge; view and repair")
+    c.add_argument("input")
+    c.add_argument("--colour", help="R,G,B of the old background, when known (default: white, grey, green, magenta, blue)")
+    c.add_argument("--view", help="picture: the sprite on black, white and magenta, and the halo pixels marked")
+    c.add_argument("--fix", help="write the sprite without the halo pixels")
+    c.set_defaults(fn=cmd_halo)
     c = sub.add_parser("gait", help="ground speed of a walk-in-place cycle from its contact foot")
     c.add_argument("input", nargs="?", help="folder of frames or a horizontal strip")
     c.add_argument("--frame-width", type=int, help="strip input: frame width (default: square frames)")

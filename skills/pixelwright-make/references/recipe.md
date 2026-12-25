@@ -54,6 +54,8 @@ pxw.py tilecheck <base.png> [variants...] [--feature F.png...] [--ring N] [--max
 pxw.py tilevary <base.png> <outdir> [--count 4] [--ring N] [--band N] [--seed 0] [--from edited.png... [--keep-colours]] [--mask]
 pxw.py tilelay <outdir> <base.png> <variants...> [--feature F.png...] [--feature-share 0.05] [--map 16x12] [--zoom 1]
 pxw.py palettes
+pxw.py halo <sprite.png> [--colour R,G,B] [--view v.png] [--fix out.png]
+pxw.py motion <strip.png|x.gif|folder> [heat.png] [--frame-width W] [--still X0,Y0,X1,Y1]... [--stray 3] [--once]
 pxw.py overlap <guide.png> <repaint.png>... [--warn 0.85] [--fail 0.70] [--tol 60]
 pxw.py shadow <sprite.png> <outdir> [--guide g.png] [--style soft|pixel] [--shape ellipse|cast] [--opacity 0.45]
 ```
@@ -148,6 +150,20 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   A variant of an autotile (blob) sheet that must mix with the original keeps each tile's outer band (4 px at 48 px
   tiles) pixel-identical and re-lays only the inside, never over the outline's shading ring. Seasonal recolours take
   their grass mask from the base sheet (L-089).
+
+## Checking views
+
+- **halo**: a cut-out made elsewhere may keep its old background as a blend in the edge pixels. `halo` tests the edge
+  for white, grey, green, magenta and blue (or `--colour`), names the best match and exits 1 when at least a fifth of the
+  edge carries it. `--view` shows the sprite on black, white and magenta with those pixels marked; `--fix` drops them,
+  one pass (a second pass eats into the sprite). A black background cannot be told from a dark outline. When you still
+  have the uncut render, `bg --fringe 2` is the better repair.
+- **motion**: `regions` lists where a strip changes (box, pixels, on how many steps), `strays` the specks of up to 3 px
+  that a contact sheet hides, and the picture shows how often each pixel changes. `--still` boxes fail when anything in
+  them moves: a face, planted feet, the ground line of a model's frames. `--once` for a clip that does not loop.
+- **A part as a mask** for `layers`: a rough box around the part and comfyui-gen's `sprite_mask.py` (SAM 3.1 on a local
+  ComfyUI). On 16 composites with a known part the overlap was 0.86, against 0.67 for the rough box alone; a part mostly
+  hidden behind a hand fails, so look at the mask first. Words work for "hair" and "head", not for "arm".
 
 ## Tile families
 

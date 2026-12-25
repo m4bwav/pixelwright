@@ -90,17 +90,17 @@ See [Tutorial cards](https://github.com/m4bwav/pixelwright/wiki/Tutorial-Cards).
 
 ## Commands by job
 
-`pxw.py` has 86 commands; each prints one JSON object and exits 1 when a gate fails. The main ones are below, and
+`pxw.py` has 88 commands; each prints one JSON object and exits 1 when a gate fails. The main ones are below, and
 the wiki has the [full list](https://github.com/m4bwav/pixelwright/wiki/Command-List).
 
 | Job | Commands |
 |---|---|
-| Turn a render into pixel art | `make` (all steps from a recipe), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells`, `offgrid` (flags renders that are half vector art), `blocks` (block size, then whether it holds everywhere; `--expect WxH`, `--fix`), `holes` (see-through bites a background cut left in faces; `--source`, `--fill`) |
+| Turn a render into pixel art | `make` (all steps from a recipe), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells`, `offgrid` (flags renders that are half vector art), `blocks` (block size, then whether it holds everywhere; `--expect WxH`, `--fix`), `holes` (see-through bites a background cut left in faces; `--source`, `--fill`), `halo` (old background left in a cut-out's edge; view and repair) |
 | Colour | `palette`, `palettes`, `swap`, `ramp`, `fit` (Game Boy and NES budgets; `--sprite`/`--scene` NES colour rules), `ladder` (one item at 16/24/32 px); `ramp --check` shape flags, `ramp --wheel` palette grids |
 | Tiles and UI | `tile`, `tilecheck` (what shows when a tile repeats; the gate for a set), `tilevary` (variants that fit side by side), `tilelay` (a map without the grid), `tileset`, `cubenet` (fold a cross sheet into a block), `iso`, `isolines` (2:1 line rhythm), `isocircle`, `isoorder` (draw order of isometric boxes), `nineslice`, `font`, `parallax` (pixel-perfect loop), `screen` (native resolution and tile fit) |
 | Docs | `tutorial` (an animated tutorial card GIF from a JSON spec, for a README or wiki page) |
 | Animate a still in code | `frames`, `grid`, `mask`, `buildup`, `assemble`, `collapse`, `breathe`, `idle-breathe` |
-| Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact` |
+| Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact`, `motion` (where a strip moves, and boxes that must stay still) |
 | Edit models and poses | `pad`, `unpad`, `locality`, `action-inputs` |
 | 3D-ish | `rotate`, `stack`, `carve`, `normals`, `shadow`, `reflect` |
 | Aseprite | `aseprite` (frames or a strip to an `.aseprite` file with timings, tags and layers), `layers` (cut a sprite into parts, with what each part hides filled in), `touchup` (what a hand edit changed) |

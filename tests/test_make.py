@@ -2611,5 +2611,102 @@ class ShadowLeakAndIntact(unittest.TestCase):
             self.assertIn("doubled", out["list"][1]["issues"][0])
 
 
+class TestHalo(Base):
+    """halo: the old background left as a blend in the edge of a cut-out, found without being told the colour."""
+
+    @staticmethod
+    def cut(bg):
+        """A round shaded gem with no outline; its edge ring is a blend with bg, as a soft render cut by alpha leaves."""
+        yy, xx = np.mgrid[0:32, 0:32]
+        d = np.hypot(yy - 15.5, xx - 15.5)
+        a = np.zeros((32, 32, 4), np.uint8)
+        for r, c in ((13, (150, 40, 60)), (10, (190, 60, 80)), (5, (225, 110, 120))):
+            a[d <= r] = [*c, 255]
+        if bg is not None:
+            ring = (d <= 13) & pxw._grow(d > 13)
+            a[ring, :3] = (0.5 * np.array((138, 52, 60)) + 0.5 * np.array(bg)).astype(np.uint8)  # shaded, so not
+            # the exact mix of its neighbour
+        return a
+
+    def test_names_the_colour_and_leaves_clean_sprites_alone(self):
+        for name, img in (("gem", self.cut(None)), ("potion", self.sprite)):
+            save(img, self.dir / "c.png")
+            code, res = self.run_pxw("halo", "c.png", "--fix", "f.png")
+            self.assertEqual((code, res["halo"], res["halo_px"]), (0, None, 0), (name, res))
+            self.assertTrue((self.load("f.png") == img).all())
+        for name, c in pxw.HALO_COLOURS.items():
+            save(self.cut(c), self.dir / "h.png")
+            code, res = self.run_pxw("halo", "h.png")
+            self.assertEqual((code, res["halo"]), (1, name), res)
+
+    def test_fix_removes_the_ring_only_and_view_marks_it(self):
+        a = self.cut((255, 255, 255))
+        save(a, self.dir / "h.png")
+        code, res = self.run_pxw("halo", "h.png", "--fix", "f.png", "--view", "v.png")
+        self.assertEqual(code, 0, res)
+        ring = (a[..., 3] > 0) & (a[..., :3] != self.cut(None)[..., :3]).any(-1)
+        gone = (a[..., 3] > 0) & (self.load("f.png")[..., 3] == 0)
+        self.assertFalse((gone & ~ring).any())
+        self.assertGreater(gone.sum(), 0.95 * ring.sum())
+        self.assertLess(res["share_after"], pxw.HALO_SHARE)
+        v = self.load("v.png")
+        self.assertEqual(v.shape[:2], (32 * 8, 32 * 4 * 8))
+        self.assertEqual([v[0, x, :3].tolist() for x in (0, 256, 512)], [[0, 0, 0], [255, 255, 255], [255, 0, 255]])
+        self.assertEqual(int((v[..., :3] == (255, 220, 0)).all(-1).sum()), res["halo_px"] * 64)
+
+    def test_known_colour_and_errors(self):
+        save(self.cut((90, 200, 230)), self.dir / "h.png")  # sky: not in the list
+        self.assertEqual(self.run_pxw("halo", "h.png", "--colour", "90,200,230")[0], 1)
+        self.assertEqual(self.run_pxw("halo", "h.png", "--colour", "sky")[0], 2)
+        save(np.full((16, 16, 4), 255, np.uint8), self.dir / "o.png")
+        code, res = self.run_pxw("halo", "o.png")
+        self.assertEqual(code, 1)
+        self.assertIn("no cut-out edge", res["error"])
+
+
+class TestMotion(Base):
+    """motion: which pixels of a strip change, how often, and boxes that must stay still."""
+
+    def strip(self):
+        """8 frames of 24x24: a body, an arm of 2x6 px that sways 1 px every second frame, one pixel that pops once."""
+        fr = []
+        for i in range(8):
+            f = np.zeros((24, 24, 4), np.uint8)
+            f[6:22, 8:16] = RED + [255]
+            x = 17 + i % 2
+            f[8:14, x:x + 2] = CORK + [255]
+            if i == 3:
+                f[20, 9] = PINK + [255]
+            fr.append(f)
+        return np.concatenate(fr, 1)
+
+    def test_regions_strays_and_still_boxes(self):
+        save(self.strip(), self.dir / "s.png")
+        code, res = self.run_pxw("motion", "s.png", "heat.png")
+        self.assertEqual((code, res["frames"], res["steps"]), (0, 8, 8), res)
+        self.assertEqual(res["regions"], [dict(box=[17, 8, 18, 14], px=6, steps=8), dict(box=[19, 8, 20, 14], px=6, steps=8)])
+        self.assertEqual(res["strays"], [dict(box=[9, 20, 10, 21], px=1, steps=2)])
+        self.assertEqual(self.run_pxw("motion", "s.png", "--once")[1]["steps"], 7)
+        self.assertEqual(self.run_pxw("motion", "s.png", "--still", "8,6,16,20")[0], 0)
+        code, res = self.run_pxw("motion", "s.png", "--still", "8,6,16,20", "--still", "8,18,16,22")
+        self.assertEqual((code, [b["moved_px"] for b in res["still"]]), (1, [0, 1]))
+        self.assertEqual(self.run_pxw("motion", "s.png", "--still", "8,6,99,20")[0], 2)
+        pic = self.load("heat.png")
+        z = 384 // 24
+        self.assertEqual(pic.shape[:2], (24 * z, 48 * z))
+        at = lambda x, y: pic[y * z, (24 + x) * z, :3].astype(int)
+        self.assertGreater(at(17, 9)[0] - at(17, 9)[2], 200)    # every step: red
+        self.assertGreater(at(9, 20)[2], at(9, 20)[0])          # twice in eight: towards blue
+        self.assertEqual(len(set(at(12, 10).tolist())), 1)      # still: grey
+
+    def test_a_still_strip_and_hidden_colours_do_not_move(self):
+        f = np.concatenate([self.sprite] * 4, 1)
+        f[0, 16, :3] = RED  # colour under a see-through pixel: nobody sees it change
+        self.assertEqual(f[0, 16, 3], 0)
+        save(f, self.dir / "s.png")
+        code, res = self.run_pxw("motion", "s.png")
+        self.assertEqual((code, res["regions"], res["strays"], res["still_steps"]), (0, [], [], 4), res)
+
+
 if __name__ == "__main__":
     unittest.main()
