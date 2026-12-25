@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.49.0"
+VERSION = "1.49.1"
 
 try:
     import numpy as np
@@ -7173,6 +7173,58 @@ def pitch_grid(a, smax=64, tol=12, cap=64):
     return res
 
 
+def _refit_errors(f, ns):
+    """What is lost along axis 1 when only n evenly spaced cell centres are kept and joined by straight lines, for
+    every n: the mean squared error (at most 96 rows)."""
+    w = f.shape[1]
+    g = f[::max(1, f.shape[0] // 96)].transpose(1, 0, 2).reshape(w, -1).astype(np.float32)
+    x = np.arange(w)
+    res = []
+    for n in ns:
+        at = (np.arange(n) + 0.5) * w / n - 0.5
+        i = np.clip(at.astype(int), 0, w - 2)
+        t = (at - i)[:, None].astype(np.float32)
+        kept = g[i] * (1 - t) + g[i + 1] * t
+        u = np.clip((x + 0.5) * n / w - 0.5, 0, n - 1)
+        j = np.minimum(u.astype(int), n - 2)
+        t = (u - j)[:, None].astype(np.float32)
+        d = kept[j] * (1 - t) + kept[j + 1] * t - g
+        res.append(float((d * d).mean()))
+    return np.array(res)
+
+
+def refit_size(a, low=12, least=3, dip=0.35):
+    """Native size [w, h] of a whole picture that was enlarged smoothly, or None. Keep the cell centres of a size and
+    enlarge them again: at the true size nothing is lost, one cell more or less loses a lot. So the error dips at
+    one size, on both axes, by a factor of e ** dip or more against the sizes 2 and 3 away on either side. Works on plain
+    drawings, whose few edges say little about their spacing. Hard cells, crops and frames are left to pitch_grid."""
+    h, w = a.shape[:2]
+    f = np.where(a[..., 3:] >= 128, a[..., :3], 0)
+    axes = (f, f.transpose(1, 0, 2))
+
+    def dips(axis, ns):
+        e = np.log(_refit_errors(axes[axis], range(ns[0] - 3, ns[-1] + 4)) + 0.05)
+        return [e[k + 3] - min((e[k] + e[k + 1]) / 2, (e[k + 5] + e[k + 6]) / 2) for k in range(len(ns))]
+    if min(w, h) < low * least or f.min() == f.max():
+        return None
+    best = None
+    wide = range(low, int(w / least) + 1)
+    for n, dx in zip(wide, dips(0, wide)):
+        m = n * h / w
+        if dx > -dip or m < low - 1:
+            continue
+        near = range(max(low, int(m)), max(low, int(m)) + 2)
+        for k, dy in zip(near, dips(1, near)):
+            if abs(k - m) < 1 and dy <= -dip and (best is None or max(dx, dy) < best[0]):
+                best = (max(dx, dy), n, k)
+    if best is None:
+        return None
+    _, n, k = best
+    lines = sum(_refit_errors(g, [m])[0] for g, m in zip(axes, (n, k)))
+    even = [_blocks(w, w / n, 0.0), _blocks(h, h / k, 0.0)]
+    return [n, k] if lines < 0.15 * _cells_spread(f, *even) else None  # 0.24 and up for hard cells, 0.1 at most here
+
+
 def _blocks(n, s, o):
     """Start and end of every block that is at least half inside 0..n."""
     i0 = int(math.floor(-o / s)) - 1
@@ -7405,6 +7457,7 @@ def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runle
     found, when pitch_grid sees no grid, or when both give the same native size. Where they differ, pitch_grid wins
     (pitch_source "spectrum"), with walked edges when those leave under 0.4 of the even grid's colour spread (cells
     that vary or drift); on an even grid each cell takes the colour of its middle. detector "coherence" skips the check.
+    refit_size comes first (pitch_source "refit"): it settles a whole picture that was enlarged smoothly.
     An image with much detail one pixel wide is at its own size already and comes back as it is, unless a grid
     explains it all (under 2% of the colour spread left inside 12 or more cells: the ringing of a strong JPEG)."""
     old = lambda: snap_with_fallback(a, scale, offset, smax, elastic, fallback)
@@ -7419,6 +7472,15 @@ def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runle
             spread <= min(0.1, 0.02 + 0.2 * c) * total
     if scale or detector == "coherence":
         return old()
+    size = refit_size(a)
+    if size:
+        first = snap_grid(a, None, None, smax, elastic, fill=False)[1]
+        if first["native"] == size and first["scale"] != [1, 1]:
+            return old()
+        img, info = snap_grid(a, (a.shape[1] / size[0], a.shape[0] / size[1]), (0.0, 0.0), smax, bool(elastic),
+                              centre=not elastic)
+        info.update(detected=True, pitch_source="refit", coherence_scale=first["scale"])
+        return img, info
     g = pitch_grid(a, smax)
     if g:
         cells, c, even, spread, flat = fit(g)
