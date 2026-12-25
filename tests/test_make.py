@@ -1702,8 +1702,8 @@ class TestPitchSpectrum(Base):
                         ("soft", soft), ("noise", noise)):
             o, info = pxw.snap_auto(a)
             self.assertNotEqual(info.get("pitch_source"), "spectrum", name)
-            was = pxw.snap_with_fallback(a)
-            self.assertTrue(np.array_equal(o, was[0]) and info == was[1], name)
+            was = pxw.snap_with_fallback(a) if name == "noise" else (a,)  # noise has no marks to go by
+            self.assertTrue(np.array_equal(o, was[0]), name)
 
     def test_a_few_big_shapes_do_not_hide_the_grid(self):
         """The spacing of the shapes is stronger than the cells themselves; 1.48.0 stopped there and returned the
@@ -1779,6 +1779,66 @@ class TestRunLength(Base):
         o1, i1 = pxw.snap_with_fallback(a)
         self.assertTrue(np.array_equal(o0, o1))
         self.assertEqual((i1["pitch_source"], i1["scale"]), ("coherence", [6.0, 6.0]))
+
+
+class TestFinishedSprites(Base):
+    """Art at its own size comes back as it is; up to 1.48.1 the commonest run of one colour, 2 px, halved it."""
+
+    def creature(self, n=48, seed=0):
+        """Outlined blob with 2 px shading bands, eyes and legs, on transparency."""
+        r = np.random.default_rng(seed)
+        im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        ink, body, dark, lit = (30, 22, 40, 255), (92, 150, 70, 255), (52, 98, 60, 255), (176, 210, 96, 255)
+        d.ellipse([4, 8, n - 6, n - 12], fill=body, outline=ink)
+        for k in range(10, n - 14, 4):
+            x = int(r.integers(8, n // 2))
+            d.rectangle([x, k, x + int(r.integers(4, n // 3)), k + 1], fill=(dark, lit)[k // 4 % 2])
+        for x in (n // 3, n // 2 + 2):
+            d.rectangle([x, 14, x + 3, 17], fill=(240, 236, 220, 255), outline=ink)
+            d.line([x, n - 14, x - 2, n - 3], fill=ink)
+            d.line([x + 2, n - 14, x + 1, n - 3], fill=dark)
+        return np.array(im)
+
+    def test_native_sprites_come_back_unchanged(self):
+        traps = 0
+        for k in range(6):
+            for name, a in (("creature", self.creature(40 + 3 * k, k)), ("scene", drawn_scene(48, 48, k))):
+                traps += bool(pxw.runlen_pitch(a)[0])
+                o, info = pxw.snap_auto(a)
+                self.assertTrue(np.array_equal(o, a), (name, k, info))
+                self.assertEqual((info["scale"], info["pitch_source"]), ([1, 1], "none"))
+                self.assertGreater(min(info["one_px"]), 0.1)
+        self.assertGreater(traps, 5)  # there was a run length to snap to
+        save(self.creature(), self.dir / "c.png")
+        code, res = self.run_pxw("snap", "c.png", "s.png")
+        self.assertEqual((code, res["native"]), (0, [48, 48]))
+        self.assertTrue(np.array_equal(self.load("s.png"), self.creature()))
+        code, res = self.run_pxw("snap", "c.png", "s2.png", "--detector", "coherence")
+        self.assertEqual((code, res["native"]), (0, [48, 48]))
+
+    def test_an_enlargement_has_no_detail_one_pixel_wide(self):
+        for k in range(4):
+            a = self.creature(48, k)
+            self.assertGreater(min(pxw.one_px_detail(a)), 0.1)
+            for s in (2, 3, 5):
+                self.assertEqual(pxw.one_px_detail(np.repeat(np.repeat(a, s, 0), s, 1)), (0.0, 0.0))
+        self.assertEqual(pxw.one_px_detail(jittered_upscale()), (0.0, 0.0))
+        self.assertEqual(pxw.one_px_detail(np.zeros((2, 9, 4), np.uint8)), (0.0, 0.0))
+
+    def test_the_ringing_of_a_jpeg_does_not_pass_for_detail(self):
+        """A clean grid that explains the whole picture wins over marks one pixel wide."""
+        hits = 0
+        for k in range(8):
+            a = drawn_scene(48, 48, k)
+            big = Image.fromarray(np.repeat(np.repeat(a, 5, 0), 5, 1)).convert("RGB")
+            for q in (30, 40, 50):
+                buf = io.BytesIO()
+                big.save(buf, "JPEG", quality=q)
+                j = np.array(Image.open(buf).convert("RGBA"))
+                hits += min(pxw.one_px_detail(j)) > 0.1
+                self.assertEqual(pxw.snap_auto(j)[1]["native"], [48, 48], (k, q))
+        self.assertGreater(hits, 0)  # some of these do carry such marks
 
 
 # method: SLYNYRD Pixelblog (slynyrd.com), harvested 2026-12-05, written fresh from the harvest notes
