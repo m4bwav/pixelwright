@@ -32,11 +32,9 @@ Topic: Making real pixel art from AI renders and drawings (true-grid snap, palet
 
 ## Open questions
 
-- Which fixer fails least on the same real renders: pxw.py snap, Pixel Snapper, unfake or proper-pixel-art?
-  (one batch of 10 renders through each, scored by `aw.py pixel`)
-- Wandering grids: AI renders whose block size drifts across the image (26 to 32 px in one measured case) defeat
-  one global lattice; does a per-row or per-region lattice pay for its complexity?
-
+- Wandering grids: a grid bent like a warped photo (`snap` 36% exact, Pixel Art Fixer 100%) or drifting by more than a
+  cell (both 7%); does a lattice of local pitches pay for its complexity? See R-20261224-1.
+- Block colour: on the same exact grids Pixel Art Fixer's colours lie nearer the original (difference 2.0 against 2.6).
 - Does PixelLab `animate-with-text-v3` take an arbitrary non-character image directly, or through `/uploads`
   first; does it accept a palette or mask? (schemas in `api.pixellab.ai/v2/openapi.json` not read in full)
 - PixelLab USD price per generation and per-tier quotas (the pricing page renders by JavaScript; use a browser or
@@ -96,6 +94,15 @@ SEO "best AI pixel art" lists, Kling and Pixa marketing pages, OnWorks mirrors, 
 ## Findings log
 
 Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P (practice), R-T (testing).
+
+### R-20261224-1 · 2026-12-24 · Grid finders compared: pixel-bench and Pixel Art Fixer (Retro Diffusion, both MIT)
+- Source: https://github.com/Retro-Diffusion/pixel-bench (43 kinds of damage with known answers) and
+  https://github.com/Retro-Diffusion/pixel-art-fixer; read and run 2026-12-24, no code taken.
+- On 1,204 inputs from 28 images nobody tuned on, exact native size: `snap` of 1.45 27.0%, Pixel Art Fixer 88.1%, `snap`
+  of 1.46 85.4%. On an earlier 1,720: Pixel Snapper 3.6%, unfake 4.1%.
+- Adopted in 1.46.0 (C-20261224-6): a second detector, written fresh from the idea that a smooth enlargement still has
+  kinks in its slope. Answers the open question which fixer fails least.
+- Numbers and what was dropped: ai-docs/notes/2026-12-24-grid-finders-measured.md.
 
 ### R-20261222-2 · 2026-12-22 · Google's image guide: transparent PNGs from a model carry stray alpha (technique harvest)
 - Summary: Google's guide for Nano Banana 3, its first image model with a real alpha channel, says empty areas can hold alpha 1 to 5, so boxes and sheet slices should count alpha under 16 as empty, and that an RGBA file may be opaque all over. `pxw.py crop` took any alpha above 0 as sprite, so two such pixels grew a 16x21 sprite's box to 59x59. The default output is unchanged; the result now names the fault and `--floor 16` clears it.

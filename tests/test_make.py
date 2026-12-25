@@ -13,6 +13,7 @@ nothing is downloaded and no image is committed.
 
 Run from the repository root: python tests/test_make.py
 """
+import io
 import json
 import math
 import subprocess
@@ -22,7 +23,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 PXW = ROOT / "skills" / "pixelwright" / "scripts" / "pxw.py"
@@ -1585,6 +1586,88 @@ def jittered_upscale(n=40, seed=3):
     return np.dstack([img, np.full(img.shape[:2], 255, np.uint8)])
 
 
+def drawn_scene(w, h, seed=1):
+    """Native pixel art of about 12 colours: outlined, shaded ellipses and boxes on a flat ground."""
+    rng = np.random.default_rng(seed)
+    im = Image.new("RGB", (w, h), (92, 148, 196))
+    d = ImageDraw.Draw(im)
+    pal = [(196, 64, 56), (236, 168, 60), (72, 148, 76), (120, 76, 160), (208, 196, 172)]
+    for _ in range(w * h // 180):
+        x, y, a, b = int(rng.integers(w)), int(rng.integers(h)), int(rng.integers(3, 12)), int(rng.integers(3, 12))
+        c = pal[int(rng.integers(len(pal)))]
+        shape = d.ellipse if rng.random() < 0.6 else d.rectangle
+        shape([x, y, x + a, y + b], fill=c, outline=(28, 20, 36))
+        d.line([x + 2, y + 2, x + a // 2, y + 2], fill=tuple(min(255, v + 44) for v in c))
+    return np.array(im.convert("RGBA"))
+
+
+class TestPitchSpectrum(Base):
+    def test_wide_clean_upscales_keep_every_pixel(self):
+        """A 1% scale step misses the pitch of a wide image: 1.45 read a clean 4x of this sheet as 2x."""
+        a = drawn_scene(192, 128)
+        for s in (4, 6):
+            big = np.repeat(np.repeat(a, s, 0), s, 1)
+            o, info = pxw.snap_auto(big)
+            self.assertEqual(info["native"], [192, 128], s)
+            self.assertTrue(np.array_equal(o, a), s)
+            self.assertEqual(info["coherence_scale"], [2.0, 2.0])  # the fault this guards against
+
+    def test_blurred_and_compressed_upscales(self):
+        for w, h, s, q in ((64, 64, 6.4, 60), (96, 72, 5.0, 75), (48, 56, 9.3, 50)):
+            a = drawn_scene(w, h, 4)
+            buf = io.BytesIO()
+            Image.fromarray(a).convert("RGB").resize((round(w * s), round(h * s)), Image.BILINEAR).save(
+                buf, "JPEG", quality=q)
+            big = np.array(Image.open(buf).convert("RGBA"))
+            self.assertNotEqual(pxw.snap_auto(big, detector="coherence")[1]["native"], [w, h])
+            o, info = pxw.snap_auto(big)
+            self.assertEqual((info["native"], info["pitch_source"]), ([w, h], "spectrum"))
+            off = np.abs(o[..., :3].astype(int) - a[..., :3]).max(-1)
+            self.assertGreater((off < 40).mean(), 0.8)
+
+    def test_art_without_a_grid_is_left_alone(self):
+        sheet = np.zeros((192, 288, 4), np.uint8)  # native sprites on a 48 px lattice: a real period, no pixel grid
+        for k in range(24):
+            y, x = k // 6 * 48, k % 6 * 48
+            sheet[y + 6:y + 44, x + 8:x + 40] = drawn_scene(32, 38, 10 + k % 3)
+        yy, xx = np.mgrid[0:240, 0:320]
+        soft = np.dstack([128 + 90 * np.sin(xx / 23 + yy / 41), 128 + 90 * np.cos(yy / 17), 90 + xx / 3,
+                          np.full(xx.shape, 255.0)]).astype(np.uint8)
+        noise = np.random.default_rng(2).integers(0, 256, (120, 160, 4)).astype(np.uint8)
+        noise[..., 3] = 255
+        for name, a in (("scene", drawn_scene(96, 96)), ("small", drawn_scene(24, 24)), ("sheet", sheet),
+                        ("soft", soft), ("noise", noise)):
+            o, info = pxw.snap_auto(a)
+            self.assertNotEqual(info.get("pitch_source"), "spectrum", name)
+            was = pxw.snap_with_fallback(a)
+            self.assertTrue(np.array_equal(o, was[0]) and info == was[1], name)
+
+    def test_agreement_keeps_the_first_result(self):
+        big = upscale(self.sprite, 5, offset=3, bg=SKY, pad=2)
+        o, info = pxw.snap_auto(big)
+        was = pxw.snap_with_fallback(big)
+        self.assertTrue(np.array_equal(o, was[0]))
+        self.assertEqual(info, was[1])
+
+    def test_large_cells_are_not_halved(self):
+        a = drawn_scene(20, 20, 3)
+        big = np.repeat(np.repeat(a, 29, 0), 29, 1)
+        g = pxw.pitch_grid(big)
+        self.assertAlmostEqual(g["scale"][0], 29, delta=0.2)
+        self.assertAlmostEqual(g["scale"][1], 29, delta=0.2)
+
+    def test_recipe_and_command_reach_it(self):
+        a = drawn_scene(192, 128)
+        save(np.repeat(np.repeat(a, 4, 0), 4, 1), self.dir / "wide.png")
+        code, res = self.run_pxw("snap", "wide.png", "s.png")
+        self.assertEqual((code, res["native"]), (0, [192, 128]))
+        for det, native in (("auto", [192, 128]), ("coherence", [384, 256])):
+            (self.dir / "r.json").write_text(json.dumps({"id": "w", "input": "wide.png",
+                                                         "snap": {"detector": det}, "budget": 64}))
+            code, res = self.run_pxw("make", "r.json", "out", "--no-aw")
+            self.assertEqual(res["steps"]["snap"]["native"], native)
+
+
 class TestRunLength(Base):
     def test_fallback_finds_the_pitch(self):
         a = jittered_upscale()
@@ -1593,9 +1676,9 @@ class TestRunLength(Base):
         self.assertEqual((info["pitch_source"], info["runlen"]), ("runlen", [7, 7]))
         self.assertLessEqual(abs(info["native"][0] - 40), 2)
         save(a, self.dir / "j.png")
-        code, res = self.run_pxw("snap", "j.png", "s.png", "--pitch-fallback", "off")
+        code, res = self.run_pxw("snap", "j.png", "s.png", "--detector", "coherence", "--pitch-fallback", "off")
         self.assertEqual(res["native"], [a.shape[1], a.shape[0]])
-        code, res = self.run_pxw("snap", "j.png", "s.png")
+        code, res = self.run_pxw("snap", "j.png", "s.png", "--detector", "coherence")
         self.assertEqual((code, res["pitch_source"]), (0, "runlen"))
 
     def test_detected_grid_is_kept(self):

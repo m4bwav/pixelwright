@@ -14,7 +14,7 @@ current folder). Steps run in this order and each is optional.
 |---|---|---|
 | `id` | the input's file name | output names `<id>.png`, `.x4.png`, `.gpl`, `.make.json` |
 | `input` | required | the render, PixelLab frame or drawing |
-| `snap` | `{"scale": "auto"}` | `{"scale": 5.35, "offset": [3, 3]}` to force; `false` skips (native art); `"elastic"` is auto, on or off (walks drifting cell edges; auto when coherence < 0.7) |
+| `snap` | `{"scale": "auto"}` | `{"scale": 5.35, "offset": [3, 3]}` to force; `false` skips (native art); `"elastic"` is auto, on or off (walks drifting cell edges; auto when coherence < 0.7); `"detector": "coherence"` uses the first detector alone (1.45 and older), for a sprite that must stay as it was |
 | `background` | `"auto"` | the most common border colour, flood-filled from the border within `tol` 40 (OKLab x 255); `"R,G,B"`, `{"colour": ..., "tol": N, "holes": N, "fringe": F}`, `{"key": K, "ramp": [35, 90]}` (chroma key on green, magenta, blue or "R,G,B"; see bg below), or `"none"`. `holes` also clears enclosed patches of the background of N+ pixels (inside a ring or a handle, between an arm and the body; off by default, since a window that shows the sky may be meant). `fringe` F (try 2) peels up to two rings of edge pixels within F x tol of the background, the blend halo a soft render leaves; `fringe_left` is reported either way and a hint names `--fringe` when it is over 0. Skipped when the border is already transparent |
 | `fog` | none | `{"colour": "R,G,B", "amount": 0.4}`: blend toward the air colour before the palette step, which locks the result again; a far-layer or background variant. Start around 0.4 and inspect the result at native size. A high amount such as 0.8 with a sparse palette such as PICO-8 can collapse every opaque pixel to one colour; the gates still pass because the budget is only a maximum. Lower the amount or choose a palette with more steps near the air colour |
 | `palette` | none | `"pico-8"`, a `.hex`/`.txt`/`.gpl` file, `"from:a.png,b.png"`, an integer N, or `{"name": ...}` / `{"colours": N, "reduce": "merge", "merge_threshold": 0.03}` (`reduce` defaults to `median`); `"hue_gate": true` in the dict adds the gate `hue_kept` |
@@ -29,7 +29,7 @@ current folder). Steps run in this order and each is optional.
 Each step is also a command, for a quick try or a step the recipe does not cover:
 
 ```
-pxw.py snap <in> <out> [--scale S] [--offset X,Y] [--max 64] [--elastic auto|on|off]
+pxw.py snap <in> <out> [--scale S] [--offset X,Y] [--max 64] [--elastic auto|on|off] [--detector auto|coherence]
 pxw.py bg <in> <out> [--colour auto|R,G,B] [--tol 40] [--holes N]
 pxw.py bg <in> <out> --key green|magenta|blue|R,G,B [--ramp 35,90]
 pxw.py palette <in> <out> (--palette P | --colours N [--reduce median|merge] [--merge-threshold 0.03]) [--dither bayer4|fs|atkinson] [--dither-strength 0.5] [--dither-space linear] [--max-step 0.12] [--gpl pal.gpl] [--sort luma|hue|sat|val] [--hue-gate]
@@ -114,6 +114,13 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   2.6/sqrt(edges) one time in 20), means no grid (scale 1). One axis with no grid takes the other's scale only when
   that one rests on 16 or more edges. A real 16 px sprite has about 10 edges at coherence 0.94 to 0.95, just inside
   the line: do not raise it without a fixture that small (L-061).
+  A second detector then checks that answer, since hard steps vanish in a blurred or compressed enlargement and a 1%
+  scale step is too coarse for a wide one. It takes first and second colour differences along each axis, looks for
+  the frequency that repeats best over the whole length and over short windows, and keeps a pitch only when moving
+  the grid by half a cell makes the cells clearly less even (`contrast`, 0 good to 1 none). It wins only where the
+  two disagree on the native size (`pitch_source: "spectrum"`); paintings, native sprites and the lattice of a sprite
+  sheet keep the first answer. On 1,204 damaged upscales it finds the exact size of 85%, the first detector 27%.
+  Still weak: a grid bent like a warped photo, and one that drifts by more than a cell.
   Each block keeps its inner 60% and takes the most common colour at 5 bits a channel, averaged inside that bin:
   the block's own colour, not a blend of its neighbours.
 - **palette**: nearest colour in OKLab (distance follows how different colours look). Median cut is

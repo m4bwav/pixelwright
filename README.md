@@ -208,7 +208,7 @@ More on each pairing, with an example flow: [Works with](https://github.com/m4bw
 
 Built-in palettes: PICO-8 only (CC0); every other palette comes from a file, since Lospec palettes carry their own
 licences. Dithering is ordered (Bayer) only and off by default; `"space": "linear"` keeps each area's light. Grid detection is pixelwright's own (phase
-coherence over edge positions), so it works without artwright; artwright's checks are called, never copied.
+coherence over edge positions, checked by a spectrum of the colour steps), so it works without artwright; artwright's checks are called, never copied.
 
 ## Development
 

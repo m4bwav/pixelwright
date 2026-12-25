@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261224-6 · 2026-12-24 · `snap` finds the grid of blurred, compressed and wide upscales (1.46.0)
+- because: R-20261224-1. On 1,204 damaged upscales with a known answer `snap` found the exact native size of 27%; a clean 4x or 6x enlargement of a 192 px wide sheet already read as 2x, because the scale search moves in steps of 1%.
+- files: skills/pixelwright/scripts/pxw.py (`pitch_grid`, `snap_auto`, `_grid_cuts`; `snap`, `make` and `items` use them), tests/test_make.py (TestPitchSpectrum), pixelwright-make SKILL.md and references/recipe.md, README.md, RESEARCH.md, version fields
+- **Output changes** where the new detector sees a clear grid and disagrees with the old one on the native size; the summary then says `pitch_source: "spectrum"`. Everything else is byte-identical. `--detector coherence` (recipe `snap.detector`) gives the old result.
+- Measured: 85.4% exact on images never tuned on, against 88.1% for the best open fixer. Of 12 raw model renders 5 changed, 4 for the better and 1 slightly worse. Of 254 images without a grid, 253 stay as they were. A 1024 px render takes about 0.7 s longer. Numbers: ai-docs/notes/2026-12-24-grid-finders-measured.md.
+- Still weak: a grid bent like a warped photo and blocks of uneven size.
+
 ### C-20261224-5 · 2026-12-24 · `items`: one generated sheet of things to a sprite each (1.45.0)
 - because: gap 5 of ai-docs/notes/2026-12-24-retro-diffusion-public-posts-harvest.md. `anim --sheet` cuts frames of one subject and `dirs` views of one; nothing cut a sheet of different things.
 - files: skills/pixelwright/scripts/pxw.py (`item_cells`, `items_alike`, `cmd_items`), tests/test_make.py (TestItems), pixelwright-make SKILL.md and references/recipe.md, README.md, version fields

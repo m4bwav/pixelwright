@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.45.0"
+VERSION = "1.46.0"
 
 try:
     import numpy as np
@@ -6727,6 +6727,120 @@ def detect_scale(e, smax):
     return float(s), float(o), float(c)
 
 
+def _line_strength(p, fr):
+    """How strongly a profile repeats at each frequency (cycles per pixel): the windowed spectrum over the
+    profile's own energy, so a few random edges score near 1 and N evenly spaced ones near sqrt(N)."""
+    n = len(p)
+    w = np.hanning(n + 2)[1:-1]
+    q = p * w
+    q = q - w * (q.sum() / w.sum())
+    s = np.abs(np.fft.rfft(q, 8 * n))
+    x = fr * 8 * n
+    i = np.minimum(x.astype(int), len(s) - 2)
+    return (s[i] * (1 - (x - i)) + s[i + 1] * (x - i)) / math.sqrt((q * q).sum() + 1e-12)
+
+
+def _phase_spread(f, s, phases):
+    """Spread of the colours inside segments of length s along axis 1, per starting offset (rows subsampled)."""
+    n = f.shape[1]
+    f = f[::max(1, f.shape[0] // 160)]
+    zero = np.zeros((f.shape[0], 1, f.shape[2]))
+    c = np.concatenate([zero, np.cumsum(f, axis=1)], axis=1)
+    c2 = np.concatenate([zero, np.cumsum(f * f, axis=1)], axis=1)
+    v = []
+    for o in phases:
+        e = np.unique(np.round(np.arange(o, n + 1e-6, s)).astype(int))
+        e = e[(e >= 0) & (e <= n)]
+        if len(e) < 3:
+            v.append(np.nan)
+            continue
+        size = np.diff(e)
+        m, q = np.diff(c[:, e], axis=1), np.diff(c2[:, e], axis=1)
+        v.append(float(np.maximum(q - m * m / size[None, :, None], 0).sum() / size.sum()))
+    return np.array(v)
+
+
+def _contrast(f, s, phases=None):
+    """(contrast, best offset) of a pitch along axis 1: the spread inside its cells at the best offset over the worst.
+    On the true pitch cells are flat and cells moved by half a pixel are not (0 to about 0.7, blur included); at a
+    multiple of it, on a painting or on the lattice of a sprite sheet the offset makes no difference (about 0.75 to 1)."""
+    phases = phases or int(min(max(8, round(s)), 32))
+    o = np.arange(phases) * s / phases
+    v = _phase_spread(f, s, o)
+    if not np.isfinite(v).all() or v.max() <= 0:
+        return 1.0, 0.0
+    k = int(v.argmin())
+    return float(v[k] / v.max()), float(o[k])
+
+
+def pitch_grid(a, smax=64, tol=12, cap=64):
+    """Pitch of a blurred, compressed, sharpened or wide upscale, where one coherence over hard edges fails: first
+    and second colour differences along each axis (a smooth enlargement has no steps, only kinks) scored for every
+    frequency over the whole length and over short overlapping windows (a drifting grid), both axes together; the
+    candidate with the best strength x (1 - contrast) wins. {scale, offset, contrast} per axis, or None."""
+    h, w = a.shape[:2]
+    top = min(smax, min(h, w) / 4)
+    if top < 2:
+        return None
+    rgb = np.where(a[..., 3:] >= 128, a[..., :3], 0).astype(np.float64)
+    f = np.dstack([rgb, np.where(a[..., 3] >= 128, 255.0, 0.0)]) if (a[..., 3] < 128).any() else rgb
+    axes = [f, f.transpose(1, 0, 2)]
+    n = max(h, w)
+    fr = np.arange(1 / top, 0.5 + 1e-9, 1 / (8 * n))
+    score = []
+    for g in axes:
+        d = np.diff(g, axis=1)
+        t = np.zeros(len(fr))
+        for e in (np.abs(d).max(axis=2), np.abs(np.diff(d, axis=1)).max(axis=2)):
+            p = np.zeros(g.shape[1])
+            p[1:1 + e.shape[1]] = np.clip(e - tol, 0, cap).mean(axis=0)
+            if not p.any():
+                continue
+            t += _line_strength(p, fr)
+            m = len(p) // 3
+            z = [_line_strength(p[i:i + m], fr) for i in np.linspace(0, len(p) - m, 5).astype(int)]
+            t += np.where(fr * m >= 3, np.sqrt(np.mean(np.square(z), axis=0)), 0)
+        score.append(t)
+    both = score[0] + score[1]
+    if both.max() <= 0:
+        return None
+    best = None
+    left = both.copy()
+    for _ in range(6):
+        k = int(np.argmax(left))
+        if left[k] <= 0:
+            break
+        c = [_contrast(g, 1 / fr[k])[0] for g in axes]
+        v = both[k] * (1 - math.sqrt(c[0] * c[1]))
+        if best is None or v > best[0]:
+            best = (v, k)
+        left[np.abs(fr - fr[k]) <= max(0.04 * fr[k], 1.5 / n)] = 0
+    k = best[1]
+    flat = [_contrast(g, 1 / fr[k])[0] for g in axes]
+    for m in (4, 3, 2):  # half or a third of the true pitch fits just as well; a multiple of it does not
+        if m / fr[k] <= top:
+            j = int(np.argmin(np.abs(fr - fr[k] / m)))
+            j = max(range(max(0, j - 3), min(len(fr), j + 4)), key=lambda i: both[i])
+            if all(_contrast(g, 1 / fr[j])[0] <= c + 0.1 * (1 - c) for g, c in zip(axes, flat)):
+                k = j
+                break
+    near = np.flatnonzero(np.abs(fr - fr[k]) <= 0.04 * fr[k])
+    res = dict(scale=[], offset=[], contrast=[])
+    for g, t in zip(axes, score):
+        j = int(near[np.argmax(t[near])])
+        own = int(np.argmax(np.where((fr >= fr[k] / 2.3) & (fr <= fr[k] * 2.3), t, 0)))
+        if t[own] > 1.6 * t[j] and _contrast(g, 1 / fr[own])[0] < _contrast(g, 1 / fr[j])[0]:
+            j = own  # not square: this axis has a clear pitch of its own
+        s, size = 1 / fr[j], g.shape[1]
+        c, o = _contrast(g, s, 32)
+        whole = size / round(size / s)  # a full canvas: a whole number of cells from the first pixel on
+        c0, o0 = _contrast(g, whole, 32)
+        if abs(whole / s - 1) < 0.02 and min(o0, whole - o0) <= whole / 8 and c0 <= c + 0.02:
+            s, o, c = whole, 0.0, c0
+        res["scale"].append(float(s)); res["offset"].append(float(o)); res["contrast"].append(float(c))
+    return res
+
+
 def _blocks(n, s, o):
     """Start and end of every block that is at least half inside 0..n."""
     i0 = int(math.floor(-o / s)) - 1
@@ -6778,14 +6892,25 @@ def _walk_cuts(p, step, reach=0.35, floor=0.5, start=0, end=None):
     return [(float(c0), float(c1)) for c0, c1 in zip(cuts, cuts[1:])]
 
 
-def snap_grid(a, scale=None, offset=None, smax=64, elastic=None):
+def _grid_cuts(a, sx, sy, ox, oy, elastic):
+    """Cell edges per axis: evenly spaced, or walked to the strongest boundaries inside the even grid's span."""
+    h, w = a.shape[:2]
+    ux, uy = _blocks(w, sx, ox), _blocks(h, sy, oy)
+    if not elastic:
+        return ux, uy
+    return (_walk_cuts(_cut_profile(a, 1), sx, start=max(0, int(round(ux[0][0]))), end=min(w, int(round(ux[-1][1])))),
+            _walk_cuts(_cut_profile(a, 0), sy, start=max(0, int(round(uy[0][0]))), end=min(h, int(round(uy[-1][1])))))
+
+
+def snap_grid(a, scale=None, offset=None, smax=64, elastic=None, fill=True):
     """One pixel per block: the most common colour (5 bits a channel, alpha above or below half) in the block's
     inner 60%, averaged inside that winning bin. Never a plain average, which makes blend colours. elastic: True
     walks every cell edge to the strongest boundary near its place (_walk_cuts), False keeps one uniform grid, None
-    (auto) walks when the detected grid is weak (either axis coherence under 0.7) and the scale is over 2."""
+    (auto) walks when the detected grid is weak (either axis coherence under 0.7) and the scale is over 2. scale may
+    be one number or (x, y); fill=False reports the grid only (the image comes back None)."""
     h, w = a.shape[:2]
     if scale:
-        sx = sy = float(scale)
+        sx, sy = (float(v) for v in (scale if isinstance(scale, (tuple, list)) else (scale, scale)))
         ox, oy = (offset or (0, 0))
         cx = cy = None
     else:
@@ -6801,12 +6926,9 @@ def snap_grid(a, scale=None, offset=None, smax=64, elastic=None):
         return a.copy(), dict(scale=[1, 1], offset=[0, 0], native=[w, h], uniform_blocks=1.0, detected=not scale)
     if elastic is None:
         elastic = cx is not None and cy is not None and min(cx, cy) < 0.7 and min(sx, sy) > 2
-    if elastic:
-        ux, uy = _blocks(w, sx, ox), _blocks(h, sy, oy)
-        xs = _walk_cuts(_cut_profile(a, 1), sx, start=max(0, int(round(ux[0][0]))), end=min(w, int(round(ux[-1][1]))))
-        ys = _walk_cuts(_cut_profile(a, 0), sy, start=max(0, int(round(uy[0][0]))), end=min(h, int(round(uy[-1][1]))))
-    else:
-        xs, ys = _blocks(w, sx, ox), _blocks(h, sy, oy)
+    xs, ys = _grid_cuts(a, sx, sy, ox, oy, elastic)
+    if not fill:
+        return None, dict(scale=[round(sx, 3), round(sy, 3)], native=[len(xs), len(ys)])
     o = np.zeros((len(ys), len(xs), 4), np.uint8)
     uniform = 0
     for j, (y0, y1) in enumerate(ys):
@@ -6883,6 +7005,56 @@ def snap_with_fallback(a, scale=None, offset=None, smax=64, elastic=None, fallba
         if any(abs(r - k) <= 0.15 * k for k in (2, 3)):
             info.setdefault("warnings", []).append(
                 f"harmonic: coherence scale {s} and run length {pitch} differ by about {round(r)}x; kept {s}")
+    return img, info
+
+
+def grid_limit(cells):
+    """Highest contrast that still counts as a grid. With many cells 95% of right finds sit at or under 0.67 and
+    paintings mostly over 0.75; over a few cells a native sprite reaches 0.4 by chance, so the limit falls with the
+    count, and under 12 cells pitch_grid never overrules the first detector."""
+    return 0.0 if cells < 12 else min(0.72, 0.2 + 0.016 * cells)
+
+
+def _cells_spread(a, xs, ys):
+    """Colour spread left inside the cells of a grid, both axes: how well a set of cuts fits the blocks."""
+    t = 0.0
+    for f, cuts in ((a[..., :3].astype(np.float64), xs), (a[..., :3].astype(np.float64).transpose(1, 0, 2), ys)):
+        e = np.unique(np.round([cuts[0][0]] + [c for _, c in cuts]).astype(int).clip(0, f.shape[1]))
+        f = f[::max(1, f.shape[0] // 160)]
+        size = np.maximum(np.diff(e), 1)
+        m, q = np.add.reduceat(f, e[:-1], axis=1), np.add.reduceat(f * f, e[:-1], axis=1)
+        if e[-1] < f.shape[1]:  # reduceat runs the last cell to the end of the row
+            m[:, -1], q[:, -1] = f[:, e[-2]:e[-1]].sum(axis=1), (f * f)[:, e[-2]:e[-1]].sum(axis=1)
+        t += float(np.maximum(q - m * m / size[None, :, None], 0).sum() / size.sum() / len(f))
+    return t
+
+
+# harvestwright: rd-pixel-bench https://github.com/Retro-Diffusion/pixel-bench tier - 2026-12-24 (MIT; the benchmark showed the miss, the detector is written fresh)
+def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runlen", detector="auto"):
+    """snap_with_fallback, checked by pitch_grid. The old result stands, byte for byte, when no scale had to be
+    found, when pitch_grid sees no grid, or when both give the same native size. Where they differ, pitch_grid wins
+    (pitch_source "spectrum"), with walked edges when those leave under 0.4 of the even grid's colour spread (cells
+    that vary or drift). detector "coherence" skips the check."""
+    old = lambda: snap_with_fallback(a, scale, offset, smax, elastic, fallback)
+    g = None if scale or detector == "coherence" else pitch_grid(a, smax)
+    c = math.sqrt(g["contrast"][0] * g["contrast"][1]) if g else 1.0
+    if g is None or c > grid_limit(min(a.shape[1] / g["scale"][0], a.shape[0] / g["scale"][1])):
+        return old()
+    seen = np.where(a[..., 3:] >= 128, a[..., :3], 0)
+    even = _grid_cuts(a, *g["scale"], *g["offset"], False)
+    spread, total = _cells_spread(seen, *even), 2 * float(seen.reshape(-1, 3).astype(np.float64).var(axis=0).sum())
+    if spread > min(0.1, 0.02 + 0.2 * c) * total:  # drawings inside the cells: the lattice of a sheet, not pixels
+        return old()
+    walk = bool(elastic)
+    if elastic is None and min(g["scale"]) > 2:
+        walk = _cells_spread(seen, *_grid_cuts(a, *g["scale"], *g["offset"], True)) < 0.4 * spread
+    xs, ys = _grid_cuts(a, *g["scale"], *g["offset"], True) if walk else even
+    first = snap_grid(a, None, None, smax, elastic, fill=False)[1]
+    if first["native"] == [len(xs), len(ys)] and first["scale"] != [1, 1]:
+        return old()
+    img, info = snap_grid(a, tuple(g["scale"]), tuple(g["offset"]), smax, walk)
+    info.update(detected=True, pitch_source="spectrum", contrast=[round(c, 3) for c in g["contrast"]],
+                coherence_scale=first["scale"])
     return img, info
 
 
@@ -7635,8 +7807,8 @@ def run_make(rec, root, outdir, use_aw=True):
     sn = rec.get("snap", {"scale": "auto"})
     if sn is not False:
         sc = sn.get("scale", "auto")
-        a, steps["snap"] = snap_grid(a, None if sc == "auto" else sc, sn.get("offset"), sn.get("max", 64),
-                                   ELASTIC[sn.get("elastic", "auto")])
+        a, steps["snap"] = snap_auto(a, None if sc == "auto" else sc, sn.get("offset"), sn.get("max", 64),
+                                     ELASTIC[sn.get("elastic", "auto")], "off", sn.get("detector", "auto"))
     bg = rec.get("background", "auto")
     if isinstance(bg, dict) and bg.get("key"):
         a, steps["background"] = chroma_key(a, bg["key"], bg.get("ramp"))
@@ -7761,7 +7933,7 @@ ELASTIC = {"auto": None, "on": True, "off": False, None: None, True: True, False
 def cmd_snap(a):
     need_deps()
     off = [float(v) for v in a.offset.split(",")] if a.offset else None
-    img, info = snap_with_fallback(load_u8(a.input), a.scale, off, a.max, ELASTIC[a.elastic], a.pitch_fallback)
+    img, info = snap_auto(load_u8(a.input), a.scale, off, a.max, ELASTIC[a.elastic], a.pitch_fallback, a.detector)
     save_u8(img, a.out)
     out(dict(ok=True, out=a.out, **info))
 
@@ -10521,7 +10693,7 @@ def cmd_items(a):
         out(dict(ok=False, error=f"--names takes {r * c} different file names, in reading order"), 2)
     if a.size and not re.fullmatch(r"[1-9]\d*[xX][1-9]\d*", a.size):
         out(dict(ok=False, error=f"--size takes WIDTHxHEIGHT, e.g. 32x32, got {a.size!r}"), 2)
-    before, snap = snap_with_fallback(load_u8(a.input), a.scale)
+    before, snap = snap_auto(load_u8(a.input), a.scale)
     img, bg = remove_background(before, a.colour, a.tol, a.holes or 0, a.fringe or 0)
     keyed = bg["colour"] is not None and float(np.hypot(*oklab(np.array(bg["colour"], np.uint8))[1:])) >= 0.1
     if keyed and (a.holes is None or a.fringe is None):  # nobody paints in the key colour; on white it may be an egg
@@ -12770,6 +12942,9 @@ def main(argv=None):
     c.add_argument("--max", type=int, default=64)
     c.add_argument("--elastic", default="auto", choices=["auto", "on", "off"],
                    help="walk each cell edge to the nearest strong boundary (auto: when either axis coherence < 0.7)")
+    c.add_argument("--detector", default="auto", choices=["auto", "coherence"],
+                   help="auto also checks for blurred, compressed, wide or drifting grids; coherence is the detector "
+                        "of 1.45 and older alone")
     c.add_argument("--pitch-fallback", default="runlen", choices=["runlen", "off"],
                    help="no grid found: snap at the modal same-colour run length (elastic); off keeps the image")
     c.set_defaults(fn=cmd_snap)
