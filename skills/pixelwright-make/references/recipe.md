@@ -156,7 +156,8 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
 - **halo**: a cut-out made elsewhere may keep its old background as a blend in the edge pixels. `halo` tests the edge
   for white, grey, green, magenta and blue (or `--colour`), names the best match and exits 1 when at least a fifth of the
   edge carries it. `--view` shows the sprite on black, white and magenta with those pixels marked; `--fix` drops them,
-  one pass (a second pass eats into the sprite). A black background cannot be told from a dark outline. When you still
+  one pass (a second pass eats into the sprite), and exits 1 when `share_after` is still over the limit.
+  It sees a rim one pixel wide: snap a big cut-out to native size first. A black background cannot be told from a dark outline. When you still
   have the uncut render, `bg --fringe 2` is the better repair.
 - **motion**: `regions` lists where a strip changes (box, pixels, on how many steps), `strays` the specks of up to 3 px
   that a contact sheet hides, and the picture shows how often each pixel changes. `--still` boxes fail when anything in

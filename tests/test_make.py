@@ -2789,6 +2789,15 @@ class TestHalo(Base):
         self.assertFalse((gone & ~ring).any())
         self.assertGreater(gone.sum(), 0.95 * ring.sum())
         self.assertLess(res["share_after"], pxw.HALO_SHARE)
+        self.assertTrue(res["ok"])
+        yy, xx = np.mgrid[0:32, 0:32]
+        d = np.hypot(yy - 15.5, xx - 15.5)
+        thick = self.cut(None)
+        thick[(d <= 13) & (d > 11.8), :3] = (202, 146, 156)  # in places two pixels thick: one pass leaves the inner one
+        save(thick, self.dir / "t.png")
+        code, res = self.run_pxw("halo", "t.png", "--fix", "f.png")
+        self.assertEqual((code, res["ok"]), (1, False), res)
+        self.assertGreaterEqual(res["share_after"], pxw.HALO_SHARE)
         v = self.load("v.png")
         self.assertEqual(v.shape[:2], (32 * 8, 32 * 4 * 8))
         self.assertEqual([v[0, x, :3].tolist() for x in (0, 256, 512)], [[0, 0, 0], [255, 255, 255], [255, 0, 255]])

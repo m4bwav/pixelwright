@@ -9240,8 +9240,9 @@ def cmd_halo(a):
         if found:
             b[hit] = 0
         save_u8(b, a.fix)
-        res.update(fixed=a.fix, share_after=halo_check(b, colours)[3][name])
-    out(res, 0 if not found or a.fix else 1)
+        after = halo_check(b, colours)[3][name]
+        res.update(ok=after < HALO_SHARE, fixed=a.fix, share_after=after)  # the verdict is on the file just written
+    out(res, 0 if res["ok"] else 1)
 
 
 def _regions8(m):
