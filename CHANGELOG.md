@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-10 · 2026-12-25 · `uikit`: one template cuts every interface sheet of a layout (1.51.0)
+- because: work queue, item 5. `nineslice` checks one panel and `items` needs an even grid, so a sheet of panels, buttons and icons had to be cut by hand for every skin.
+- files: skills/pixelwright/scripts/pxw.py (`cmd_uikit`, `_kit_template`, `_kit_propose`, `_kit_look`), tests/test_make.py (TestUIKit), pixelwright-make SKILL.md and references/recipe.md (UI kits), README.md, version fields
+- Shapes go whole to the rectangle that holds most of them, states of a part share one canvas, and `kit.json` holds rectangle, offset and margins for the engine. It fails on empty parts, joined or loose shapes, too much overhang and uneven states, and hints at states that look alike. `--propose` writes a first template from a sheet.
+- Measured on 5 generated sheets, three styles of one 16-part layout: a plain cut slices through 2 to 6 parts on every sheet, `uikit` through none. Numbers: ai-docs/notes/2026-12-25-ui-kit-measured.md. No existing command changes its output.
+
 ### C-20261225-9 · 2026-12-25 · `halo`, `tilecheck` and `tilevary --keep-colours` (1.50.1)
 - because: three known faults (work queue, item 4). `halo` missed an even rim two pixels wide, `tilecheck` called a seam on almost flat tiles that wrap, and a tile repainted by a real edit model brought a slightly different ground with it.
 - files: skills/pixelwright/scripts/pxw.py (`halo_check`, `_wide_halo_hits`, `tile_faults`, `_seam_shows`, `cmd_tilevary`, `_repainted`), tests/test_make.py, pixelwright-make references/recipe.md, version fields
