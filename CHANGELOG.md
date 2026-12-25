@@ -6,7 +6,7 @@ Entry shape: see the line under the newest entries.
 
 ### C-20261225-4 · 2026-12-25 · `snap` finds the grid behind a few big shapes (1.48.1)
 - because: a simple 48 px sprite, enlarged 6.4 times and compressed, came back as 6 x 6 cells. The distance between its shapes repeats more strongly than its pixels, that spacing won the search, and the limit of 12 cells then threw it away without a second look.
-- files: skills/pixelwright/scripts/pxw.py (`snap_auto`), tests/test_make.py, version fields
+- files: skills/pixelwright/scripts/pxw.py (`snap_auto`), tests/test_make.py, LEARNINGS.md (L-111, second case), version fields
 - **Output changes** only where the best spacing leaves under 12 cells and those cells hold drawings: `snap` now looks again among finer ones and takes a clear grid from 3 px a cell up. Below that a native sprite's own rhythm passes too.
 - Measured on 900 smooth enlargements of simple drawn sprites: exact size 64% to 73% at 32 px, 46% to 60% at 48 px, 35% to 49% at 64 px. The 2,924 benchmark images score as before, 12 raw renders and 254 pictures without a grid too; one of 570 small crops of paintings is newly misread.
 
