@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-12 · 2026-12-25 · `swap --step` finds ramps by which colours touch (1.53.0)
+- because: work queue, item 10. By hue and chroma alone the next step was right in 58% of cases on drawn sprites with known ramps: gold stepped into skin, a red robe too.
+- files: skills/pixelwright/scripts/pxw.py (`colour_touches`, `touch_step`, `_swap_shade`), tests/test_make.py, pixelwright-make SKILL.md and references/recipe.md, version fields
+- **Output changes** for `swap --step` without `--palette`: colours that border on each other in the sprite count as one ramp, and a step is taken only when the way back leads to the same colour. 94% right on 200 sprites not used for tuning. The ends of ramps stay, so fewer pixels change. A folder's frames share one set of steps. The output lists them as `steps`. `--by colour` gives the old result.
+- pixelwright-make names the order for `dirs --names` when the figures of a 3 x 3 sheet face the centre.
+- Measured and dropped: colours and mood from a reference picture (item 7), clean-edge rotation (item 9). Numbers: ai-docs/notes/2026-12-25-mood-measured.md, 2026-12-25-rotation-measured.md and 2026-12-25-touching-ramps-measured.md.
+
 ### C-20261225-11 · 2026-12-25 · `hextile`: hexagon tiles exact to the pixel (1.52.0)
 - because: work queue, item 6. A hexagon drawn as a polygon leaves 0.6 to 2.4% of the plane uncovered, and a texture cut into one shows its outline.
 - files: skills/pixelwright/scripts/pxw.py (`cmd_hextile`, `hex_mask`, `hex_ground`, `hex_lay`, `hex_check`), tests/test_make.py (TestHexTile), pixelwright-make SKILL.md and references/recipe.md (Hexagon tiles), README.md, version fields
