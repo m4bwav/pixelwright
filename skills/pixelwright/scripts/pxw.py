@@ -73,6 +73,7 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   clean   <in.png> <out.png> [--alpha 128] [--orphans] [--thin] [--corners|--square-lines] [--outline auto|selective|R,G,B]
   swap    <in> <out> (--map map.json | --from a.gpl --to b.gpl)  recolour variants; every colour must be mapped
   crop    <in.png> <out.png> [--pad 0] [--size pow2|WxH] [--anchor bottom|centre]
+  items   <sheet.png> <outdir> --sheet 4x4 [--names a,b,..] [--size WxH]   one generated sheet of things, a sprite each
   tile    <in.png> <out.png> [--band N]                     make a tile wrap, with no new colours
   tilecheck <base.png> [variants...] [--feature F...] [--ring N] [--strict]  seam, border ring, baked light, bold
                                                              spot; variants: ring, colours, drift, every pair's edge
@@ -182,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.44.0"
+VERSION = "1.45.0"
 
 try:
     import numpy as np
@@ -9239,8 +9240,9 @@ def cmd_halo(a):
         if found:
             b[hit] = 0
         save_u8(b, a.fix)
-        res.update(fixed=a.fix, share_after=halo_check(b, colours)[3][name])
-    out(res, 0 if not found or a.fix else 1)
+        after = halo_check(b, colours)[3][name]
+        res.update(ok=after < HALO_SHARE, fixed=a.fix, share_after=after)  # the verdict is on the file just written
+    out(res, 0 if res["ok"] else 1)
 
 
 def _regions8(m):
@@ -10443,6 +10445,147 @@ def _cell_shape(mask):
         return None
     box = mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
     return np.array(Image.fromarray((box * 255).astype(np.uint8)).resize((16, 16), Image.NEAREST)) > 127
+
+
+ITEM_SMALL = 0.25  # of a typical item's area: a smaller piece (a spark, a drop) goes with the item it is nearest to
+ITEM_OFF = 0.4  # of a cell: an item this far from its cell's centre says that the sheet is not the grid it was called
+
+ITEM_ALIKE = (0.85, 0.11)  # least shared outline, most mean colour distance (OKLab) of two pictures of one thing
+
+
+def item_cells(fg, r, c):
+    """Which cell of an r x c sheet each drawn pixel belongs to (-1: none), keeping every connected piece whole: a
+    big piece goes to the cell its box centre is in, a small one with the nearest big piece. A straight cut, even
+    along the gutters, slices items that lean out of their row. Also the pieces, as (cell, box, big)."""
+    h, w = fg.shape
+    own = np.full((h, w), -1)
+    found = _regions8(fg)
+    if not found:
+        return own, []
+    typical = float(np.median([f[0] for f in found[:r * c]]))
+    big, pieces = [], []
+
+    def at(y, x):
+        return min(r - 1, int(y * r / h)) * c + min(c - 1, int(x * c / w))
+
+    for n, (x0, y0, x1, y1), ys, xs in found:  # largest first, so the big ones are placed before the small ones
+        cell = at((y0 + y1) / 2, (x0 + x1) / 2)
+        if n >= ITEM_SMALL * typical:
+            big.append((cell, ys, xs))
+        elif big:
+            near = [np.min(np.hypot(by[:, None] - ys[None], bx[:, None] - xs[None])) for _, by, bx in big]
+            k = int(np.argmin(near))
+            if near[k] <= min(h / r, w / c) / 4:
+                cell = big[k][0]
+        own[ys, xs] = cell
+        pieces.append((cell, [int(v) for v in (x0, y0, x1, y1)], n >= ITEM_SMALL * typical))
+    return own, pieces
+
+
+def _item_look(p):
+    """An item's box scaled to 16x16 as (mask, OKLab), to compare two items of different size."""
+    ys, xs = np.nonzero(p[..., 3])
+    box = p[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    q = np.array(Image.fromarray(box, "RGBA").resize((16, 16), Image.NEAREST))
+    return q[..., 3] > 0, oklab(q[..., :3])
+
+
+def items_alike(p, q):
+    """Do two items show the same thing (or its mirror)? About one size, one outline, the same colours in the same
+    places."""
+    if any(abs(u - v) > max(1, 0.15 * max(u, v)) for u, v in zip(p.shape[:2], q.shape[:2])):
+        return False
+    (m, x), (t, y) = _item_look(p), _item_look(q)
+    for f in (slice(None), slice(None, None, -1)):
+        u, v = t[:, f], y[:, f]
+        both = m & u
+        if both.sum() >= ITEM_ALIKE[0] * (m | u).sum() \
+                and np.linalg.norm(x[both] - v[both], axis=1).mean() <= ITEM_ALIKE[1]:
+            return True
+    return False
+
+
+def cmd_items(a):
+    """One generated sheet of R x C separate things (icons, props, food) to one sprite each: ONE pixel grid and ONE
+    palette for the whole sheet, every item whole, all on the same canvas, and a gate per cell. Cutting first and
+    snapping each cell gives every item its own pixel size."""
+    need_deps()
+    try:
+        r, c = (int(v) for v in a.sheet.lower().split("x"))
+        assert r > 0 and c > 0
+    except (ValueError, AssertionError):
+        out(dict(ok=False, error=f"--sheet takes ROWSxCOLS, e.g. 4x4, got {a.sheet!r}"), 2)
+    names = [x.strip() for x in a.names.split(",")] if a.names else [f"{i + 1:02d}" for i in range(r * c)]
+    if len(names) != r * c or len({x.lower() for x in names}) != len(names) \
+            or any(not re.fullmatch(r"[^\W_][\w .-]*", x) for x in names):
+        out(dict(ok=False, error=f"--names takes {r * c} different file names, in reading order"), 2)
+    if a.size and not re.fullmatch(r"[1-9]\d*[xX][1-9]\d*", a.size):
+        out(dict(ok=False, error=f"--size takes WIDTHxHEIGHT, e.g. 32x32, got {a.size!r}"), 2)
+    before, snap = snap_with_fallback(load_u8(a.input), a.scale)
+    img, bg = remove_background(before, a.colour, a.tol, a.holes or 0, a.fringe or 0)
+    keyed = bg["colour"] is not None and float(np.hypot(*oklab(np.array(bg["colour"], np.uint8))[1:])) >= 0.1
+    if keyed and (a.holes is None or a.fringe is None):  # nobody paints in the key colour; on white it may be an egg
+        img, bg = remove_background(before, a.colour, a.tol, 1 if a.holes is None else a.holes,
+                                    2 if a.fringe is None else a.fringe)
+    img = binary_alpha(img)
+    fg = img[..., 3] > 0
+    if not fg.any():
+        fail("nothing left after the background was cleared; name it with --colour or lower --tol")
+    own, pieces = item_cells(fg, r, c)
+    inside = set()
+    if bg["colour"] is not None and not a.holes:
+        near = fg & (np.linalg.norm(oklab(img[..., :3]) - oklab(np.array(bg["colour"], np.uint8)), axis=2) * 255 <= a.tol / 4)
+        inside = {int(own[ys[0], xs[0]]) for n, _, ys, xs in _regions8(near) if n >= 3}
+    pal = load_palette(a.palette) if a.palette else reduce_colours(img[fg][:, :3], a.colours)
+    img = quantise(img, pal)  # no lone-pixel clean-up: at this size a lone pixel is a seed, a rivet or a key's eye
+    h, w = fg.shape
+    cells, cut, off, joined, several = {}, [], [], [], []
+    for i, name in enumerate(names):
+        mine = [(b, big) for cell, b, big in pieces if cell == i]
+        if not mine:
+            continue
+        x0, y0 = min(b[0] for b, _ in mine), min(b[1] for b, _ in mine)
+        x1, y1 = max(b[2] for b, _ in mine), max(b[3] for b, _ in mine)
+        part = img[y0:y1, x0:x1].copy()
+        part[own[y0:y1, x0:x1] != i] = 0
+        cells[name] = part
+        if x0 == 0 or y0 == 0 or x1 == w or y1 == h:
+            cut.append(name)
+        dy, dx = (y0 + y1) / 2 * r / h - i // c - 0.5, (x0 + x1) / 2 * c / w - i % c - 0.5
+        if max(abs(dy), abs(dx)) > ITEM_OFF:
+            off.append(name)
+        if any(sum(b[0] <= (k % c + 0.5) * w / c < b[2] and b[1] <= (k // c + 0.5) * h / r < b[3]
+                   for k in range(r * c)) > 1 for b, _ in mine):
+            joined.append(name)
+        if sum(big for _, big in mine) > 1:
+            several.append(name)
+    if a.size:
+        W, H = (int(v) for v in a.size.lower().split("x"))
+    else:
+        W, H = max(p.shape[1] for p in cells.values()), max(p.shape[0] for p in cells.values())
+    too_big = [n for n, p in cells.items() if p.shape[1] > W or p.shape[0] > H]
+    keys = list(cells)
+    twins = [[x, y] for i, x in enumerate(keys) for y in keys[i + 1:] if items_alike(cells[x], cells[y])]
+    outdir = Path(a.outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    board, files = np.zeros((r * H, c * W, 4), np.uint8), {}
+    for i, name in enumerate(names):
+        if name in cells and name not in too_big:
+            one = tight_crop(cells[name], 0, f"{W}x{H}", a.anchor)[0]
+            board[i // c * H:(i // c + 1) * H, i % c * W:(i % c + 1) * W] = one
+            save_u8(one, outdir / f"{name}.png")
+            files[name] = (outdir / f"{name}.png").as_posix()
+    save_u8(board, outdir / "_sheet.png")
+    write_gpl(opaque_colours(board), outdir / "_palette.gpl", Path(a.input).stem)
+    missing = [n for n in names if n not in cells]
+    ok = not (missing or cut or off or joined or too_big)
+    out(dict(ok=ok, canvas=[W, H], scale=snap["scale"], colours=int(len(opaque_colours(board))),
+             background=bg["colour"], gaps_cleared=bg.get("enclosed_cleared", 0), items=files, missing=missing, cut_off=cut, off_grid=off,
+             joined=joined, too_big=too_big, several_pieces=several, alike=twins,
+             background_inside=[n for i, n in enumerate(names) if i in inside], sheet=(outdir / "_sheet.png").as_posix(),
+             note="several_pieces, alike and background_inside are for your eye: a pair of boots is two pieces, two "
+                  "swords may be meant, and an egg is as white as the paper (--holes 1 cuts such patches out). The "
+                  "gate cannot tell what an item is"), 0 if ok else 1)
 
 
 def cmd_dirs(a):
@@ -12937,6 +13080,23 @@ def main(argv=None):
     c.add_argument("--bg", help="hex background (default: the top-left pixel)")
     c.add_argument("--tol", type=int, default=40)
     c.set_defaults(fn=cmd_dirs)
+    c = sub.add_parser("items", help="cut one generated sheet of separate things into a sprite each: one pixel grid, one palette, gated")
+    c.add_argument("input")
+    c.add_argument("outdir")
+    c.add_argument("--sheet", required=True, help="ROWSxCOLS of things on the sheet, e.g. 4x4")
+    c.add_argument("--names", help="comma list of file names in reading order (default 01, 02, ...)")
+    c.add_argument("--size", help="WxH canvas of every sprite (default: the largest item)")
+    c.add_argument("--anchor", default="bottom", choices=["bottom", "centre"])
+    c.add_argument("--scale", type=float, help="image pixels per art pixel, when the grid is not found")
+    c.add_argument("--colours", type=int, default=32, help="colours for the whole sheet (default 32)")
+    c.add_argument("--palette", help="use this palette instead (.hex, .gpl or a Lospec name)")
+    c.add_argument("--colour", default="auto", help="background colour (default: the most common border colour)")
+    c.add_argument("--tol", type=float, default=40)
+    c.add_argument("--holes", type=int, help="also clear enclosed background patches of this many art pixels or more; 0 "
+                                             "keeps them all (default: 1 on a coloured background, 0 on white or grey)")
+    c.add_argument("--fringe", type=float, help="peel edge pixels that are mixed with the background (default: 2 on a "
+                                                "coloured background, 0 on white or grey)")
+    c.set_defaults(fn=cmd_items)
     c = sub.add_parser("font", help="atlas sheet (one character per grid cell) to a TTF, empty cells reported")
     c.add_argument("input")
     c.add_argument("out")

@@ -7,6 +7,13 @@ only: write everything fresh. The site's robots.txt disallows `/store`, `/app/` 
 Each idea was searched for in `pxw.py`, the skills and RESEARCH.md. Earlier harvests: `2026-12-03-retro-craft-email-harvest.md`
 (cubenet, ladder) and `2026-12-24-retro-diffusion-studio-v2.md` (layers).
 
+## Outcome (2026-12-24)
+- 1 and 2 shipped in 1.43.0: `tilecheck`, `tilevary`, `tilelay` (2026-12-24-tile-families-measured.md).
+- 3: the layered model is ruled out as a mask source; SAM 3.1 with a rough box works, as comfyui-gen's `sprite_mask.py`.
+- 4 shipped in 1.44.0: `motion`, `halo` (3 and 4: 2026-12-24-part-masks-and-views.md).
+- 5 shipped in 1.45.0: `items` (2026-12-24-item-sheets-measured.md).
+- 6 and 7 wait for a project that needs them.
+
 ## Gaps, best first
 1. **Terrain tile families.** One tile repeated shows its grid, however clean the seam. Their case study keeps a 2 px ring
    of the base tile fixed, repaints only the inside for plain variants, makes rare feature variants more loosely, then lays

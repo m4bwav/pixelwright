@@ -156,7 +156,8 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
 - **halo**: a cut-out made elsewhere may keep its old background as a blend in the edge pixels. `halo` tests the edge
   for white, grey, green, magenta and blue (or `--colour`), names the best match and exits 1 when at least a fifth of the
   edge carries it. `--view` shows the sprite on black, white and magenta with those pixels marked; `--fix` drops them,
-  one pass (a second pass eats into the sprite). A black background cannot be told from a dark outline. When you still
+  one pass (a second pass eats into the sprite), and exits 1 when `share_after` is still over the limit.
+  It sees a rim one pixel wide: snap a big cut-out to native size first. A black background cannot be told from a dark outline. When you still
   have the uncut render, `bg --fringe 2` is the better repair.
 - **motion**: `regions` lists where a strip changes (box, pixels, on how many steps), `strays` the specks of up to 3 px
   that a contact sheet hides, and the picture shows how often each pixel changes. `--still` boxes fail when anything in
@@ -164,6 +165,28 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
 - **A part as a mask** for `layers`: a rough box around the part and comfyui-gen's `sprite_mask.py` (SAM 3.1 on a local
   ComfyUI). On 16 composites with a known part the overlap was 0.86, against 0.67 for the rough box alone; a part mostly
   hidden behind a hand fails, so look at the mask first. Words work for "hair" and "head", not for "arm".
+
+## Item sheets
+
+Icons, food, loot, small props: ask an image model for one sheet of 16 instead of 16 renders, so they share light, outline
+and pixel size. A prompt that gave a clean grid eight times out of eight (Z-Image Turbo, 1024 x 1024): "Pixel art sprite
+sheet: a 4 by 4 grid of sixteen separate small items, four rows and four columns, evenly spaced with wide empty gaps, on a
+flat solid bright green background, chunky pixels, dark outlines, no grid lines, no text, no shadows. First row, red
+things: health potion, ruby, apple, red mushroom. Second row, blue things: ..." Take magenta when the items are green.
+
+`pxw.py items sheet.png out --sheet 4x4 --names potion,ruby,...` then finds one pixel size and one palette (`--colours`,
+`--palette`) for the whole sheet, keeps every item whole and writes each on the same canvas (`--size 32x32`, default the
+largest item), plus `_sheet.png` and `_palette.gpl`. Cutting first and snapping each cell gives every item its own pixel
+size. It exits 1 and names the cells that are `missing`, `cut_off` by the image edge, `joined` (two things that touch),
+`off_grid` (the sheet is not the grid you said) or `too_big`. Three lists are for your eye:
+
+- `background_inside`: on white or grey, a patch of the background colour inside an item. An egg keeps it, a ring should
+  not: `--holes 1` cuts such patches out of the whole sheet. On a coloured background they are cut without asking.
+- `alike`: two items that show the same thing; models repeat themselves.
+- `several_pieces`: more than one large piece in a cell.
+
+Read `_sheet.png` against the names: the model may draw an axe where the mace should be, and no gate sees that. Items come
+out 15 to 29 px on the longer side from a 4x4 sheet at 1024; for more detail ask for 3x3.
 
 ## Tile families
 

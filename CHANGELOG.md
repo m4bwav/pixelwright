@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261224-5 · 2026-12-24 · `items`: one generated sheet of things to a sprite each (1.45.0)
+- because: gap 5 of ai-docs/notes/2026-12-24-retro-diffusion-public-posts-harvest.md. `anim --sheet` cuts frames of one subject and `dirs` views of one; nothing cut a sheet of different things.
+- files: skills/pixelwright/scripts/pxw.py (`item_cells`, `items_alike`, `cmd_items`), tests/test_make.py (TestItems), pixelwright-make SKILL.md and references/recipe.md, README.md, version fields
+- Measured on eight generated 4x4 sheets: one snap for the sheet gives one pixel size; snapping each cut cell is more than 10% off it for 67 of 128 items. Keeping shapes whole recovers every item at any offset tried, a gutter cut 50% and an equal split 32% at the largest. Numbers: ai-docs/notes/2026-12-24-item-sheets-measured.md.
+- `halo --fix` exits 1 when the sprite it wrote still carries the halo (a rim two pixels thick in places); in 1.44.0 it always exited 0.
+- No lone-pixel clean-up here: at this size it closed a key's eye, blackened a crown's tips and removed a melon's seeds.
+
 ### C-20261224-4 · 2026-12-24 · `halo` and `motion`: two checking views; where part masks come from (1.44.0)
 - because: gaps 3 and 4 of ai-docs/notes/2026-12-24-retro-diffusion-public-posts-harvest.md. `bg` counts fringe pixels only while it cuts, and no command showed where a strip moves.
 - files: skills/pixelwright/scripts/pxw.py (`halo_check`, `cmd_halo`, `cmd_motion`; `_clip_frames` taken out of `cmd_loopcheck`, same frames), tests/test_make.py (TestHalo, TestMotion), pixelwright-make SKILL.md and references/recipe.md, README.md, version fields
