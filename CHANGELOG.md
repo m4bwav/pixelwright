@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-2 · 2026-12-25 · `bg` clears a painted transparency checkerboard (1.47.0)
+- because: image models without real transparency paint the grey and white squares. `bg` knew one background colour, so on squares further apart than its tolerance it left one of the two greys. The idea came from a model comparison picture in Retro Diffusion's RD Flow 64 report.
+- files: skills/pixelwright/scripts/pxw.py (`painted_checker`, `_checker_near`, `remove_background`), tests/test_make.py (TestPaintedChecker), skills/pixelwright/references/transparent-assets.md, references/recipe.md, version fields
+- **Output changes** only where two neutral greys take turns along the border, 10 to 100 steps of lightness apart: `bg` with an automatic colour, and the background step of `make` and `items`. The summary then has `checkerboard`. Nothing in 1,500 pictures without such a board was taken for one.
+- Measured on 68 sprites over six drawn boards: overlap with the true outline goes from 0.39 to 0.98 on strong squares, 0.54 to 0.93 with blur and JPEG, and 0.88 to 0.99 on dark ones, where the wide tolerance ate black outlines. Eight pictures from a local model come out clean when the board is cut on the full-size render; snapped first, a white ghost with a thin outline lost its body.
+- Numbers: ai-docs/notes/2026-12-25-painted-checkerboard-measured.md.
+
 ### C-20261225-1 · 2026-12-25 · `snap` takes the middle of a cell in a smooth enlargement (1.46.1)
 - because: R-20261224-1. On the same exact grids Pixel Art Fixer's colours lay nearer the original. Colours blend across a smooth enlargement, and the commonest colour of a cell's inner 60% was often such a blend.
 - files: skills/pixelwright/scripts/pxw.py (`snap_grid`, `snap_auto`), tests/test_make.py, references/recipe.md, RESEARCH.md, version fields

@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import numpy as np
@@ -2845,6 +2846,66 @@ class TestItems(Base):
                       ["--sheet", "2x3", "--names", "_sheet,b,c,d,e,f"], ["--sheet", "2x3", "--size", "12"]):
             code, res = self.run_pxw("items", "s.png", "o", *extra)
             self.assertEqual((code, res["ok"]), (2, False), (extra, res))
+
+
+def on_board(art, light, dark, cell=6, zoom=1):
+    """art enlarged, over a painted transparency checkerboard whose cells do not follow the art's grid."""
+    big = np.repeat(np.repeat(art, zoom, 0), zoom, 1)
+    yy, xx = np.mgrid[0:big.shape[0], 0:big.shape[1]]
+    board = np.where((yy // cell + xx // cell) % 2, light, dark)
+    o = big.copy()
+    o[big[..., 3] == 0] = 255
+    o[..., :3] = np.where(big[..., 3:] > 0, big[..., :3], board[..., None])
+    return o, big[..., 3] > 0
+
+
+class TestPaintedChecker(Base):
+    def figure(self):
+        a = np.zeros((48, 48, 4), np.uint8)
+        a[8:40, 12:36] = (24, 20, 30, 255)  # outline
+        a[10:38, 14:34] = (178, 60, 52, 255)
+        a[12:20, 16:32] = (178, 178, 178, 255)  # grey armour, a tone between the board's two greys
+        a[26:34, 20:28] = 0  # a gap that shows the board
+        a[25, 19:29] = a[34, 19:29] = a[25:35, 19] = a[25:35, 28] = (24, 20, 30, 255)
+        return a
+
+    def test_both_greys_go_and_the_subject_stays(self):
+        a = self.figure()
+        for light, dark in ((255, 204), (255, 191), (204, 153), (153, 102), (51, 34)):
+            for zoom, cell in ((1, 6), (6, 23)):
+                img, true = on_board(a, light, dark, cell, zoom)
+                b, info = pxw.remove_background(img, holes=12)
+                self.assertTrue(np.array_equal(b[..., 3] > 0, true), (light, dark, zoom))
+                self.assertEqual(len(info["checkerboard"]), 2)
+        img, true = on_board(a, 255, 153)
+        with unittest.mock.patch.object(pxw, "painted_checker", return_value=None):  # the fault: one grey stays behind
+            left = pxw.remove_background(img, holes=12)[0][..., 3] > 0
+        self.assertGreater((left & ~true).mean(), 0.2)
+
+    def test_blurred_and_compressed_board(self):
+        img, true = on_board(self.figure(), 255, 191, 23, 6)
+        buf = io.BytesIO()
+        Image.fromarray(img).convert("RGB").filter(ImageFilter.GaussianBlur(1)).save(buf, "JPEG", quality=80)
+        b, info = pxw.remove_background(np.array(Image.open(buf).convert("RGBA")), holes=100)
+        got = b[..., 3] > 0
+        self.assertIn("checkerboard", info)
+        self.assertGreater((got & true).sum() / (got | true).sum(), 0.93)
+
+    def test_other_grey_borders_keep_the_plain_cut(self):
+        a = self.figure()
+        flat, _ = on_board(a, 250, 250)
+        faint, _ = on_board(a, 250, 243)
+        chess, _ = on_board(a, 250, 20)
+        ramp, _ = on_board(a, 250, 250)
+        ramp[ramp[..., 0] == 250, :3] = 0
+        ramp[..., :3] = np.maximum(ramp[..., :3], np.linspace(120, 250, 48).astype(np.uint8)[None, :, None])
+        coloured, _ = on_board(a, 250, 180)
+        coloured[..., 2] //= 2
+        clear = a.copy()
+        for name, img in (("flat", flat), ("faint", faint), ("chess", chess), ("ramp", ramp), ("coloured", coloured),
+                          ("clear", clear)):
+            self.assertIsNone(pxw.painted_checker(img), name)
+            self.assertNotIn("checkerboard", pxw.remove_background(img)[1], name)
 
 
 class TestHalo(Base):
