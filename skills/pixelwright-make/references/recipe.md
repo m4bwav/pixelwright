@@ -34,7 +34,7 @@ pxw.py bg <in> <out> [--colour auto|R,G,B] [--tol 40] [--holes N]
 pxw.py bg <in> <out> --key green|magenta|blue|R,G,B [--ramp 35,90]
 pxw.py palette <in> <out> (--palette P | --colours N [--reduce median|merge|cluster] [--merge-threshold 0.03]) [--dither bayer4|fs|atkinson] [--dither-strength 0.5] [--dither-space linear] [--max-step 0.12] [--gpl pal.gpl] [--sort luma|hue|sat|val] [--hue-gate]
 pxw.py clean <in> <out> [--alpha 128] [--orphans] [--thin] [--corners] [--outline auto|selective|R,G,B] [--light top-left] [--outline-width N] [--outline-shape diamond|square|circle] [--inside]
-pxw.py swap <in.png|frames/> <out.png|out/> (--map map.json | --from a.gpl --to b.gpl | --ramp ramp.hex | --step +1|-1 [--mask m.png] [--palette P])
+pxw.py swap <in.png|frames/> <out.png|out/> (--map map.json | --from a.gpl --to b.gpl | --ramp ramp.hex | --step +1|-1 [--mask m.png] [--palette P | --by touch|colour])
 pxw.py ramp (--base HEX [--steps 5] [--shift 25] [--top 0.85] [--gpl g.gpl] [--wheel 8 [--desat 0.25] [--png grid.png]] | --check ramp.hex [--ratio 0.8])
 pxw.py isolines <img> [--ratio 2] [--min-len 6] [--color HEX] [--tile 32x16] [--json r.json]
 pxw.py isocircle <out> [--w 16] [--plane top|left|right] [--fill HEX]
@@ -68,8 +68,10 @@ cleaner lights and darks, at about twice FS's tone error. `--dither fs` is Floyd
 `--dither-strength` scales it): it tracks tone better than Bayer but its pattern is irregular and changes from
 frame to frame, so stills and backgrounds only, never animated frames. `--sort` orders the `.gpl` and the reported
 palette (default luma, dark to light). `swap --ramp` maps each colour by lightness rank onto a dark-to-light ramp
-(gradient map); `swap --step +1|-1 --mask` moves the masked pixels one step along their palette ramp (nearest hue
-and chroma at a lighter or darker L), so shading stays on-palette. `rotate` defaults to RotSprite (Scale2x three
+(gradient map); `swap --step +1|-1 --mask` moves the masked pixels one step along their palette ramp, so shading stays on-palette.
+Since 1.53.0 the ramps come from which colours touch in the sprite (all frames of a folder together), so gold does not
+step into skin; the end of a ramp stays, `steps` lists every move, and about one in twenty is wrong, so look. With
+`--palette`, or `--by colour`, the nearest lighter or darker hue and chroma is taken, as before. `rotate` defaults to RotSprite (Scale2x three
 times, rotate at 8x, sample): no new colours and fewer orphan pixels than nearest (2 against 6 on a 30 degree
 diagonal). `tileset` keeps each distinct cell once (`--flip` reuses flipped copies) and writes `tiles.png` and
 `tilemap.json` (`map`: per cell row-major `[tile, flipX, flipY]`). `clean --outline-width N` grows an outline band

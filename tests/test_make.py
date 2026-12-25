@@ -1149,6 +1149,48 @@ class TestPa20(Base):
         self.assertTrue((s[:8] == self.sprite[:8]).all())
         self.assertEqual(pxw.ramp_step(pal, np.array(RED, np.uint8), 1).tolist(), PINK)
 
+    def two_materials(self):
+        """A gold coin and a face whose tones lie close: by hue and chroma gold steps up into skin."""
+        gold, skin = [[120, 84, 30], [176, 128, 44], [226, 178, 62]], [[150, 92, 66], [204, 142, 104], [238, 188, 150]]
+        a = np.zeros((20, 40, 4), np.uint8)
+        for x0, ramp in ((0, gold), (20, skin)):
+            for i, c in enumerate(ramp):
+                a[2 + 3 * i:18 - 2 * i, x0 + 2 + 2 * i:x0 + 18 - 2 * i] = c + [255]
+        a[1, 2:38] = a[18, 2:38] = [24, 20, 30, 255]
+        return a, gold, skin
+
+    def test_swap_step_keeps_to_the_material(self):
+        a, gold, skin = self.two_materials()
+        save(a, self.dir / "two.png")
+        code, res = self.run_pxw("swap", "two.png", "up.png", "--step", 1)
+        self.assertEqual((code, res["by"]), (0, "touch"), res)
+        up = self.load("up.png")
+        for ramp in (gold, skin):
+            for c, want in zip(ramp, ramp[1:] + ramp[-1:]):  # the lightest has no next step and stays
+                self.assertTrue((up[(a[..., :3] == c).all(-1)][:, :3] == want).all(), (c, want, res))
+        self.run_pxw("swap", "two.png", "down.png", "--step", -1)
+        down = self.load("down.png")
+        for ramp in (gold, skin):
+            for want, c in zip(ramp, ramp[1:]):
+                self.assertTrue((down[(a[..., :3] == c).all(-1)][:, :3] == want).all(), (c, want))
+        self.run_pxw("swap", "two.png", "old.png", "--step", 1, "--by", "colour")  # as before 1.53.0
+        old, pal = self.load("old.png"), pxw.opaque_colours(a)
+        self.assertTrue((old != up).any())
+        for c in pal.tolist():
+            self.assertTrue((old[(a[..., :3] == c).all(-1) & (a[..., 3] > 0)][:, :3] == pxw.ramp_step(pal, np.array(c, np.uint8), 1)).all())
+
+    def test_swap_step_is_the_same_in_every_frame(self):
+        a, gold, skin = self.two_materials()
+        b = a.copy()
+        b[:, 20:] = 0  # the face is gone, and with it what touches what
+        (self.dir / "fr").mkdir()
+        save(a, self.dir / "fr" / "0.png")
+        save(b, self.dir / "fr" / "1.png")
+        code, res = self.run_pxw("swap", "fr", "fo", "--step", 1)
+        self.assertEqual(code, 0, res)
+        x, y = self.load("fo/0.png"), self.load("fo/1.png")
+        self.assertTrue((x[:, :20] == y[:, :20]).all())
+
     def test_palette_sort(self):
         pal = np.array([[255, 255, 255], [255, 0, 0], [0, 0, 0], [0, 0, 255]], np.uint8)
         self.assertEqual(pxw.sort_palette(pal, "luma")[0].tolist(), [0, 0, 0])

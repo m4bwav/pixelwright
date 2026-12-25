@@ -157,7 +157,7 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
 - Eight facings from one render: prompt a 3x3 ring, centre empty, top row back views, middle row profiles facing
   outward, bottom row front views, each figure clear of its cell edge. Klein 4B passed the gate on ~1 render in 5
   with the right rows; run 5-6 seeds. `pxw.py dirs sheet.png frames/` writes N..NW and fails on a filled centre,
-  two subjects in a cell or an edge touch. It does not test facing: check every frame by eye, then `snap`.
+  two subjects in a cell or an edge touch. Figures that face the centre: `--names SE,S,SW,E,W,NE,N,NW`. It does not test facing: look, then `snap`.
 - Four facings, cheaper: Klein 4B + fal's spritesheet LoRA (Apache-2.0, strength 1.1, "2x2 sprite sheet", one
   reference image, red background) drew a clean 2x2 grid 5/6 vs 3/6 without it, 8.6 s vs 12 s. It sets the layout,
   not four distinct views (3/6; it repeats the back view). `pxw.py dirs sheet.png frames/ --grid 2x2` writes
