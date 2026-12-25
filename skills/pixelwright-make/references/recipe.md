@@ -52,6 +52,7 @@ pxw.py crop <in> <out> [--pad N] [--size pow2|WxH] [--anchor bottom|centre] [--f
 pxw.py tile <in> <out> [--band N]
 pxw.py tilecheck <base.png> [variants...] [--feature F.png...] [--ring N] [--max-drift 2] [--strict]
 pxw.py tilevary <base.png> <outdir> [--count 4] [--ring N] [--band N] [--seed 0] [--from edited.png... [--keep-colours]] [--mask]
+pxw.py hextile <texture.png> <out.png> [--size 32x32] [--flat] [--band N] [--map m.png] | hextile <tile.png> --check [--flat] [--map m.png]
 pxw.py tilelay <outdir> <base.png> <variants...> [--feature F.png...] [--feature-share 0.05] [--map 16x12] [--zoom 1]
 pxw.py uikit <sheet.png> <template.json> <outdir> [--reach 3] [--view v.png] | <sheet.png> --propose t.json [--gap 2]
 pxw.py palettes
@@ -253,6 +254,23 @@ the answer down with `snap edit.png a.png --scale 32 --offset 0,0`. Ask it for o
 ground, FLUX Klein gave the same tile back four times of four (`same_as the base`); for that, leave out `--from`. Tiles made elsewhere go through
 `tilecheck grass.png a.png b.png`, which fails on a changed ring, a mean colour more than 2 away (OKLab x100), a colour
 the base lacks, two tiles that are the same, or a hard edge between any two.
+
+## Hexagon tiles
+
+`hextile grass.png hex.png --map look.png` makes a pointy topped tile of 32 x 32 from a texture; `--flat` lays it on its side,
+`--size WxH` takes another size (pointy: an even width and a height that divides by 4; `--flat`: the other way round). Equal width
+and height give clean 2:1 sides. Every pixel of the plane belongs to exactly one tile; `next_tile` holds the two steps for the engine.
+
+- The ground is joined where the texture differs least, in its own colours. Give a texture larger than the tile (tile plus
+  `--band`, a quarter of its width by default) or one that wraps.
+- Boards, bricks and other rows only meet when their spacing divides 3/4 of the height (pointy: 24 px for a 32 px tile, so rows
+  of 4, 6, 8 or 12 px). With `--flat` on a texture with level rows it has to divide half of the height, 16 px. Otherwise the
+  rows break inside the tile.
+- `seams` names pairs of sides whose step is stronger than the same outline gives anywhere else on that ground. It sees only
+  the outline, not a break inside the tile, and misses quiet cuts, so look at the `--map` picture.
+- `hextile tile.png --check` does this for a finished tile and exits 1 on a seam, on `missing_px` or on `extra_px`.
+
+Each tile repeats; variants that share a border are for square tiles only (`tilevary`).
 
 ## Rules from the books (2026-10-25)
 

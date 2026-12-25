@@ -3190,6 +3190,79 @@ class TestPaintedChecker(Base):
             self.assertNotIn("checkerboard", pxw.remove_background(img)[1], name)
 
 
+class TestHexTile(Base):
+    """hextile: the outline covers the plane once, and the texture goes on across all three pairs of sides."""
+
+    @staticmethod
+    def planks(high, n=64, seed=3):
+        """Boards with joints: any join that is not chosen shows."""
+        rng, a = np.random.default_rng(seed), np.full((n, n, 4), 255, np.uint8)
+        for j in range(0, n, high):
+            a[j:j + high, :, :3] = np.array((150, 104, 62)) + int(rng.integers(-22, 22))
+            a[j + high - 1:j + high, :, :3] = (70, 44, 34)
+            for x in rng.integers(0, n, 3):
+                a[j:j + high, x, :3] = (70, 44, 34)
+        return a
+
+    def test_the_outline_covers_the_plane_once(self):
+        for w, h in ((32, 32), (28, 32), (34, 36), (18, 20), (8, 8), (64, 72)):
+            m = pxw.hex_mask(w, h)
+            self.assertEqual(int(m.sum()), w * h * 3 // 4)
+            t = np.zeros((h, w, 4), np.uint8)
+            t[m] = 255
+            times = pxw.hex_lay(t, 5, 6)[2]
+            self.assertTrue((times[h:-h, w:-w] == 1).all(), (w, h))
+        rows = pxw.hex_mask(32, 32).sum(1)
+        self.assertEqual(rows[:9].tolist(), [2, 6, 10, 14, 18, 22, 26, 30, 32])  # clean 2:1 sides
+
+    def test_a_texture_goes_on_across_every_side(self):
+        pebbles = TestTileFamily.pebbles(80)
+        for a, args, size in ((self.planks(8), (), (32, 32)), (self.planks(8), ("--flat",), (32, 32)),
+                              (pebbles, ("--size", "48x56"), (48, 56)), (pebbles, ("--flat", "--size", "56x48"), (56, 48))):
+            save(a, self.dir / "p.png")
+            colours = set(map(tuple, a.reshape(-1, 4)[:, :3].tolist()))
+            code, res = self.run_pxw("hextile", "p.png", "h.png", "--map", "m.png", *args)
+            self.assertEqual((code, res["size"], res["missing_px"], res["extra_px"], res["seams"]), (0, list(size), 0, 0, []), res)
+            t = self.load("h.png")
+            self.assertEqual(t.shape[:2], size[::-1])
+            self.assertLessEqual(set(map(tuple, t[t[..., 3] > 0][:, :3].tolist())), colours)
+            check = ["hextile", "h.png", "--check"] + (["--flat"] if "--flat" in args else [])
+            self.assertEqual(self.run_pxw(*check)[0], 0)
+            (dx, dy), (ex, ey) = res["next_tile"]  # laid at the steps it names, the tile fills the map without a hole
+            m = t[..., 3] > 0
+            times = np.zeros((size[1] * 5, size[0] * 5), int)
+            for i in range(-6, 12):
+                for j in range(-6, 12):
+                    x, y = i * dx + j * ex, i * dy + j * ey
+                    if 0 <= x <= size[0] * 4 and 0 <= y <= size[1] * 4:
+                        times[y:y + size[1], x:x + size[0]] += m
+            self.assertTrue((times[size[1] * 2:size[1] * 3, size[0] * 2:size[0] * 3] == 1).all(), args)
+
+    def test_the_check_names_a_seam_and_a_wrong_outline(self):
+        save(self.planks(7), self.dir / "p.png")  # 7 px boards cannot repeat every 24 px, whatever the join
+        code, res = self.run_pxw("hextile", "p.png", "h.png")
+        self.assertEqual((code, res["seams"]), (0, ["down_right"]), res)  # written, and said
+        a = self.planks(7)[:32, :32].copy()
+        a[~pxw.hex_mask(32, 32)] = 0
+        save(a, self.dir / "cut.png")  # cut straight out of the texture
+        code, res = self.run_pxw("hextile", "cut.png", "--check")
+        self.assertEqual(code, 1)
+        self.assertTrue(res["seams"], res)
+        a[16, 0] = 0
+        a[0, 0] = 255
+        save(a, self.dir / "cut.png")
+        res = self.run_pxw("hextile", "cut.png", "--check")[1]
+        self.assertEqual((res["missing_px"], res["extra_px"]), (1, 1))
+
+    def test_usage_errors(self):
+        save(self.planks(8), self.dir / "p.png")
+        for args in ((), ("h.png", "--size", "31x32"), ("h.png", "--size", "32x30"), ("h.png", "--flat", "--size", "30x32"),
+                     ("h.png", "--band", 40), ("h.png", "--size", "big")):
+            self.assertEqual(self.run_pxw("hextile", "p.png", *args)[0], 2, args)
+        save(self.sprite, self.dir / "s.png")
+        self.assertEqual(self.run_pxw("hextile", "s.png", "h.png")[0], 1)
+
+
 class TestUIKit(Base):
     """uikit: one template of named rectangles cuts every sheet of the same layout."""
     PARTS = {"panel": [4, 4, 40, 30], "button.normal": [50, 4, 30, 12], "button.hover": [50, 20, 30, 12], "icon-gem": [4, 40, 14, 14]}
