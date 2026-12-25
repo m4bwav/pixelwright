@@ -74,7 +74,7 @@ Choosing:
   `{"background": {"holes": 4}}` clears those too (a window meant to show sky: leave it off).
 - **Render on a key colour** (green or magenta screen): `{"background": {"key": "green"}}` or `pxw.py bg in out
   --key magenta` keys by the key channel's excess, clamping spill (binary; `--ramp 35,90` soft). `--key measured`
-  keys an off-key painted background, no tinted rim; `--key auto` exits 1 naming a better key if the subject is close.
+  keys an off-key painted background, no tinted rim; `--key auto` exits 1 naming a better key if the subject is close. A cut-out from elsewhere: `pxw.py halo in.png --view v.png [--fix out.png]` finds the old white, grey or key colour left in its edge.
 - **Far layers**: `"fog": {"colour": <the sky>, "amount": 0.4}` (middle) or 0.8 (far), with the palette step on.
 - **Orphans**: on for renders (they are noise). Off for hand-made art, where a lone pixel may be an eye or a glint.
 - **Tiles**: `"tile": true` (or `{"band": N}`) wraps a ground tile; the gate checks the seam. One tile still shows its grid: `tilecheck`, `tilevary`, `tilelay` ([recipe](references/recipe.md#tile-families)).
@@ -171,7 +171,7 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
   --extrude 1` shelf-packs them into pages with TexturePacker hash JSON (Phaser `load.atlas`, PixiJS). Keep
   `--extrude 1`: without it filtering sampled 966 off-colour edge pixels on a 26-sprite test set, with it 0.
 - Editable hand-off: `pxw.py aseprite out.aseprite f0.png f1.png ... --duration 100 --tag walk:0-3` (or one strip
-  with `--sheet W`) gives the artist frames, timings and tags in Aseprite; `--layer NAME=files` adds layers on top. Parts to move by hand or rig: `pxw.py layers out/<id>.png parts --part arm=arm.png` (front part first; a mask or `x0,y0,x1,y1`) fills 3 px of what each part hides, so a small move opens no hole. Square floor texture to an isometric
+  with `--sheet W`) gives the artist frames, timings and tags in Aseprite; `--layer NAME=files` adds layers on top. Parts to move by hand or rig: `pxw.py layers out/<id>.png parts --part arm=arm.png` (front part first; a mask or `x0,y0,x1,y1`; comfyui-gen's `sprite_mask.py` cuts a mask from a rough box) fills 3 px of what each part hides, so a small move opens no hole. Square floor texture to an isometric
   tile: `pxw.py iso tex.png tile.png --scale 2`; blocks, items at 16/24/32, isometric draw order (`isoorder`): [blocks](references/blocks.md).
 - Hi-res art to pixels: ask the image model for clean flat lineless art (at most 3 tones per material, no
   outlines, plain backdrop), never for "pixel art", then `pxw.py pixelize master.png s.png --height 80

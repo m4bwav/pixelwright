@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261224-4 · 2026-12-24 · `halo` and `motion`: two checking views; where part masks come from (1.44.0)
+- because: gaps 3 and 4 of ai-docs/notes/2026-12-24-retro-diffusion-public-posts-harvest.md. `bg` counts fringe pixels only while it cuts, and no command showed where a strip moves.
+- files: skills/pixelwright/scripts/pxw.py (`halo_check`, `cmd_halo`, `cmd_motion`; `_clip_frames` taken out of `cmd_loopcheck`, same frames), tests/test_make.py (TestHalo, TestMotion), pixelwright-make SKILL.md and references/recipe.md, README.md, version fields
+- `halo`, measured on 86 clean sprites and blended edges of five colours: no clean sprite blamed (highest 0.15, limit 0.2), every soft-render halo found and its colour named. `--fix` brings the silhouette from 0.951 to 0.967 of the true one; a second pass makes it worse.
+- Masks for `layers`: the layered image model never put a held weapon on its own layer (4 runs on 3 pictures, about 3 minutes each). SAM 3.1 with a rough box does, in about a second; the tool lives in comfyui-gen because this script makes no network calls. Numbers: ai-docs/notes/2026-12-24-part-masks-and-views.md.
+
 ### C-20261224-3 · 2026-12-24 · `tilecheck`, `tilevary`, `tilelay`: a family of ground tiles instead of one (1.43.0)
 - because: gaps 1 and 2 of ai-docs/notes/2026-12-24-retro-diffusion-public-posts-harvest.md. One tile shows its grid however clean the seam, and `tile` reported the seam only. Product idea from public posts, written fresh.
 - files: skills/pixelwright/scripts/pxw.py (`tile_faults`, `family_check`, `tile_variants`, `lay_tiles`, three commands), tests/test_make.py (TestTileFamily), tests/check_skills.py, pixelwright-make SKILL.md and references/recipe.md, README.md, version fields
