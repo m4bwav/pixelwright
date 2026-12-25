@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-13 · 2026-12-25 · `normals --materials`: maps for glow, roughness and metal (1.54.0)
+- because: work queue, item 8. A normal map alone lets a lantern go dark with the room and steel look like cloth.
+- files: skills/pixelwright/scripts/pxw.py (`load_materials`, `material_maps`, `_night`, `cmd_normals`), tests/test_make.py (TestMaterials), pixelwright-make SKILL.md and references/recipe.md (What glows and what shines), README.md, version fields
+- Materials are given per colour as JSON, with a box where two parts share a colour; nothing is guessed. Red holds glow, green roughness, blue metal; the glowing pixels also come alone, and `--relit` draws a dark room with and without the materials. Colours the sprite lacks and pixels in two materials fail. No depth map. Without `--materials` nothing changes. Sources for the channels: ai-docs/notes/2026-12-25-material-maps-measured.md.
+
 ### C-20261225-12 · 2026-12-25 · `swap --step` finds ramps by which colours touch (1.53.0)
 - because: work queue, item 10. By hue and chroma alone the next step was right in 58% of cases on drawn sprites with known ramps: gold stepped into skin, a red robe too.
 - files: skills/pixelwright/scripts/pxw.py (`colour_touches`, `touch_step`, `_swap_shade`), tests/test_make.py, pixelwright-make SKILL.md and references/recipe.md, version fields

@@ -3232,6 +3232,66 @@ class TestPaintedChecker(Base):
             self.assertNotIn("checkerboard", pxw.remove_background(img)[1], name)
 
 
+class TestMaterials(Base):
+    """normals --materials: what glows, shines or stays matt, by colour, as maps an engine reads."""
+
+    def lamp(self):
+        a = np.zeros((20, 40, 4), np.uint8)
+        for x in (0, 20):  # two cells of a sheet
+            a[2:18, x + 4:x + 16] = [90, 96, 110, 255]
+            a[4:9, x + 7:x + 13] = [255, 226, 138, 255]
+            a[14:16, x + 6:x + 14] = [255, 226, 138, 255]  # a brass plate in the lamp's colour
+            a[10:12, x + 4:x + 16] = [170, 178, 190, 255]
+        save(a, self.dir / "lamp.png")
+        return a
+
+    def run_maps(self, mats, *args):
+        (self.dir / "m.json").write_text(json.dumps(mats), encoding="utf-8")
+        return self.run_pxw("normals", "lamp.png", "out", "--frame-size", "20x20", "--materials", "m.json", *args)
+
+    def test_maps_hold_each_materials_values(self):
+        a = self.lamp()
+        code, res = self.run_maps({"lamp": {"colours": ["ffe28a"], "glow": 1, "box": [5, 3, 10, 8]},
+                                   "steel": {"colours": ["aab2be"], "rough": 0.2, "metal": 1}}, "--relit", "--zoom", 1)
+        self.assertEqual((code, res["in_two_materials_px"]), (0, 0), res)
+        m, e, op = self.load("out/lamp_m.png"), self.load("out/lamp_e.png"), a[..., 3] > 0
+        lit = np.zeros((20, 40), bool)
+        for x in (0, 20):  # the box counts in every cell and leaves the plate out
+            lit[4:9, x + 7:x + 13] = True
+        steel = (a[..., :3] == [170, 178, 190]).all(-1)
+        for where, want in ((lit, [255, 255, 0]), (steel, [0, 51, 255]), (op & ~lit & ~steel, [0, 255, 0])):
+            self.assertTrue((m[where][:, :3] == want).all(), want)
+        self.assertTrue((m[..., 3] == a[..., 3]).all())
+        self.assertTrue((e[lit] == a[lit]).all() and not e[~lit].any())
+        self.assertEqual((res["materials"]["lamp"]["px"], res["materials"]["lamp"]["areas"]), (60, [[7, 4, 6, 5], [27, 4, 6, 5]]))
+        self.assertEqual(res["no_material_px"], int((op & ~lit & ~steel).sum()))
+        dark = self.load("out/lamp_dark.png")  # sprite | night | night with the materials
+        self.assertTrue((dark[:, 80:][lit] == a[lit]).all())
+        self.assertLess(int(dark[:, 40:80][lit][:, :3].max()), 160)
+        shiny, matt = (dark[:, x:x + 40][steel][:, :3].astype(int) for x in (80, 40))
+        self.assertTrue((shiny >= matt).all())
+        self.assertGreater(shiny.max(), 1.2 * matt.max())  # a highlight, not a brighter plate
+        rest = op & ~lit & ~steel
+        self.assertTrue((dark[:, 80:][rest] == dark[:, 40:80][rest]).all())
+
+    def test_the_normal_map_stays_as_it_was(self):
+        self.lamp()
+        self.run_pxw("normals", "lamp.png", "plain", "--frame-size", "20x20")
+        self.run_maps({"lamp": {"colours": ["ffe28a"], "glow": 1}})
+        self.assertEqual((self.dir / "plain/lamp_n.png").read_bytes(), (self.dir / "out/lamp_n.png").read_bytes())
+        self.assertFalse((self.dir / "plain/lamp_m.png").exists())
+
+    def test_faults_in_the_file_are_named(self):
+        self.lamp()
+        code, res = self.run_maps({"lamp": {"colours": ["ffe28b"], "glow": 1}})  # one digit off
+        self.assertEqual((code, res["materials"]["lamp"]["absent"]), (1, ["ffe28b"]), res)
+        code, res = self.run_maps({"lamp": {"colours": ["ffe28a"], "glow": 1}, "brass": {"colours": ["ffe28a"], "metal": 1}})
+        self.assertEqual((code, res["in_two_materials_px"]), (1, 2 * (30 + 16)), res)
+        for bad in ({"lamp": {"colours": ["ffe28a"], "glow": 2}}, {"lamp": {"colours": ["ffe28a"], "glwo": 1}},
+                    {"lamp": {"glow": 1}}, {"lamp": {"colours": ["ffe28a"], "box": [1, 2]}}, {}):
+            self.assertEqual(self.run_maps(bad)[0], 1, bad)
+
+
 class TestHexTile(Base):
     """hextile: the outline covers the plane once, and the texture goes on across all three pairs of sides."""
 

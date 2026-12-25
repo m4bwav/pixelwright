@@ -130,7 +130,7 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
 - Normal maps, only when the game moves lights over sprites (2.5D, torches, day cycles): `pxw.py normals
   out/<id>.png out --relit` (sheets: `--frame-size WxH`; GIFs: frames side by side) writes `<id>_n.png`; check the
   relit strip. Unity URP 2D: Sprite Editor Secondary Textures, name `_NormalMap`. Godot 4: a CanvasTexture's
-  normal texture. Both use green up; `--green-down` only for DirectX-style engines. Dark paint reads as low.
+  normal texture. Both use green up; `--green-down` only for DirectX-style engines. Dark paint reads as low. Glow and shine: `--materials` ([recipe](references/recipe.md#what-glows-and-what-shines)).
 - Rotating a sprite or a part: `pxw.py rotate in.png out.png --deg 30` (RotSprite, no new colours). Tilemaps:
   `pxw.py tileset map.png out --cell 8 --flip` (tiles.png + tilemap.json). Ramp recolour and shading,
   `--dither fs` or `atkinson` (quieter lights and darks; stills only), thick outlines: [recipe](references/recipe.md#commands).

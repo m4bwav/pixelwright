@@ -13,7 +13,7 @@ each with its date and a link to the note.
 | 5 | UI kit cutter | shipped 1.51.0, 2026-12-25 ([note](2026-12-25-ui-kit-measured.md)) |
 | 6 | Hex tiles | shipped 1.52.0, 2026-12-25 ([note](2026-12-25-hex-tiles-measured.md)) |
 | 7 | Colours and mood from a reference picture | ruled out, 2026-12-25 ([note](2026-12-25-mood-measured.md)) |
-| 8 | Material maps | open |
+| 8 | Material maps | shipped 1.54.0, 2026-12-25, without depth ([note](2026-12-25-material-maps-measured.md)) |
 | 9 | Clean-edge rotation against `rotate` | ruled out, 2026-12-25 ([note](2026-12-25-rotation-measured.md)) |
 | 10 | Ramps ordered by touching colours | shipped 1.53.0, 2026-12-25 ([note](2026-12-25-touching-ramps-measured.md)) |
 | 11 | 3 x 3 sheet of figures that face the centre | covered by `dirs --names`, one line in the skill, 1.53.0, 2026-12-25 |
