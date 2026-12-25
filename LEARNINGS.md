@@ -6,6 +6,21 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-114 · 2026-12-25 · `run-covered-by`: "another tool already does this" is a claim to run, not to read
+- Trigger: identical takes of a browser scene were to be ruled "covered", because a sibling's skill text said frame-exact. Two takes of a page with a CSS animation and a `setInterval` had 0 of 30 equal frames. The first comparison even said "identical": both folders were empty.
+- Hypothesis: the text is true for the cases its author had, and a comparison of nothing with nothing passes.
+- Rule: before an idea is ruled covered, run the other tool on the case that would break it, and count the files before comparing them.
+- Evidence: threewright 1.48.0, `R-20261225-1` there; ai-docs/notes/2026-12-25-other-plugins-measured.md.
+- Scope: skill (work queues and harvests)
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-25
+
+### L-113 · 2026-12-25 · `stack-then-reparent`: start the next release on top of the open one and re-parent it after the squash
+- Trigger: the six CI jobs take 8 to 10 minutes and the local suites as long. Seven releases in a day would have waited hours, and a squash merge leaves a stacked branch with commits that conflict.
+- Rule: branch the next item off the open one. After the merge check that `git rev-parse origin/main^{tree}` equals the base branch's tree, then `C=$(git commit-tree "next^{tree}" -p origin/main -m "...")` and `git push origin $C:refs/heads/next`. No checkout is needed, so suites can keep running in the worktree.
+- Evidence: pull requests 214 to 217, no conflict; the trees were equal each time.
+- Scope: skill (releases of this repository)
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-25
+
 ### L-112 · 2026-12-25 · `hue-before-light`: match render colours by hue, and judge the worst image, not the mean
 - Trigger: a grey antenna vanished in two of eight facings while every gate passed. Its pixels were there, in hull green.
 - Hypothesis: the nearest colour by luma-weighted RGB hardly sees hue, so a dark grey takes a dark green of its own brightness. The mean error over all facings hid it (0.04, as good as a clean sheet).

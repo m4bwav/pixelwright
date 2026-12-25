@@ -17,7 +17,7 @@ each with its date and a link to the note.
 | 9 | Clean-edge rotation against `rotate` | ruled out, 2026-12-25 ([note](2026-12-25-rotation-measured.md)) |
 | 10 | Ramps ordered by touching colours | shipped 1.53.0, 2026-12-25 ([note](2026-12-25-touching-ramps-measured.md)) |
 | 11 | 3 x 3 sheet of figures that face the centre | covered by `dirs --names`, one line in the skill, 1.53.0, 2026-12-25 |
-| 12 | For other plugins: comfyui-gen, polywright, cinewright | open |
+| 12 | For other plugins: comfyui-gen, polywright, cinewright | done, 2026-12-25: mask check and job ledger in comfyui-gen; long captions ruled out for cleaner pixels; the stepped clock went into threewright 1.48.0 ([note](2026-12-25-other-plugins-measured.md)) |
 
 ## 1. `snap` halves finished sprites (a fault, not an idea)
 Seen 2026-12-25 on 12 finished sprites of 41 to 59 px: `pxw.py snap` with its defaults returns 10 of them at about half
