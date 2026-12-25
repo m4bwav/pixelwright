@@ -29,14 +29,14 @@ Script: `../pixelwright/scripts/pxw.py` (Python 3.9+, numpy, Pillow). Every comm
 
 `aw.py pixel <render.png>` when artwright is installed: a raw render shows a scale, low lattice alignment and
 thousands of colours. Then `pxw.py snap <render.png> snapped.png` alone and read `scale`, `native` and
-`coherence` (absent when no grid is found):
+`coherence` or `contrast` (both absent when no grid is found):
 
-- `native` should be close to the size you expected. Scale 1 on a render means no grid (coherence under 0.5 and no
-  `pitch_source: "runlen"` fallback): it is painted. Do not snap; downscale it in the pipeline that made it
+- `native` should be close to the size you expected. Scale 1 on a render means no grid (no `pitch_source`,
+  coherence under 0.5): it is painted. Do not snap; downscale it in the pipeline that made it
   (comfyui-gen's `make_sprite.py`), then palette and clean only.
 - A wrong `native` (half or double): pass `--scale` (render width / native width) and check again.
-- A soft grid from an image-edit model (lattice under ~50% aligned) can read as scale 1 although the layout is a
-  known 4x: pass `--scale 4 --offset 0,0` rather than trusting auto (boogu walk sheets, 4/4 missed).
+- `pitch_source: "spectrum"`: the grid was blurred, compressed or wide and the second detector found it (`contrast`
+  near 0 is sure, 0.7 is a guess). A known layout still beats a guess: `--scale 4 --offset 0,0` for boogu walk sheets.
 - `uniform_blocks` far under 1 on a clean upscale means the offset is wrong; give `--offset`.
 - `grid: "elastic"` means a coherence under 0.7 made snap walk each cell edge to its nearest strong boundary
   (jittered or drifting upscales); `--elastic off` (recipe `snap.elastic`) keeps one uniform grid, `on` forces it.

@@ -30,6 +30,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import unittest.mock
 import urllib.error
@@ -1469,10 +1470,16 @@ class TestReviewPicks(Base):
     def test_saves_at_the_same_moment_all_land(self):
         self.picks.write_text(self.GOOD, encoding="utf-8")
         url = self.serve()
-        with ThreadPoolExecutor(20) as pool:
-            codes = list(pool.map(lambda i: self.post(url, {f"new/{i}": {"pick": "keep"}})[0], range(40)))
+        start = threading.Barrier(100)  # more than a listening socket queues by default
+
+        def save(i):
+            start.wait(60)
+            return self.post(url, {f"new/{i}": {"pick": "keep"}})[0]
+
+        with ThreadPoolExecutor(100) as pool:
+            codes = list(pool.map(save, range(100)))
         self.assertEqual(set(codes), {204})
-        self.assertEqual(len(self.items()), 44)
+        self.assertEqual(len(self.items()), 104)
 
 
 class TestRound2Gates(Base):

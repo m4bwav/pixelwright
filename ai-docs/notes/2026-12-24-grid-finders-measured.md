@@ -1,0 +1,71 @@
+# Grid finders: what was measured (2026-12-24, 1.46.0)
+
+Source of the comparison: Retro Diffusion's open benchmark pixel-bench (MIT, 43 kinds of damage, each with the true
+grid) and its Pixel Art Fixer (MIT). Both were run in a scratch folder on our own native images; no code was taken.
+Damage at strength 1.0. "Exact" means that the native width and height are both right.
+
+## Results
+
+| Set | Inputs | `snap` 1.45 | `snap` 1.46 | Pixel Art Fixer |
+|---|---|---|---|---|
+| 40 images (half of them used for tuning) | 1,720 | 29.2% | 85.5% | 89.0% |
+| 28 images never tuned on | 1,204 | 27.0% | 85.4% | 88.1% |
+
+Pixel Snapper reached 3.6%, unfake 4.1% and a plain guess 2.3% on the first set. Within one pixel of the right size, on
+the second set: 30.6%, 89.4%, 92.0%.
+
+By kind of damage, second set (percent exact: 1.45, 1.46, fixer), only where the last two differ by more than 5:
+
+| Damage | 1.45 | 1.46 | fixer |
+|---|---|---|---|
+| warped blur | 0 | 0 | 96 |
+| blocks of uneven size | 11 | 18 | 93 |
+| warp | 0 | 36 | 100 |
+| jitter | 57 | 64 | 100 |
+| softened grid | 11 | 36 | 61 |
+| native anti-aliasing | 0 | 89 | 100 |
+| not square | 86 | 89 | 96 |
+| resized several times | 36 | 71 | 64 |
+| clean enlargement | 75 | 100 | 82 |
+| scaled down and up | 7 | 100 | 79 |
+| heavy JPEG | 0 | 100 | 75 |
+| screenshot | 0 | 89 | 43 |
+| painterly | 86 | 82 | 21 |
+
+Drift (7%) and everything at once (0%) defeat both.
+
+## Images without a benchmark behind them
+
+- 12 raw 1024 px model renders: 7 unchanged. Difference between the render and its snapped copy enlarged again (lower is
+  better): 12.9 to 7.6, 17.3 to 5.5, 17.3 to 11.1, 12.7 to 8.6, and one worse, 11.8 to 13.3.
+- Eight generated item sheets: unchanged.
+- 254 images without a grid (backgrounds, portraits, title pictures, tile sheets, native sprites): 253 unchanged. The
+  one that changes is a tile sheet that the old detector misread too.
+- Small pieces (16 to 64 px) cut from native sprites: 1 of 724 changed. Enlarged 2 to 8 times, half of them smoothly, the
+  right size comes out for 85% at 16 px, 96% at 24 px and 98% or more from 32 px up; the old detector stays at 50%.
+- About 0.7 s more on a 1024 px render.
+
+## Why the old detector missed so much
+
+It counts hard colour steps, which a blurred or compressed enlargement no longer has, and it tries scales in steps of 1%.
+Over 192 cells such a step is off by almost two cells at the far end, so a clean 4x or 6x of a wide sheet read as 2x.
+
+## What the new one needs, each found on a real miss
+
+- Second differences as well as first ones: a smooth enlargement has no steps but still has kinks.
+- Short windows as well as the whole length, for a grid that drifts.
+- The contrast test (cells at the best offset against the worst). Strength of repetition alone picks multiples.
+- Multiples of 2, 3 and 4 tried at the end: renders at about 29 px a cell were halved.
+- A limit that falls with the number of cells: a 16 px native sprite reaches a contrast of 0.4 by chance.
+- A limit on the colour spread left inside the cells: a sprite sheet has a lattice too, and its cells hold drawings.
+
+## Tried and dropped
+
+- Adding up the harmonics of a frequency: 50% exact, picks multiples.
+- Contrast measured on each third of the image, for warped grids: no gain (85.8 and 85.5 against 85.9 and 85.5).
+- Keeping the old grid when the new one is merely close: lowers the hit rate.
+
+## Open
+
+- Warp and uneven blocks need local pitches. Worth building when a real render shows it.
+- On grids that are exactly right, the fixer's block colours lie nearer the original (2.0 against 2.6).
