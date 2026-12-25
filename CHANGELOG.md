@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-9 · 2026-12-25 · `halo`, `tilecheck` and `tilevary --keep-colours` (1.50.1)
+- because: three known faults (work queue, item 4). `halo` missed an even rim two pixels wide, `tilecheck` called a seam on almost flat tiles that wrap, and a tile repainted by a real edit model brought a slightly different ground with it.
+- files: skills/pixelwright/scripts/pxw.py (`halo_check`, `_wide_halo_hits`, `tile_faults`, `_seam_shows`, `cmd_tilevary`, `_repainted`), tests/test_make.py, pixelwright-make references/recipe.md, version fields
+- **Output changes.** `halo` reports `rim_px` (1 or 2; 0 without a halo) and `--fix` takes both layers of a wide rim; results for one pixel stay. On 351 cut-outs with a 2 px rim it finds 94% (0.4% before) and blames 4.3% of clean ones (4.0% before).
+- **Output changes.** `tilecheck` and `tilevary` list `seam` only for 3 or more changed pixels side by side or a step unusual for that tile. Speckled flat tiles that wrap: 14 to 33% called a seam before, 3 to 7% now.
+- **Output changes.** `tilevary --from --keep-colours` takes only what was really repainted: 10 to 46 pixels of a 32 px tile instead of all 1,024. Numbers: ai-docs/notes/2026-12-25-leftovers-measured.md.
+
 ### C-20261225-8 · 2026-12-25 · `snap` reads grids that bend or drift (1.50.0)
 - because: with 1.49.1 one in five warped enlargements came back at the right size and none of the warped and blurred ones (work queue, item 3). The detectors added up all rows, and rows shifted against each other cancel out.
 - files: skills/pixelwright/scripts/pxw.py (`bent_grid`, `_bent_wins`, `snap_auto`; the old route is `snap_even`), tests/test_make.py (TestBent), pixelwright-make SKILL.md and references/recipe.md, version fields

@@ -175,7 +175,7 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   for white, grey, green, magenta and blue (or `--colour`), names the best match and exits 1 when at least a fifth of the
   edge carries it. `--view` shows the sprite on black, white and magenta with those pixels marked; `--fix` drops them,
   one pass (a second pass eats into the sprite), and exits 1 when `share_after` is still over the limit.
-  It sees a rim one pixel wide: snap a big cut-out to native size first. A black background cannot be told from a dark outline. When you still
+  It sees a rim one or two pixels wide (`rim_px`): snap a big cut-out to native size first. A black background cannot be told from a dark outline. When you still
   have the uncut render, `bg --fringe 2` is the better repair.
 - **motion**: `regions` lists where a strip changes (box, pixels, on how many steps), `strays` the specks of up to 3 px
   that a contact sheet hides, and the picture shows how often each pixel changes. `--still` boxes fail when anything in
@@ -223,7 +223,10 @@ One ground tile repeats as a visible grid however clean its seam. Wrap it (`tile
 
 With an edit model: `tilevary --mask` also writes the area it may repaint (white). Give the repainted tiles back with
 `tilevary grass.png family --from a.png b.png`: they get the base's ring and colours. A flower or a crack that needs its
-own colours: `--keep-colours`, then pass it as `--feature`. Tiles made elsewhere go through
+own colours: `--keep-colours`, then pass it as `--feature`. Only what was really repainted is taken; the slight shift such
+a model gives every other pixel is not. Enlarge tile and mask to the model's size with hard edges (32 px to 1,024), and take
+the answer down with `snap edit.png a.png --scale 32 --offset 0,0`. Ask it for one thing to add. Asked to rearrange the
+ground, FLUX Klein gave the same tile back four times of four (`same_as the base`); for that, leave out `--from`. Tiles made elsewhere go through
 `tilecheck grass.png a.png b.png`, which fails on a changed ring, a mean colour more than 2 away (OKLab x100), a colour
 the base lacks, two tiles that are the same, or a hard edge between any two.
 

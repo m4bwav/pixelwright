@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.50.0"
+VERSION = "1.50.1"
 
 try:
     import numpy as np
@@ -10190,15 +10190,47 @@ def _halo_hits(a, colour):
     return hit & edge, edge
 
 
+def _wide_halo_hits(a, colour):
+    """The same for a rim two pixels wide: (edge pixels where they and the pixel inside them are both a mix of `colour` and
+    the pixel two in, those edge pixels with the pixels inside them, all edge pixels)."""
+    op = a[..., 3] >= 128
+
+    def inner(m):
+        p = np.pad(m, 1)
+        return m & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    core = inner(op)
+    deep, bg = inner(core), np.array(colour, np.float64)
+    rgb = a[..., :3].astype(np.float64)
+    hit, both = np.zeros_like(op), np.zeros_like(op)
+    for dy, dx in N8:  # deep never touches the two outer lines, so roll cannot bring one in
+        d = np.roll(rgb, (-2 * dy, -2 * dx), (0, 1)) - bg
+        far = (d * d).sum(-1)
+        ok = np.roll(deep, (-2 * dy, -2 * dx), (0, 1)) & np.roll(core, (-dy, -dx), (0, 1)) & op & ~core & (far > 3600)
+        for x in (rgb, np.roll(rgb, (-dy, -dx), (0, 1))):
+            t = ((x - bg) * d).sum(-1) / np.maximum(far, 1e-6)
+            ok &= (t > 0.1) & (t < 0.85) & (np.linalg.norm(x - (bg + t[..., None] * d), axis=-1) <= 18)
+        hit |= ok
+        both |= ok | np.roll(ok, (dy, dx), (0, 1))
+    for _ in range(2):  # the corners of the rim have nothing two in to compare with, but the colour of their neighbours
+        near = np.zeros_like(op)
+        for dy, dx in N8:
+            near |= np.roll(both, (dy, dx), (0, 1)) & (np.abs(np.roll(rgb, (dy, dx), (0, 1)) - rgb).max(-1) <= 18)
+        both |= near & op & ~deep
+    return hit, both, op & ~core
+
+
 def halo_check(a, colours=None):
-    """The background colour whose blend best explains the edge: (name, share of the edge, mask, share per colour)."""
+    """The background colour whose blend best explains the edge: (name, share of the edge, mask, share per colour, width
+    of the rim). A rim two pixels wide counts only where it explains more of the edge than one of one pixel."""
     best, shares = None, {}
     for name, c in (colours or HALO_COLOURS).items():
         hit, edge = _halo_hits(a, c)
-        shares[name] = round(float(hit.sum()) / max(1, int(edge.sum())), 3)
+        wide, both, _ = _wide_halo_hits(a, c)
+        rim = 1 + int(wide.sum() > hit.sum())
+        shares[name] = round(float((wide if rim == 2 else hit).sum()) / max(1, int(edge.sum())), 3)
         if best is None or shares[name] > best[1]:
-            best = (name, shares[name], hit)
-    return (*best, shares)
+            best = (name, shares[name], both if rim == 2 else hit, rim)
+    return (*best[:3], shares, best[3])
 
 
 def cmd_halo(a):
@@ -10215,10 +10247,10 @@ def cmd_halo(a):
         except (ValueError, AssertionError):
             out(dict(ok=False, error=f"--colour takes R,G,B, got {a.colour!r}"), 2)
         colours = {a.colour: c}
-    name, share, hit, shares = halo_check(img, colours)
+    name, share, hit, shares, rim = halo_check(img, colours)
     found = share >= HALO_SHARE
     res = dict(ok=not found, file=a.input, halo=name if found else None, share=share, limit=HALO_SHARE, shares=shares,
-               halo_px=int(hit.sum()) if found else 0)
+               halo_px=int(hit.sum()) if found else 0, rim_px=rim if found else 0)
     if a.view:
         z = max(1, 256 // max(img.shape[:2]))
         rows = []
@@ -10354,6 +10386,22 @@ def _wrap_blur(a, k):
     return a
 
 
+def _seam_shows(a):
+    """Whether a step over the seam limit can be seen as a line. On an almost flat tile a few speckles at the border pass the
+    limit although the tile wraps. A seam changes 3 or more pixels side by side, or steps more than nearly every other
+    line of the tile does (both borders together, Fisher's way, under 0.1)."""
+    f = a[..., :3].astype(np.float64)
+    odd, longest = 1.0, 0
+    for g in (f, f.transpose(1, 0, 2)):
+        wrap, inside = np.abs(g[:, 0] - g[:, -1]), np.abs(np.diff(g, axis=1)).mean(axis=(0, 2))
+        odd *= (1 + int((inside >= wrap.mean()).sum())) / (len(inside) + 1)
+        n = 0
+        for v in wrap.max(axis=1) > 0:
+            n = n + 1 if v else 0
+            longest = max(longest, n)
+    return longest >= 3 or odd * (1 - math.log(odd)) < 0.1
+
+
 def tile_faults(a, ring):
     """What shows when one ground tile repeats: a hard seam, a border ring lighter or darker than the inside, light
     running across it, one bold spot. Ring and light count only when they beat the same measure on wrapped shifts of
@@ -10381,7 +10429,7 @@ def tile_faults(a, ring):
         alone &= np.linalg.norm(np.roll(la, s, (0, 1)) - la, axis=-1) > 6
     res.update(spot=round(peak, 2), next_spot=round(second, 2), spot_at=[x, y], lone_share=round(float(alone.mean()), 4))
     faults = []
-    if res["seam_ratio"] > TILE_SEAM:
+    if res["seam_ratio"] > TILE_SEAM and _seam_shows(a):
         faults.append("seam")
     if abs(res["ring"]) >= TILE_RING and abs(res["ring"]) > res["ring_usual"]:
         faults.append("light_ring" if res["ring"] > 0 else "dark_ring")
@@ -10568,6 +10616,21 @@ def cmd_tilecheck(a):
     out(dict(ok=ok, **res), 0 if ok else 1)
 
 
+def _repainted(base, t, near=3.0, shift=10.0):
+    """Where an edited tile really differs. An edit model hands back every pixel a little off, each colour of the tile in its
+    own way: a pixel within near of the base's colour, or of what most pixels of that colour became, is as it was."""
+    la, lt = _tile_lab(base), _tile_lab(t)
+    same = np.linalg.norm(lt - la, axis=-1) <= near
+    cols, idx = np.unique(base[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
+    idx = idx.reshape(same.shape)
+    for k in range(len(cols)):
+        m = idx == k
+        now = np.median(lt[m], axis=0)
+        if m.sum() >= 8 and np.linalg.norm(now - la[m][0]) <= shift:
+            same |= m & (np.linalg.norm(lt - now, axis=-1) <= near)
+    return ~same
+
+
 def cmd_tilevary(a):
     """Variants of a ground tile that mix with it: the border ring stays, the inside comes from another part of the
     texture (or from edited pictures of the tile), joined along the cut where the two differ least."""
@@ -10585,7 +10648,9 @@ def cmd_tilevary(a):
     if a.source:
         la, own = _tile_lab(base), opaque_colours(base)
         for i, t in enumerate(_load_tiles(a.source, (w, h)), 1):
-            if not a.keep_colours:
+            if a.keep_colours:
+                t = np.where(_repainted(base, t)[..., None], t, base)
+            else:
                 t = t.copy()
                 cols, idx = np.unique(t[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
                 t[..., :3] = own[_nearest(cols, oklab(own))[:, 0]][idx.reshape(-1)].reshape(h, w, 3)
