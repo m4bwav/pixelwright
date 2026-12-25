@@ -98,7 +98,7 @@ Newest first. Sub-ids from the creation pass: R-S (subject), R-F (tooling), R-P 
 - summary: All objects are rendered from 3D models (19), in layers the engine assembles (146), shadows as outputs of their own, cropped sprites with a shift back to the centre (194). For team colours both the mask and the area under it are grey (218). About 7,680 frames of smooth asteroid rotation were replaced by normal maps and a shader (411). The posts name no camera angle, number of facings or downscaling rule, and none reduces colours: the palette and grid steps here are our own.
 - sources: https://www.factorio.com/blog/post/fff-19 ; https://factorio.com/blog/post/fff-146 ; https://direct.factorio.com/blog/post/fff-194 ; https://factorio.com/blog/post/fff-218 ; https://factorio.com/blog/post/fff-411
 - magnitude: 0.3
-- applied: C-20261225-5
+- applied: C-20261225-6
 
 ### R-20261224-1 · 2026-12-24 · Grid finders compared: pixel-bench and Pixel Art Fixer (Retro Diffusion, both MIT)
 - Source: https://github.com/Retro-Diffusion/pixel-bench (43 kinds of damage with known answers) and

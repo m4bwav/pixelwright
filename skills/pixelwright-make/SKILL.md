@@ -37,14 +37,14 @@ thousands of colours. Then `pxw.py snap <render.png> snapped.png` alone and read
 - A wrong `native` (half or double): pass `--scale` (render width / native width) and check again.
 - `pitch_source: "spectrum"`: the grid was blurred, compressed or wide and the second detector found it (`contrast`
   near 0 is sure, 0.7 is a guess). A known layout still beats a guess: `--scale 4 --offset 0,0` for boogu walk sheets.
+- `one_px` in the result: detail one pixel wide, so it is at its own size and came back unchanged; else pass `--scale`.
 - `uniform_blocks` far under 1 on a clean upscale means the offset is wrong; give `--offset`.
 - `grid: "elastic"` means a coherence under 0.7 made snap walk each cell edge to its nearest strong boundary
   (jittered or drifting upscales); `--elastic off` (recipe `snap.elastic`) keeps one uniform grid, `on` forces it.
 
 ## Step 2: write the recipe and make
 
-One JSON per sprite (or `{"sprites": [...]}` for a set); every step is optional and runs in this order:
-snap, background, palette, clean, crop, tile.
+One JSON per sprite (or `{"sprites": [...]}` for a set); every step is optional; order: snap, background, palette, clean, crop, tile.
 
 ```json
 {"id": "potion", "input": "render.png", "palette": "from:../sprites/chest.png,../sprites/key.png",

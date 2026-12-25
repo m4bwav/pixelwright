@@ -1,6 +1,6 @@
 # pixelwright handoff
 
-Next: the remaining Retro Diffusion ideas, in order from ai-docs/notes/2026-12-25-remaining-ideas-queue.md. Nothing of it is started. First is a fault, not an idea: `snap` with its defaults halves finished sprites (10 of 12); until it is fixed, use `--pitch-fallback off` on native art. `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`
+Next: item 2 of ai-docs/notes/2026-12-25-remaining-ideas-queue.md (`snap` on plain drawings after a smooth enlargement), then the rest in order. Item 1 shipped as 1.48.2: finished sprites come back unchanged. `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`
 
 2026-12-25: 1.49.0 adds `rendersheet` (3D model to a pixel art sheet in N facings, with polywright 1.4.0). Log: ai-docs/log/2026-12-25-rendersheet-1490.md.
 

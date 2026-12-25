@@ -7322,10 +7322,39 @@ def runlen_pitch(a, step=30, smax=64):
     return pitch, dict(runlen=[px, py], runs=[res["x"][1], res["y"][1]])
 
 
+def one_px_detail(a, step=30, tol=8):
+    """(lines, corners): marks that art at its own size has and an enlargement cannot have, because there nothing is
+    narrower than a cell. lines: pixels that differ from both neighbours in the same direction, per hard edge (a blend
+    between two cells lies between them and does not count). corners: the share of hard corners with another corner on
+    the next pixel, which are the steps of a drawn curve. Noise makes a few of the first, JPEG and WebP a few of both."""
+    f = np.dstack([np.where(a[..., 3:] >= 128, a[..., :3], 0), np.where(a[..., 3] >= 128, 255, 0)]).astype(np.int16)
+    if min(f.shape[:2]) < 3:
+        return 0.0, 0.0
+    thin = edges = 0
+    for g in (f, f.transpose(1, 0, 2)):
+        d = np.diff(g, axis=1)
+        a1, a2 = d[:, :-1], -d[:, 1:]
+        thin += int(((np.minimum(a1, a2) > step) | (np.maximum(a1, a2) < -step)).any(-1).sum())
+        edges += int((np.abs(d).max(-1) > step).sum())
+    q = (f[:-1, :-1], f[:-1, 1:], f[1:, 1:], f[1:, :-1])
+    e = [np.abs(q[i] - q[(i + 1) % 4]).max(-1) for i in range(4)]
+    same, hard = [v <= tol for v in e], [v > step for v in e]
+    v = (sum(m.astype(np.int8) for m in same) == 2) & (sum(m.astype(np.int8) for m in hard) == 2)
+    v &= ~((same[0] & same[2]) | (same[1] & same[3]))  # two flat sides that face each other: a straight edge
+    near = np.zeros_like(v)
+    near[:, 1:] |= v[:, :-1]
+    near[:, :-1] |= v[:, 1:]
+    near[1:] |= v[:-1]
+    near[:-1] |= v[1:]
+    return thin / max(1, edges), int((v & near).sum()) / max(1, int(v.sum()))
+
+
 def snap_with_fallback(a, scale=None, offset=None, smax=64, elastic=None, fallback="runlen"):
     """snap_grid, then the run-length crosscheck: when auto detection found no grid on either axis, snap again at
     the modal run length with elastic cuts (pitch_source runlen); when both found a pitch and they sit near a
-    factor of 2 or 3 apart, warn (harmonic) and keep the detected one."""
+    factor of 2 or 3 apart, warn (harmonic) and keep the detected one. No second try with runs
+    under 3 px or on an image with detail one pixel wide (one_px in the result): the commonest run of a finished
+    sprite is 2 px, and that halved it."""
     img, info = snap_grid(a, scale, offset, smax, elastic)
     if scale or fallback == "off":
         return img, info
@@ -7333,7 +7362,10 @@ def snap_with_fallback(a, scale=None, offset=None, smax=64, elastic=None, fallba
     info.update(rl)
     info["pitch_source"] = "coherence" if info["scale"] != [1, 1] else "none"
     if info["scale"] == [1, 1]:
-        if pitch:
+        one = one_px_detail(a) if pitch else (0, 0)
+        if pitch and (pitch < 3 or one[0] > 0.12 or one[1] > 0.4 or (one[0] > 0.05 and one[1] > 0.03)):
+            info["one_px"] = [round(v, 3) for v in one]
+        elif pitch:
             img, info2 = snap_grid(a, pitch, None, smax, True)
             coh = info.get("coherence")
             info = dict(info2, **rl, pitch_source="runlen", detected=True, coherence=coh)
@@ -7372,7 +7404,9 @@ def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runle
     """snap_with_fallback, checked by pitch_grid. The old result stands, byte for byte, when no scale had to be
     found, when pitch_grid sees no grid, or when both give the same native size. Where they differ, pitch_grid wins
     (pitch_source "spectrum"), with walked edges when those leave under 0.4 of the even grid's colour spread (cells
-    that vary or drift); on an even grid each cell takes the colour of its middle. detector "coherence" skips the check."""
+    that vary or drift); on an even grid each cell takes the colour of its middle. detector "coherence" skips the check.
+    An image with much detail one pixel wide is at its own size already and comes back as it is, unless a grid
+    explains it all (under 2% of the colour spread left inside 12 or more cells: the ringing of a strong JPEG)."""
     old = lambda: snap_with_fallback(a, scale, offset, smax, elastic, fallback)
     seen = np.where(a[..., 3:] >= 128, a[..., :3], 0)
     total = 2 * float(seen.reshape(-1, 3).astype(np.float64).var(axis=0).sum())
@@ -7383,10 +7417,17 @@ def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runle
         spread = _cells_spread(seen, *even)
         return min(a.shape[1] / g["scale"][0], a.shape[0] / g["scale"][1]), c, even, spread, \
             spread <= min(0.1, 0.02 + 0.2 * c) * total
-    g = None if scale or detector == "coherence" else pitch_grid(a, smax)
+    if scale or detector == "coherence":
+        return old()
+    g = pitch_grid(a, smax)
+    if g:
+        cells, c, even, spread, flat = fit(g)
+    one = one_px_detail(a)
+    if min(one) > 0.1 and not (g and cells >= 12 and spread < 0.02 * total):
+        return a.copy(), dict(scale=[1, 1], offset=[0, 0], native=[a.shape[1], a.shape[0]], uniform_blocks=1.0,
+                              detected=True, pitch_source="none", one_px=[round(v, 3) for v in one])
     if g is None:
         return old()
-    cells, c, even, spread, flat = fit(g)
     if cells < 12 and not flat:  # the spacing of a few big shapes, not of cells: look again among finer ones
         g = pitch_grid(a, min(smax, min(a.shape[:2]) / 12))
         if g is None or min(g["scale"]) < 3:  # finer than that, a native sprite's own rhythm passes too

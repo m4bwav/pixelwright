@@ -6,7 +6,7 @@ each with its date and a link to the note.
 
 | # | Item | State |
 |---|---|---|
-| 1 | `snap` halves finished sprites | open |
+| 1 | `snap` halves finished sprites | shipped 1.48.2, 2026-12-25 ([note](2026-12-25-finished-sprites-measured.md)) |
 | 2 | `snap` on plain drawings after a smooth enlargement | open |
 | 3 | `snap` on warped and drifting grids | open |
 | 4 | Leftovers: `tilecheck` false seam, `halo` two-pixel rim, `tilevary --mask` with a real model, hanging wiki check | open |
