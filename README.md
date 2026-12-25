@@ -102,7 +102,7 @@ the wiki has the [full list](https://github.com/m4bwav/pixelwright/wiki/Command-
 | Animate a still in code | `frames`, `grid`, `mask`, `buildup`, `assemble`, `collapse`, `breathe`, `idle-breathe` |
 | Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact`, `motion` (where a strip moves, and boxes that must stay still) |
 | Edit models and poses | `pad`, `unpad`, `locality`, `action-inputs` |
-| 3D-ish | `rotate`, `stack`, `carve`, `normals`, `shadow`, `reflect` |
+| 3D-ish | `rotate`, `stack`, `carve`, `normals` (`--materials`: maps for glow, roughness and metal), `shadow`, `reflect` |
 | Aseprite | `aseprite` (frames or a strip to an `.aseprite` file with timings, tags and layers), `layers` (cut a sprite into parts, with what each part hides filled in), `touchup` (what a hand edit changed) |
 | Ship it | `pack`, `atlas`, `review`, `doctor` |
 

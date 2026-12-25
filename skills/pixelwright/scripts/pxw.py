@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.53.0"
+VERSION = "1.54.0"
 
 try:
     import numpy as np
@@ -5689,6 +5689,69 @@ def _nm_normals(rgba, strength=1.5, shape=1.15, detail=6.0, radius=3.0, green_do
     return n[p:-p, p:-p], m[p:-p, p:-p]
 
 
+def load_materials(path):
+    """{name: {"colours": [hex], "glow": 0-1, "rough": 0-1, "metal": 0-1, "box": [x, y, w, h]}}; what is left out is 0, rough 1."""
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or not raw:
+        fail(f"{path}: want an object of materials, each with its colours")
+    res = {}
+    for name, v in raw.items():
+        odd = sorted(set(v) - {"colours", "glow", "rough", "metal", "box"}) if isinstance(v, dict) else ["not an object"]
+        if odd or not v.get("colours"):
+            fail(f"material {name}: " + (f"unknown {', '.join(odd)}" if odd else "no colours"))
+        vals = [float(v.get(k, d)) for k, d in (("glow", 0), ("rough", 1), ("metal", 0))]
+        if not all(0 <= x <= 1 for x in vals):
+            fail(f"material {name}: glow, rough and metal go from 0 to 1")
+        if v.get("box") is not None and len(v["box"]) != 4:
+            fail(f"material {name}: box is [x, y, w, h] in the cell")
+        res[name] = dict(colours=[tuple(parse_rgb(c)) for c in v["colours"]], values=vals, box=v.get("box"))
+    return res
+
+
+def material_maps(src, mats, fw, fh):
+    """Per pixel glow, roughness and metal (h, w, 3; 0-1) from the material of its colour, and a row per material."""
+    H, W = src.shape[:2]
+    vals = np.zeros((H, W, 3))
+    vals[..., 1] = 1  # no material: matt, dark, no metal
+    op, seen, rows, y, x = src[..., 3] > 0, np.zeros((H, W), bool), {}, *np.mgrid[0:H, 0:W]
+    twice = 0
+    for name, v in mats.items():
+        there = np.zeros((H, W), bool)
+        if v["box"]:
+            bx, by, bw, bh = v["box"]
+            there = (x % fw >= bx) & (x % fw < bx + bw) & (y % fh >= by) & (y % fh < by + bh)
+        else:
+            there[:] = True
+        hit, absent = np.zeros((H, W), bool), []
+        for c in v["colours"]:
+            m = op & there & (src[..., :3] == c).all(-1)
+            hit |= m
+            if not m.any():
+                absent.append(_hex(c))
+        twice += int((hit & seen).sum())
+        seen |= hit
+        vals[hit] = v["values"]
+        rows[name] = dict(px=int(hit.sum()), areas=[[int(v) for v in (b[0], b[1], b[2] - b[0] + 1, b[3] - b[1] + 1)]
+                                                    for _, b in sorted(_blobs(hit, 0), key=lambda t: -t[0])[:6]])
+        if absent:
+            rows[name]["absent"] = absent
+    return vals, rows, int((op & ~seen).sum()), twice
+
+
+def _night(src, n, vals, green_down):
+    """The sprite in a dark room, one weak lamp at the upper left: normals alone, or with the materials (vals)."""
+    up = -1.0 if green_down else 1.0
+    lt, half = np.array([-0.6, 0.6 * up, 0.55]), np.array([-0.6, 0.6 * up, 1.55])
+    lt, half = lt / np.linalg.norm(lt), half / np.linalg.norm(half)
+    c = src[..., :3] / 255.0
+    lit = c * (np.array([0.10, 0.12, 0.20]) + 0.35 * np.clip(n @ lt, 0, 1)[..., None])
+    if vals is not None:
+        glow, rough, metal = (vals[..., i:i + 1] for i in range(3))
+        shine = np.clip(n @ half, 0, 1)[..., None] ** (4 + 60 * (1 - rough) ** 2)
+        lit = np.maximum(lit + (0.25 + 0.75 * c) * shine * metal * (1 - 0.6 * rough), c * glow)
+    return np.dstack([np.round(np.clip(lit, 0, 1) * 255).astype(np.uint8), src[..., 3]])
+
+
 def cmd_normals(a):
     """A normal map for 2D lights: one sprite, a sheet (each --frame-size cell on its own) or an animated GIF/APNG
     (frames side by side). Writes <name>_n.png with the source alpha, flat (128,128,255) outside the sprite."""
@@ -5728,7 +5791,24 @@ def cmd_normals(a):
         z = max(1, a.zoom)
         Image.fromarray(strip, "RGBA").resize((strip.shape[1] * z, H * z), Image.NEAREST).save(od / f"{name}_relit.png")
         res["relit"] = (od / f"{name}_relit.png").as_posix()
-    out(res)
+    if a.materials:
+        vals, rows, rest, twice = material_maps(src, load_materials(a.materials), fw, fh)
+        op = src[..., 3] > 0
+        packed = np.round(vals * 255).astype(np.uint8)
+        packed[~op] = (0, 255, 0)
+        glow = np.dstack([np.round(src[..., :3] * vals[..., :1]).astype(np.uint8), np.where(vals[..., 0] > 0, src[..., 3], 0)])
+        glow[glow[..., 3] == 0] = 0
+        for tag, im in (("m", np.dstack([packed, src[..., 3]])), ("e", glow)):
+            save_u8(im.astype(np.uint8), od / f"{name}_{tag}.png")
+        res.update(materials=rows, material_map=(od / f"{name}_m.png").as_posix(), channels="R glow, G roughness, B metal",
+                   glow_map=(od / f"{name}_e.png").as_posix(), no_material_px=rest, in_two_materials_px=twice)
+        if a.relit:
+            z, dark = max(1, a.zoom), [_night(src, n, v, a.green_down) for v in (None, vals)]
+            strip = np.concatenate([src] + dark, axis=1)
+            Image.fromarray(strip, "RGBA").resize((strip.shape[1] * z, H * z), Image.NEAREST).save(od / f"{name}_dark.png")
+            res["dark"] = (od / f"{name}_dark.png").as_posix()
+        res["ok"] = not twice and not any("absent" in r for r in rows.values())
+    out(res, 0 if res["ok"] else 1)
 
 
 def cmd_pack(a):
@@ -14978,6 +15058,9 @@ def main(argv=None):
     c.add_argument("--shape", type=float, default=1.15, help="silhouette volume")
     c.add_argument("--detail", type=float, default=6.0, help="how much painted lightness becomes relief")
     c.add_argument("--relit", action="store_true", help="also write <name>_relit.png: source | normals | lit from upper left")
+    c.add_argument("--materials", metavar="JSON", help='also write <name>_m.png (R glow, G roughness, B metal) and <name>_e.png '
+                   '(the glowing pixels alone): {"lamp": {"colours": ["ffe28a"], "glow": 1, "box": [x, y, w, h]}, '
+                   '"steel": {"colours": [...], "rough": 0.3, "metal": 1}}; with --relit also <name>_dark.png')
     c.add_argument("--zoom", type=int, default=4)
     c.set_defaults(fn=cmd_normals)
     c = sub.add_parser("pack", help="join frames of one size into a strip")

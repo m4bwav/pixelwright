@@ -257,6 +257,23 @@ ground, FLUX Klein gave the same tile back four times of four (`same_as the base
 `tilecheck grass.png a.png b.png`, which fails on a changed ring, a mean colour more than 2 away (OKLab x100), a colour
 the base lacks, two tiles that are the same, or a hard edge between any two.
 
+## What glows and what shines
+
+`normals sprite.png out --materials m.json --relit` also writes `<name>_m.png` (red glow, green roughness, blue metal), `<name>_e.png`
+(the glowing pixels alone) and `<name>_dark.png`: the sprite, a dark room with the normal map, the same with the materials.
+
+```json
+{"flame": {"colours": ["fff0a8", "f8b84a"], "glow": 1, "box": [30, 20, 12, 14]},
+ "steel": {"colours": ["6c7488", "9aa4b8", "ccd6e4"], "rough": 0.35, "metal": 1}}
+```
+
+- Name the materials with the user; a yellow pixel can be a flame or a trim. `box` ([x, y, w, h] in the cell) keeps a colour that two
+  parts share to one of them; `areas` in the output shows where each material was found.
+- It exits 1 on a colour the sprite lacks (`absent`) and on pixels in two materials. The rest is matt: glow 0, roughness 1, metal 0.
+- Unity 2D: the packed map as `_MaskTex`; a light with "Additive with Mask (R)" then adds to the glowing pixels only. Green and blue are where
+  glTF has roughness and metal. Godot's CanvasTexture takes no glow: put `_e` on a second, unlit sprite above. From the documents; not
+  tried in an engine.
+
 ## Hexagon tiles
 
 `hextile grass.png hex.png --map look.png` makes a pointy topped tile of 32 x 32 from a texture; `--flat` lays it on its side,
