@@ -4,6 +4,14 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261224-3 · 2026-12-24 · `tilecheck`, `tilevary`, `tilelay`: a family of ground tiles instead of one (1.43.0)
+- because: gaps 1 and 2 of ai-docs/notes/2026-12-24-retro-diffusion-public-posts-harvest.md. One tile shows its grid however clean the seam, and `tile` reported the seam only. Product idea from public posts, written fresh.
+- files: skills/pixelwright/scripts/pxw.py (`tile_faults`, `family_check`, `tile_variants`, `lay_tiles`, three commands), tests/test_make.py (TestTileFamily), tests/check_skills.py, pixelwright-make SKILL.md and references/recipe.md, README.md, version fields
+- Measured on 34 hand-made ground tiles, 14 to set the limits and 20 held out: four variants bring the repeat from 1.0 to about 0.47. The family gate passed 52 of 52 good variants; a seam limit alone refused 8 of them and passed most planted faults. Numbers: ai-docs/notes/2026-12-24-tile-families-measured.md.
+- The recipe said to fade a variant in by ordered dither. Measured, that joins worst (step over the inside step 1.61, against 1.57 for a plain paste and 1.18 for the least-difference cut) and adds the most lone pixels, so the advice is gone.
+- Ruled out: ragged pixel patches of one tile (they repeat least, 0.17, but break stones and bricks and need a baked ground), and whole patches of one variant (0.66, worse than no equal neighbours).
+- Two test classes stood below `unittest.main()` in tests/test_make.py and had never run; they pass, and the structure check now refuses that.
+
 ### C-20261224-2 · 2026-12-24 · `layers` cuts a still into parts, `aseprite --layer` writes several layers (1.42.0)
 - because: user request (harvest of the Retro Diffusion Studio v2 launch email, a product idea only, no code seen). No command wrote more than one layer or filled what a cut-out part hides: `limbcut` only judges a cut, and the fills in `frames` stay inside an animation.
 - files: skills/pixelwright/scripts/pxw.py (`cmd_layers`, `split_layers`, `_grow_under`, `write_aseprite`, `read_aseprite`, `cmd_aseprite`), tests/test_pxw.py, skills/pixelwright-make/SKILL.md (Hand-offs), README.md, version fields

@@ -109,8 +109,17 @@ def check_companions():
             problems.append("missing %s" % f)
 
 
+def check_tests():
+    """unittest.main() ends the run, so a test class written below it is never run."""
+    for p in (ROOT / "tests").glob("*.py"):
+        tail = re.split(r"(?m)^if __name__ == .__main__.:", p.read_text(encoding="utf-8"))[1:]
+        if any(re.search(r"(?m)^class ", t) for t in tail):
+            problems.append("%s: a test class below the main guard never runs" % rel(p))
+
+
 check_manifest()
 check_skills()
+check_tests()
 check_files()
 check_companions()
 if problems:

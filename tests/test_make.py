@@ -95,7 +95,6 @@ class Base(unittest.TestCase):
         return np.array(Image.open(self.dir / name).convert("RGBA"))
 
 
-
 class TestErrors(Base):
     def test_missing_input_prints_one_json_object(self):
         code, res = self.run_pxw("snap", "nowhere.png", "s.png")
@@ -2349,8 +2348,196 @@ class TouchupTest(unittest.TestCase):
         self.assertIn("sizes differ", out["error"])
 
 
-if __name__ == "__main__":
-    unittest.main()
+class TestTileFamily(Base):
+    """tilecheck, tilevary and tilelay. The ground is drawn in code: pebbles of four greys that wrap on both axes."""
+
+    def setUp(self):
+        super().setUp()
+        self.ground = self.pebbles()
+        save(self.ground, self.dir / "g.png")
+
+    @staticmethod
+    def pebbles(n=32, seed=4):
+        rng = np.random.default_rng(seed)
+        a = np.full((n, n, 4), 255, np.uint8)
+        a[..., :3] = (70, 66, 74)
+        yy, xx = np.mgrid[0:n, 0:n]
+        for _ in range(60):
+            cy, cx, c = int(rng.integers(n)), int(rng.integers(n)), int(rng.integers(3))
+            dy, dx = np.abs(yy - cy), np.abs(xx - cx)
+            d = np.minimum(dy, n - dy) ** 2 + np.minimum(dx, n - dx) ** 2
+            a[d <= 5, :3] = (70, 66, 74)
+            a[d <= 3, :3] = [(112, 108, 116), (134, 130, 136), (152, 148, 150)][c]
+        return a
+
+    def check(self, *args):
+        code, res = self.run_pxw("tilecheck", *args)
+        self.assertIsInstance(res, dict, res)
+        return code, res
+
+    def faults(self, a):
+        save(a, self.dir / "x.png")
+        code, res = self.check("x.png")
+        self.assertEqual(code, 0, res)  # faults of a single tile are news, not a failure
+        return res["base"]["faults"]
+
+    def test_faults_are_named_and_a_clean_tile_has_none(self):
+        self.assertEqual(self.faults(self.ground), [])
+        m = pxw._ring_mask(32, 32, 1)
+        for gain, name in ((0.8, "dark_ring"), (1.3, "light_ring")):
+            a = self.ground.copy()
+            a[m, :3] = np.clip(a[m, :3] * gain, 0, 255).astype(np.uint8)
+            self.assertIn(name, self.faults(a))
+        a = self.ground.astype(float)
+        a[..., :3] *= np.linspace(0.85, 1.15, 32)[None, :, None]
+        self.assertIn("gradient", self.faults(a.astype(np.uint8)))
+        a = self.ground.copy()
+        a[10:18, 12:20, :3] = RED
+        save(a, self.dir / "x.png")
+        res = self.check("x.png")[1]["base"]
+        self.assertEqual(res["faults"], ["bold_spot"])
+        self.assertTrue(10 <= res["spot_at"][1] < 18 and 12 <= res["spot_at"][0] < 20, res["spot_at"])
+        a = self.ground.copy()
+        a[:, :16] = a[:1, :1]
+        a[:, 16:] = 255
+        self.assertIn("seam", self.faults(a))
+        self.assertEqual(self.check("x.png", "--strict")[0], 1)
+
+    def test_a_busy_tile_is_not_blamed_for_its_own_contrast(self):
+        """Big blotches give a strong ring and slope by chance; only values above the same tile shifted count."""
+        blamed = 0
+        for seed in range(12):
+            rng = np.random.default_rng(seed)
+            a = np.full((24, 24, 4), 255, np.uint8)
+            cells = np.repeat(np.repeat(rng.integers(40, 230, (6, 6)), 4, 0), 4, 1)
+            a[..., :3] = np.roll(cells, (2, 2), (0, 1))[..., None]
+            f = pxw.tile_faults(a, 1)
+            blamed += bool({"dark_ring", "light_ring", "gradient"} & set(f["faults"]))
+        self.assertLessEqual(blamed, 2)
+
+    def test_variants_keep_ring_and_colours_and_join_better_than_a_paste(self):
+        code, res = self.run_pxw("tilevary", "g.png", "v", "--count", 4, "--mask")
+        self.assertEqual((code, len(res["variants"])), (0, 4), res)
+        m = pxw._ring_mask(32, 32, res["ring_px"])
+        own = {tuple(c) for c in self.ground[..., :3].reshape(-1, 3).tolist()}
+        seen = [self.ground]
+        for r in res["variants"]:
+            v = self.load("v/" + r["file"])
+            self.assertTrue((v[m] == self.ground[m]).all())
+            self.assertLessEqual({tuple(c) for c in v[..., :3].reshape(-1, 3).tolist()}, own)
+            self.assertTrue(all((v != o).any(-1).mean() > 0.1 for o in seen))
+            seen.append(v)
+        at = [s for s, _ in pxw.tile_variants(self.ground, 12, 1, 4)]
+        gap = lambda p, q: max(min(abs(u - v), 32 - abs(u - v)) for u, v in zip(p, q))
+        self.assertTrue(all(gap(p, q) >= 0.15 * 32 for i, p in enumerate(at) for q in at[i + 1:]), at)
+        with Image.open(self.dir / "v" / "g_mask.png") as im:
+            mask = np.array(im)
+        self.assertTrue(((mask == 0) == m).all())
+        # the cut: steps across the join against pasting the same shift right behind the ring
+        la, cut, paste = pxw._tile_lab(self.ground), [], []
+        for r in res["variants"]:
+            s = np.roll(la, r["shift"][::-1], (0, 1))
+            got, _ = pxw._cut_inside(np.linalg.norm(s - la, axis=-1), 1, 4)
+            for keep, steps in ((got, cut), (~m, paste)):
+                t = np.where(keep[..., None], s, la)
+                for ax in (0, 1):
+                    steps.append(np.linalg.norm(np.diff(t, axis=ax), axis=-1)[np.diff(keep.astype(int), axis=ax) != 0])
+        self.assertLess(np.concatenate(cut).mean(), 0.9 * np.concatenate(paste).mean())
+        self.assertEqual(self.run_pxw("tilevary", "g.png", "w", "--count", 4)[1]["variants"], res["variants"])
+
+    def test_family_gate_fails_on_each_fault(self):
+        self.run_pxw("tilevary", "g.png", "v", "--count", 2)
+        good, other = self.load("v/g_v1.png"), "v/g_v2.png"
+        m = pxw._ring_mask(32, 32, 1)
+        self.assertEqual(self.check("g.png", "v/g_v1.png", other)[0], 0)
+
+        def problems(a, *args):
+            save(a, self.dir / "bad.png")
+            code, res = self.check("g.png", *args, other, *(() if args else ("bad.png",)))
+            row = next(r for r in res["family"]["tiles"] if r["tile"] == "bad")
+            self.assertEqual(code, 1 if row["problems"] or res["family"]["hard_pairs"] else 0)
+            return row["problems"], res["family"]["hard_pairs"]
+
+        a = good.copy()
+        a[0, 5, :3] = (152, 148, 150) if a[0, 5, 0] != 152 else (70, 66, 74)
+        self.assertEqual(problems(a)[0], ["ring"])
+        a = good.copy()
+        a[np.isin(a[..., 0], (112, 134)) & ~m] = (152, 148, 150, 255)  # own colours, but the whole inside is lighter
+        self.assertEqual(problems(a)[0], ["drift"])
+        a = good.copy()
+        a[12:15, 12:15, :3] = RED
+        self.assertIn("new_colours", problems(a)[0])
+        self.assertEqual(problems(self.ground)[0], ["same_as the base"])
+        self.assertEqual(problems(self.load(other))[0], ["same_as g_v2"])
+        a = good.copy()
+        a[:, -1, :3] = 255
+        got = problems(a)
+        self.assertIn("ring", got[0])
+        self.assertTrue(got[1])
+        # the same flower as a feature tile: allowed, unless it touches the ring
+        a = good.copy()
+        a[12:15, 12:15, :3] = RED
+        save(a, self.dir / "flower.png")
+        code, res = self.check("g.png", "v/g_v1.png", other, "--feature", "flower.png")
+        self.assertEqual((code, res["family"]["tiles"][-1]["feature"]), (0, True), res)
+        a[0, 12, :3] = RED
+        save(a, self.dir / "flower.png")
+        self.assertEqual(self.check("g.png", "v/g_v1.png", "--feature", "flower.png")[0], 1)
+
+    def test_edited_pictures_are_joined_and_locked(self):
+        a = self.ground.copy()
+        a[..., :3] = np.clip(np.roll(a, (9, 13), (0, 1))[..., :3].astype(int) + 2, 0, 255)  # repainted, border and all
+        a[14:18, 14:18, :3] = RED
+        save(a, self.dir / "edit.png")
+        code, res = self.run_pxw("tilevary", "g.png", "v", "--from", "edit.png")
+        self.assertEqual((code, res["variants"][0]["source"]), (0, "edit.png"), res)
+        self.assertEqual(res["family"]["tiles"][0]["new_colours"], 0)
+        code, res = self.run_pxw("tilevary", "g.png", "k", "--from", "edit.png", "--keep-colours")
+        self.assertEqual(code, 0, res)
+        v = self.load("k/g_v1.png")
+        self.assertEqual(v[15, 15, :3].tolist(), RED)
+        self.assertTrue((v[0] == self.ground[0]).all())
+
+    def test_layout_hides_the_repeat_and_matches_its_map(self):
+        self.run_pxw("tilevary", "g.png", "v", "--count", 4)
+        flower = self.load("v/g_v1.png")
+        flower[12:15, 12:15, :3] = RED
+        save(flower, self.dir / "flower.png")
+        vs = [f"v/g_v{i}.png" for i in range(1, 5)]
+        code, res = self.run_pxw("tilelay", "lay", "g.png", *vs, "--feature", "flower.png", "--map", "20x12")
+        self.assertEqual((code, res["repeat_naive"]), (0, 1.0), res)
+        self.assertLess(res["repeat"], 0.75)
+        meta = json.loads((self.dir / "lay" / "tilemap.json").read_text())
+        g = np.array([c[0] for c in meta["map"]]).reshape(12, 20)
+        self.assertFalse((g[1:] == g[:-1]).any() or (g[:, 1:] == g[:, :-1]).any())
+        at = np.argwhere(g == 5)
+        self.assertGreater(len(at), 0)
+        self.assertTrue(all(np.abs(p - q).max() > 2 for i, p in enumerate(at) for q in at[i + 1:]))
+        strip, pic = self.load("lay/tiles.png"), self.load("lay/preview.png")
+        for y in range(12):
+            for x in range(20):
+                want = strip[:, g[y, x] * 32:g[y, x] * 32 + 32]
+                self.assertTrue((pic[y * 32:y * 32 + 32, (21 + x) * 32:(22 + x) * 32] == want).all())
+        self.assertEqual(self.run_pxw("tilelay", "one", "g.png")[0], 1)  # one tile only: nothing is hidden
+
+    def test_wrong_input_is_one_json_error(self):
+        clear = self.ground.copy()
+        clear[3, 3, 3] = 0
+        save(clear, self.dir / "clear.png")
+        save(self.ground[:, :24], self.dir / "small.png")
+        for args, word in ((("tilecheck", "clear.png"), "see-through"), (("tilecheck", "g.png", "small.png"), "24x32"),
+                           (("tilecheck", "g.png", "--ring", 9), "--ring"),
+                           (("tilevary", "g.png", "v", "--band", 40), "--band"),
+                           (("tilevary", "g.png", "v", "--count", 0), "--count"),
+                           (("tilelay", "l", "g.png", "--map", "9"), "--map")):
+            code, res = self.run_pxw(*args)
+            self.assertIn(code, (1, 2))
+            self.assertIn(word, res["error"])
+        flat = np.full((16, 16, 4), 255, np.uint8)
+        save(flat, self.dir / "flat.png")
+        self.assertEqual(self.faults(flat), [])
+        code, res = self.run_pxw("tilevary", "flat.png", "f")
+        self.assertEqual((code, res["family"]["tiles"][0]["problems"]), (1, ["same_as the base"]))
 
 
 class TestOffgrid(TestGrimoire):
@@ -2422,3 +2609,7 @@ class ShadowLeakAndIntact(unittest.TestCase):
             self.assertFalse(out["ok"]); self.assertEqual(out["bad"], 2)
             self.assertIn("pieces", out["list"][0]["issues"][0])
             self.assertIn("doubled", out["list"][1]["issues"][0])
+
+
+if __name__ == "__main__":
+    unittest.main()
