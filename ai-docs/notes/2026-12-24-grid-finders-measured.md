@@ -41,7 +41,9 @@ Drift (7%) and everything at once (0%) defeat both.
 - Eight generated item sheets: unchanged.
 - 254 images without a grid (backgrounds, portraits, title pictures, tile sheets, native sprites): 253 unchanged. The
   one that changes is a tile sheet that the old detector misread too.
-- Small pieces (16 to 64 px) cut from native sprites: 1 of 724 changed. Enlarged 2 to 8 times, half of them smoothly, the
+- "Unchanged" means the same as 1.45, not right: with its defaults `snap` halved 10 of 12 finished sprites in both versions
+  (2026-12-25-remaining-ideas-queue.md, item 1).
+- Small pieces (16 to 64 px) cut from native sprites, with `--pitch-fallback off`: 1 of 724 changed. Enlarged 2 to 8 times, half of them smoothly, the
   right size comes out for 85% at 16 px, 96% at 24 px and 98% or more from 32 px up; the old detector stays at 50%.
 - About 0.7 s more on a 1024 px render.
 

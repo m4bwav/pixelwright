@@ -25,7 +25,7 @@ Ruled out by measurement: k-centroid cell colour; palette matching that keeps li
 Not worth it: .ase, .pal and picture palettes (.gpl opens in Aseprite, GIMP and Krita), an automatic number of colours, Godot
 SpriteFrames files (import code belongs to the game).
 
-Open, each until a project or a real picture needs it:
+Open, now worked in order from 2026-12-25-remaining-ideas-queue.md:
 - warped or strongly drifting grids in `snap`, where Pixel Art Fixer is far ahead; simple sprites that `snap` still misses
 - colours and mood taken from a reference picture; ramps ordered by which colours touch in a sprite
 - clean-edge rotation measured against `rotate`; hex tiles; a 3 x 3 direction sheet for `dirs`
