@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-5 · 2026-12-25 · `snap` leaves finished sprites alone (1.48.2)
+- because: with its defaults `snap` returned 10 of 12 finished sprites at about half size (work queue, item 1). No grid was found, and the run-length fallback of 0.41.0 took the commonest run of one colour, 2 px, for the pitch. The two grid detectors misread plain drawings at their own size as well.
+- files: skills/pixelwright/scripts/pxw.py (`one_px_detail`, `snap_auto`, `snap_with_fallback`), tests/test_make.py, pixelwright-make SKILL.md, version fields
+- **Output changes** for images with detail one pixel wide, which an enlargement cannot have: thin lines and corners one pixel apart. They come back as they are, with the two shares as `one_px`. A grid that explains the whole picture still wins, because strong JPEG and WebP leave such marks too. The fallback also no longer takes runs under 3 px.
+- Measured, right size before and after: 12 finished sprites 2 and 12; 102 finished and drawn sprites 49% and 99%; 56 crops of other pixel art, not used for tuning, 27% and 98%. The 43 kinds of damage: 70.0% both times on the first set, 69.2% and 69.1% on the second. 12 raw renders as before.
+
 ### C-20261225-4 · 2026-12-25 · `snap` finds the grid behind a few big shapes (1.48.1)
 - because: a simple 48 px sprite, enlarged 6.4 times and compressed, came back as 6 x 6 cells. The distance between its shapes repeats more strongly than its pixels, that spacing won the search, and the limit of 12 cells then threw it away without a second look.
 - files: skills/pixelwright/scripts/pxw.py (`snap_auto`), tests/test_make.py, LEARNINGS.md (L-111, second case), version fields
