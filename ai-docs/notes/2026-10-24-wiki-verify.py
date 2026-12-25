@@ -2,6 +2,8 @@
 
     python ai-docs/notes/2026-10-24-wiki-verify.py --install --aw <artwright aw.py> --port 8799 > new.out.txt
     python ai-docs/notes/2026-10-24-wiki-verify.py --plugin <installed plugin folder> --aw <artwright aw.py>
+    add --skip-tests to leave out the last step, the repository's own test suites: about 15 minutes with nothing printed
+        until the end, which looks like a hang. Every step names itself on stderr and stops after --limit seconds.
     add --old <extracted previous release> (git archive v0.7.0) for the "snap smooth before 0.8.0" case
 
 Saved runs of 2026-10-26 (0.8.2): .out.txt (--install, Windows, Python 3.14.7), .py39.out.txt (--plugin on
@@ -60,6 +62,8 @@ ap.add_argument("--aw", help="artwright's aw.py from a release, for the aw_pixel
 ap.add_argument("--images", help="write the wiki's pictures into this folder")
 ap.add_argument("--port", type=int, default=8765)
 ap.add_argument("--old", help="an extracted older release (git archive v0.7.0), to show what snap did before 0.8.0")
+ap.add_argument("--skip-tests", action="store_true", help="leave the repository's own test suites out")
+ap.add_argument("--limit", type=int, default=120, help="seconds a step may take (the test suites get 30 minutes)")
 A = ap.parse_args()
 
 WORK = os.path.realpath(tempfile.mkdtemp(prefix="pxwwiki_"))
@@ -69,6 +73,7 @@ os.makedirs(RUN)
 os.makedirs(HOMEDIR)
 OUT = []
 REAL_HOME = os.path.expanduser("~")
+START = time.time()
 
 
 def show(label, text):
@@ -116,10 +121,19 @@ def argv(command):
     return args
 
 
+def run(label, args, limit=None, **kw):
+    """One step with its name on stderr and a time limit; a step over it ends the program."""
+    print("%6.0f s  %s" % (time.time() - START, label), file=sys.stderr, flush=True)
+    try:
+        return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              stdin=subprocess.DEVNULL, timeout=limit or A.limit, **kw)
+    except subprocess.TimeoutExpired:
+        sys.exit("step %r took longer than %d s" % (label, limit or A.limit))
+
+
 def case(label, command, cwd=None, env=None, shown=None):
     """Run one page command as the page shows it, from <tmp>/run (or cwd)."""
-    p = subprocess.run(argv(command), cwd=cwd or RUN, capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", env=env_for(env))
+    p = run(label, argv(command), cwd=cwd or RUN, env=env_for(env))
     lines = ["$ " + (shown or command)]
     if p.stdout.strip():
         lines.append(mask(p.stdout))
@@ -720,8 +734,9 @@ case("ci check", "python check_makes.py")
 # ---- Development: the repository's own tests, from the installed copy
 for label, cmd in (("tests: animation", "python tests/test_pxw.py"), ("tests: make", "python tests/test_make.py"),
                    ("tests: structure", "python tests/check_skills.py")):
-    p = subprocess.run([sys.executable] + cmd.split()[1:], cwd=PLUGIN, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", env=env_for())
+    if A.skip_tests:
+        break
+    p = run(label, [sys.executable] + cmd.split()[1:], 1800, cwd=PLUGIN, env=env_for())
     tail = [ln for ln in (p.stdout + p.stderr).strip().splitlines() if ln.strip()][-2:]
     tail = [re.sub(r"Ran ([0-9]+) tests? in [0-9.]+s", r"Ran \1 tests in <s>s", ln) for ln in tail]
     show(label, "\n".join(["$ " + cmd] + [mask(ln) for ln in tail] + ["$ echo $?", str(p.returncode)]))

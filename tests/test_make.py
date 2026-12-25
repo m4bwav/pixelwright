@@ -2757,6 +2757,17 @@ class TestTileFamily(Base):
         self.assertIn("seam", self.faults(a))
         self.assertEqual(self.check("x.png", "--strict")[0], 1)
 
+    def test_speckles_at_the_border_of_a_flat_tile_are_no_seam(self):
+        """The mean step inside an almost flat tile is near zero, so lone speckles on the border passed the limit."""
+        for seed in (0, 6, 9):
+            flat, rng = np.full((32, 32, 4), 255, np.uint8), np.random.default_rng(seed)
+            flat[..., :3] = (96, 120, 72)
+            flat[rng.integers(0, 32, 14), rng.integers(0, 32, 14), :3] = (118, 142, 94)
+            self.assertGreater(pxw.seam_ratio(flat), pxw.TILE_SEAM)  # the plain ratio would call it
+            self.assertEqual(self.faults(flat), [], seed)
+            flat[:, 28:, :3] = (110, 134, 86)  # a band that ends at the border
+            self.assertIn("seam", self.faults(flat), seed)
+
     def test_a_busy_tile_is_not_blamed_for_its_own_contrast(self):
         """Big blotches give a strong ring and slope by chance; only values above the same tile shifted count."""
         blamed = 0
@@ -2851,6 +2862,20 @@ class TestTileFamily(Base):
         v = self.load("k/g_v1.png")
         self.assertEqual(v[15, 15, :3].tolist(), RED)
         self.assertTrue((v[0] == self.ground[0]).all())
+
+    def test_an_edited_feature_brings_only_itself(self):
+        """An edit model that adds one flower also shifts every other pixel, each ground colour in its own way."""
+        rng, a = np.random.default_rng(1), self.ground.copy()
+        for c, d in (((70, 66, 74), (-6, 4, 2)), ((112, 108, 116), (9, 6, -8)), ((134, 130, 136), (-3, 8, 6))):
+            m = (self.ground[..., :3] == c).all(-1)
+            a[m, :3] = np.array(c) + d + rng.integers(-2, 3, (int(m.sum()), 3))
+        a[14:18, 14:18, :3] = RED
+        save(a, self.dir / "edit.png")
+        code, res = self.run_pxw("tilevary", "g.png", "k", "--from", "edit.png", "--keep-colours")
+        self.assertEqual((code, res["family"]["tiles"][0]["new_colours"]), (0, 1), res)
+        want = self.ground.copy()
+        want[14:18, 14:18, :3] = RED
+        self.assertTrue((self.load("k/g_v1.png") == want).all())
 
     def test_layout_hides_the_repeat_and_matches_its_map(self):
         self.run_pxw("tilevary", "g.png", "v", "--count", 4)
@@ -3216,6 +3241,22 @@ class TestHalo(Base):
         self.assertEqual(v.shape[:2], (32 * 8, 32 * 4 * 8))
         self.assertEqual([v[0, x, :3].tolist() for x in (0, 256, 512)], [[0, 0, 0], [255, 255, 255], [255, 0, 255]])
         self.assertEqual(int((v[..., :3] == (255, 220, 0)).all(-1).sum()), res["halo_px"] * 64)
+
+    def test_an_even_rim_two_pixels_wide(self):
+        """Both outer pixels are the same blend, so the edge pixel never looked like a mix with the one inside it."""
+        yy, xx = np.mgrid[0:32, 0:32]
+        op = np.hypot(yy - 15.5, xx - 15.5) <= 13
+        inner = op & ~pxw._grow(~op)
+        rim = op & ~(inner & ~pxw._grow(~inner))
+        for bg, name in (((255, 255, 255), "white"), ((0, 255, 0), "green")):
+            a = self.cut(None)
+            a[rim, :3] = (0.5 * np.array((150, 40, 60)) + 0.5 * np.array(bg)).astype(np.uint8)
+            save(a, self.dir / "w.png")
+            code, res = self.run_pxw("halo", "w.png", "--fix", "f.png")
+            self.assertEqual((code, res["halo"], res["rim_px"]), (0, name, 2), res)
+            left = self.load("f.png")[..., 3] > 0
+            self.assertLess((left & rim).sum(), 0.05 * rim.sum(), res)
+            self.assertTrue((left | ~op | rim).all())  # nothing but the rim goes
 
     def test_known_colour_and_errors(self):
         save(self.cut((90, 200, 230)), self.dir / "h.png")  # sky: not in the list
