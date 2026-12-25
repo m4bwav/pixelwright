@@ -10,6 +10,7 @@ Entry shape: see the line under the newest entries.
 - **Output changes** where the new detector sees a clear grid and disagrees with the old one on the native size; the summary then says `pitch_source: "spectrum"`. Everything else is byte-identical. `--detector coherence` (recipe `snap.detector`) gives the old result.
 - Measured: 85.4% exact on images never tuned on, against 88.1% for the best open fixer. Of 12 raw model renders 5 changed, 4 for the better and 1 slightly worse. Of 254 images without a grid, 253 stay as they were. A 1024 px render takes about 0.7 s longer. Numbers: ai-docs/notes/2026-12-24-grid-finders-measured.md.
 - Still weak: a grid bent like a warped photo and blocks of uneven size.
+- `review` lost saves that arrived in a burst: its server let five connections wait and reset the rest (294 of 750 lost at 150 at a time, now none).
 
 ### C-20261224-5 · 2026-12-24 · `items`: one generated sheet of things to a sprite each (1.45.0)
 - because: gap 5 of ai-docs/notes/2026-12-24-retro-diffusion-public-posts-harvest.md. `anim --sheet` cuts frames of one subject and `dirs` views of one; nothing cut a sheet of different things.

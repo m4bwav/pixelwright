@@ -10260,6 +10260,7 @@ def cmd_review(a):
         # http.server reuses addresses, which on Windows lets a second server bind a busy port silently and
         # the human is served whichever page answers first (L-025)
         allow_reuse_address = False
+        request_queue_size = 128  # the default of 5 resets connections when many saves arrive together
 
         def server_bind(self):
             if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
