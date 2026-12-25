@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-6 · 2026-12-25 · `rendersheet`: a 3D model's renders to one pixel art sheet (1.49.0)
+- because: user request; R-20261225-1. `pixelize` takes one image, so eight facings of one tank came out with eight sizes and 110 colours.
+- files: skills/pixelwright/scripts/pxw.py (`cmd_rendersheet`, `reduce_render`, `sheet_palette`, `part_colour_error`; `_auto_outline` takes a floor, default unchanged), tests/test_make.py (RenderSheet), pixelwright-make references/from-3d.md (new) and SKILL.md, hub SKILL.md (route, one trigger phrase), evals/evals.json (trigger case), LEARNINGS.md (L-112), version fields
+- Reads the folder polywright 1.4.0's `pw.py directions` writes, or one from any renderer. Sheets for the sprite, shadow, team mask and normals share facings and frames. No existing command changes its output.
+
 ### C-20261225-5 · 2026-12-25 · `snap` leaves finished sprites alone (1.48.2)
 - because: with its defaults `snap` returned 10 of 12 finished sprites at about half size (work queue, item 1). No grid was found, and the run-length fallback of 0.41.0 took the commonest run of one colour, 2 px, for the pitch. The two grid detectors misread plain drawings at their own size as well.
 - files: skills/pixelwright/scripts/pxw.py (`one_px_detail`, `snap_auto`, `snap_with_fallback`), tests/test_make.py, pixelwright-make SKILL.md, version fields

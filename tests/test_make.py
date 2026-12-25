@@ -3151,5 +3151,136 @@ class TestMotion(Base):
         self.assertEqual((code, res["regions"], res["strays"], res["still_steps"]), (0, [], [], 4), res)
 
 
+
+class RenderSheet(unittest.TestCase):
+    """rendersheet on renders drawn here: a green hull with a red stripe and a thin grey rod, turned to four facings."""
+    K, W, H = 8, 24, 24
+    PARTS = {"hull": [255, 0, 0], "rod": [0, 255, 0], "stripe": [0, 0, 255]}
+    HULL, ROD, STRIPE = (105, 118, 80), (112, 116, 124), (200, 50, 40)
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pxwtest_rs_"))
+        self.src, self.dst = self.tmp / "renders", self.tmp / "out"
+        self.src.mkdir()
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def draw(self, turn, colour=True):
+        k = self.K
+        im = Image.new("RGBA", (self.W * k, self.H * k), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        c = {"hull": self.HULL, "rod": self.ROD, "stripe": self.STRIPE} if colour else {n: tuple(v) for n, v in self.PARTS.items()}
+        d.rectangle([6 * k, 8 * k, 18 * k - 1, 20 * k - 1], fill=c["hull"])
+        if colour:  # shading, so the palette has something to reduce
+            for x in range(6 * k, 18 * k):
+                f = 0.75 + 0.5 * (x - 6 * k) / (12 * k)
+                d.line([x, 8 * k, x, 20 * k - 1], fill=tuple(int(v * f) for v in self.HULL))
+        sx = 7 + 2 * turn
+        d.rectangle([sx * k, 12 * k, (sx + 2) * k - 1, 18 * k - 1], fill=c["stripe"])
+        d.rectangle([12 * k + 2, 2 * k, 12 * k + 4, 12 * k - 1], fill=c["rod"])  # 3 of 8 px wide: under half a cell
+        return im
+
+    def build(self, frames=1, shadow=True, **over):
+        names = ["N", "E", "S", "W"]
+        for i, n in enumerate(names):
+            for f in range(frames):
+                self.draw((i + f) % 5).save(self.src / f"beauty_{n}_{f:03d}.png")
+                self.draw((i + f) % 5, False).save(self.src / f"id_{n}_{f:03d}.png")
+                if shadow:
+                    s = Image.new("RGBA", (30 * self.K, 16 * self.K), (0, 0, 0, 0))
+                    ImageDraw.Draw(s).rectangle([4 * self.K, 4 * self.K, 20 * self.K - 1, 12 * self.K - 1], fill=(0, 0, 0, 255))
+                    ImageDraw.Draw(s).rectangle([26 * self.K, 2 * self.K, 27 * self.K - 1, 3 * self.K - 1], fill=(0, 0, 0, 255))
+                    s.save(self.src / f"shadow_{n}_{f:03d}.png")
+        meta = {"passes": ["beauty", "id"] + ["shadow"] * shadow, "canvas_px": [self.W, self.H], "render_scale": self.K,
+                "pivot_px": [12, 14], "directions": [{"name": n, "facing_deg": 90 * i} for i, n in enumerate(names)],
+                "frames": frames, "parts": self.PARTS, "shadow": {"canvas_px": [30, 16], "pivot_px": [12, 8]}}
+        meta.update(over)
+        (self.src / "directions.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    def go(self, *extra):
+        r = subprocess.run([sys.executable, str(PXW), "rendersheet", str(self.src), str(self.dst), *extra], capture_output=True, text=True)
+        return r.returncode, json.loads(r.stdout)
+
+    def cell(self, i, j=0, name="sprite", w=None, h=None):
+        w, h = w or self.W, h or self.H
+        return pxw.load_u8(self.dst / f"{name}.png")[j * h:(j + 1) * h, i * w:(i + 1) * w]
+
+    def test_one_grid_palette_and_pivot_for_all_facings(self):
+        self.build()
+        code, res = self.go("--colours", "6", "--keep", "rod")
+        self.assertEqual((code, res["ok"], res["warnings"]), (0, True, []), res)
+        sheet = pxw.load_u8(self.dst / "sprite.png")
+        self.assertEqual(sheet.shape[:2], (self.H, self.W * 4))
+        self.assertLessEqual(len(pxw.opaque_colours(sheet)), 6)
+        for i in range(4):  # the hull stands still on the grid while the stripe turns
+            c = self.cell(i)
+            self.assertTrue((c[8:20, 6:18, 3] == 255).all() and not c[:, :6, 3].any())
+            r, g, _ = c[14, 7 + 2 * i, :3].astype(int)
+            self.assertGreater(r - g, 80)
+        info = json.loads((self.dst / "sprite.json").read_text())
+        self.assertEqual((info["pivot_px"], info["cells"]["S_000"]), ([12, 14], {"x": 48, "y": 0}))
+
+    def test_a_thin_part_survives_whole_and_in_its_own_hue_only_when_kept(self):
+        self.build()
+        _, res = self.go("--colours", "6")
+        self.assertFalse(self.cell(0)[2:8, 12, 3].any(), "3 of 8 px is under the coverage")
+        code, res = self.go("--colours", "6", "--keep", "rod")
+        rod = self.cell(0)[2:12, 12]
+        self.assertTrue((rod[:, 3] == 255).all())
+        self.assertTrue((rod[:, 2].astype(int) >= rod[:, 1]).all(), "grey, not hull green: %s" % rod.tolist())
+
+    def test_a_palette_without_a_colour_for_a_part_is_reported(self):
+        self.build()
+        pal = self.tmp / "p.hex"
+        pal.write_text("5a6644\n697650\n84945f\n", encoding="utf-8")
+        code, res = self.go("--palette", str(pal), "--keep", "rod")
+        self.assertIn("stripe", " ".join(res["warnings"]))
+        self.assertNotIn("hull", " ".join(res["warnings"]))
+
+    def test_shadow_and_tint_sheets(self):
+        self.build()
+        _, res = self.go("--tint", "stripe", "--shadow-alpha", "90")
+        s = self.cell(1, name="sprite_shadow", w=30, h=16)
+        self.assertEqual(set(np.unique(s[..., 3])), {0, 90})
+        self.assertEqual(s[2, 26, 3], 0, "a one-pixel island of shadow goes")
+        self.assertTrue((s[4:12, 4:20, 3] == 90).all())
+        t = self.cell(2, name="sprite_tint")
+        self.assertEqual(int((t[..., 3] > 0).sum()), 12)
+        self.assertEqual(t[14, 11].tolist(), [255, 255, 255, 255])
+
+    def test_frames_make_one_row_per_facing(self):
+        self.build(frames=3)
+        _, res = self.go()
+        self.assertEqual(pxw.load_u8(self.dst / "sprite.png").shape[:2], (self.H * 4, self.W * 3))
+        info = json.loads((self.dst / "sprite.json").read_text())
+        self.assertEqual(info["cells"]["E_002"], {"x": 48, "y": 24})
+
+    def test_a_cut_body_fails_and_a_still_model_warns(self):
+        self.build(shadow=False)
+        for n in "NESW":
+            self.draw(0).save(self.src / f"beauty_{n}_000.png")
+            self.draw(0, False).save(self.src / f"id_{n}_000.png")
+        code, res = self.go()
+        self.assertEqual((code, len(res["warnings"])), (0, 1), res)
+        im = self.draw(0)
+        ImageDraw.Draw(im).rectangle([0, 80, 60, 120], fill=self.HULL)
+        im.save(self.src / "beauty_E_000.png")
+        code, res = self.go()
+        self.assertEqual((code, res["at_canvas_edge"]), (1, ["E_000"]))
+
+    def test_missing_files_and_unknown_parts_are_named(self):
+        self.build()
+        code, res = self.go("--keep", "mast")
+        self.assertEqual(code, 1)
+        self.assertIn("mast", res["error"])
+        (self.src / "beauty_S_000.png").unlink()
+        code, res = self.go()
+        self.assertEqual((code, "beauty_S_000.png" in res["error"]), (1, True))
+        code, res = self.go("--name", "x") if (self.src / "directions.json").unlink() is None else (0, {})
+        self.assertEqual((code, "directions.json" in res["error"]), (1, True))
+
+
 if __name__ == "__main__":
     unittest.main()
