@@ -119,8 +119,11 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   the frequency that repeats best over the whole length and over short windows, and keeps a pitch only when moving
   the grid by half a cell makes the cells clearly less even (`contrast`, 0 good to 1 none). It wins only where the
   two disagree on the native size (`pitch_source: "spectrum"`); paintings, native sprites and the lattice of a sprite
-  sheet keep the first answer. On its even grids a cell takes the median of its inner 30%, where a smooth
-  enlargement still has its own colour. On 1,204 damaged upscales it finds the exact size of 85%, the first detector 27%.
+  sheet keep the first answer. Before both, `refit` tries every size from 12 cells up on the whole picture: keep the
+  cell centres, enlarge them again smoothly and compare. At the true size almost nothing is lost and one cell more or
+  less loses a lot, so it also reads plain drawings with few edges. It needs the full canvas; crops go to the second
+  detector. On their even grids a cell takes the median of its inner 30%, where a smooth
+  enlargement still has its own colour. On 1,204 damaged upscales the second detector finds the exact size of 85%, the first 27%.
   Still weak: a grid bent like a warped photo, and one that drifts by more than a cell.
   Each block keeps its inner 60% and takes the most common colour at 5 bits a channel, averaged inside that bin:
   the block's own colour, not a blend of its neighbours.

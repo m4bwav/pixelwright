@@ -66,7 +66,7 @@ def job(t):
             return None
     found = [load(m).snap_auto(a)[1] for m in mods]
     if kind == "pictures":
-        return kind, n, [i.get("pitch_source") == "spectrum" for i in found]
+        return kind, n, [i.get("pitch_source") in ("spectrum", "refit") for i in found]
     return kind, n, [(i["native"] == [n, n]) == (kind == "drawn") for i in found]
 
 

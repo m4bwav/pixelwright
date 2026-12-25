@@ -35,8 +35,8 @@ thousands of colours. Then `pxw.py snap <render.png> snapped.png` alone and read
   coherence under 0.5): it is painted. Do not snap; downscale it in the pipeline that made it
   (comfyui-gen's `make_sprite.py`), then palette and clean only.
 - A wrong `native` (half or double): pass `--scale` (render width / native width) and check again.
-- `pitch_source: "spectrum"`: the grid was blurred, compressed or wide and the second detector found it (`contrast`
-  near 0 is sure, 0.7 is a guess). A known layout still beats a guess: `--scale 4 --offset 0,0` for boogu walk sheets.
+- `pitch_source: "refit"`: a whole picture enlarged smoothly, size sure. `"spectrum"`: blurred, compressed or cropped
+  (`contrast` near 0 is sure, 0.7 a guess). A known layout beats a guess: `--scale 4 --offset 0,0` for boogu sheets.
 - `one_px` in the result: detail one pixel wide, so it is at its own size and came back unchanged; else pass `--scale`.
 - `uniform_blocks` far under 1 on a clean upscale means the offset is wrong; give `--offset`.
 - `grid: "elastic"` means a coherence under 0.7 made snap walk each cell edge to its nearest strong boundary

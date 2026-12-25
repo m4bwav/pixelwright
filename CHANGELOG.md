@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-7 · 2026-12-25 · `snap` reads plain drawings after a smooth enlargement (1.49.1)
+- because: with 1.48.2 only 49 to 73% of simple drawn sprites came back at their size after a smooth enlargement (work queue, item 2). Few edges say little about their spacing.
+- files: skills/pixelwright/scripts/pxw.py (`refit_size`, `snap_auto`), tests/test_make.py (TestRefit), pixelwright-make SKILL.md and references/recipe.md, version fields
+- **Output changes** for whole pictures that were enlarged smoothly: `snap` first tries every size, enlarges its cell centres again and compares. A clear answer on both axes wins, with `pitch_source: "refit"`. Crops, hard cells, native sprites and paintings go the old way. When the first detector already has the same size, its result stays.
+- Measured, exact size before and after: 900 drawn sprites 49 to 73% and 99.7 to 100%; the 43 kinds of damage 70.0% and 80.8%, on a second set 69.1% and 75.3%, none lost. No size found in 1,885 crops of native art and paintings; 12 raw renders as before. Numbers: ai-docs/notes/2026-12-25-plain-enlarged-measured.md.
+
 ### C-20261225-6 · 2026-12-25 · `rendersheet`: a 3D model's renders to one pixel art sheet (1.49.0)
 - because: user request; R-20261225-1. `pixelize` takes one image, so eight facings of one tank came out with eight sizes and 110 colours.
 - files: skills/pixelwright/scripts/pxw.py (`cmd_rendersheet`, `reduce_render`, `sheet_palette`, `part_colour_error`; `_auto_outline` takes a floor, default unchanged), tests/test_make.py (RenderSheet), pixelwright-make references/from-3d.md (new) and SKILL.md, hub SKILL.md (route, one trigger phrase), evals/evals.json (trigger case), LEARNINGS.md (L-112), version fields

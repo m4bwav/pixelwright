@@ -107,4 +107,5 @@ which leaves under 12 cells and is refused. Exact native size on 900 drawn sprit
   points on the drawn sprites.
 - 570 crops of paintings (128 to 400 px): 4 read as a grid before, 5 now.
 - Benchmark: 85.5% and 85.4%, unchanged. Its images have detail everywhere, so it does not show this fault.
-- Open: two in five to one in two of such simple sprites at 48 px and up still fails. `--scale` settles those by hand.
+- Open: two in five to one in two of such simple sprites at 48 px and up still fails. `--scale` settles those by hand. Closed
+  in 1.49.1: 2026-12-25-plain-enlarged-measured.md.

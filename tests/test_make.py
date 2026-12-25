@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import unittest.mock
 from pathlib import Path
 
@@ -1651,7 +1652,49 @@ def drawn_scene(w, h, seed=1):
     return np.array(im.convert("RGBA"))
 
 
+class TestRefit(Base):
+    """A smooth enlargement loses nothing when it is taken down to its true size and enlarged again."""
+
+    def lantern(self):
+        """Six plain shapes on 40 x 44: their spacing is far stronger than the pixels."""
+        im = Image.new("RGB", (40, 44), (58, 72, 104))
+        d = ImageDraw.Draw(im)
+        d.ellipse([13, 4, 26, 13], outline=(210, 214, 222))
+        d.rectangle([10, 11, 29, 15], fill=(150, 88, 46))
+        d.rectangle([12, 16, 27, 33], fill=(250, 206, 92))
+        d.ellipse([16, 20, 23, 30], fill=(238, 118, 48))
+        d.rectangle([9, 34, 30, 38], fill=(150, 88, 46))
+        return im
+
+    def test_plain_drawing_after_a_smooth_enlargement(self):
+        im = self.lantern()
+        for s, how, q in ((3.7, "BILINEAR", 0), (4.4, "BILINEAR", 70), (6.4, "BICUBIC", 0), (6.4, "BICUBIC", 60),
+                          (7.3, "LANCZOS", 0), (9.3, "BILINEAR", 70), (12, "BILINEAR", 0)):
+            big = im.resize((round(40 * s), round(44 * s)), getattr(Image, how))
+            if q:
+                buf = io.BytesIO()
+                big.save(buf, "JPEG", quality=q)
+                big = Image.open(buf)
+            o, info = pxw.snap_auto(np.array(big.convert("RGBA")))
+            self.assertEqual((info["native"], info["pitch_source"]), ([40, 44], "refit"), (s, how, q))
+            off = np.abs(o[..., :3].astype(int) - np.array(im)).max(-1)
+            self.assertGreater((off < 40).mean(), 0.95, (s, how, q))
+
+    def test_no_size_where_nothing_was_enlarged_smoothly(self):
+        yy, xx = np.mgrid[0:240, 0:320]
+        soft = np.dstack([128 + 90 * np.sin(xx / 23 + yy / 41), 128 + 90 * np.cos(yy / 17), 90 + xx / 3,
+                          np.full(xx.shape, 255.0)]).astype(np.uint8)
+        noise = np.random.default_rng(2).integers(0, 256, (120, 160, 4)).astype(np.uint8)
+        scene = drawn_scene(48, 40, 2)
+        for name, a in (("scene", drawn_scene(96, 96)), ("soft", soft), ("noise", noise), ("flat", soft * 0 + 90),
+                        ("hard cells", np.repeat(np.repeat(scene, 5, 0), 5, 1)), ("tiny", scene[:20, :20]),
+                        ("photo-like", np.array(Image.fromarray(noise[:9, :12]).resize((320, 240), Image.BICUBIC)))):
+            self.assertIsNone(pxw.refit_size(a), name)
+
+
 class TestPitchSpectrum(Base):
+    """pitch_grid, for what refit_size leaves: it is switched off where both would find the size."""
+
     def test_wide_clean_upscales_keep_every_pixel(self):
         """A 1% scale step misses the pitch of a wide image: 1.45 read a clean 4x of this sheet as 2x."""
         a = drawn_scene(192, 128)
@@ -1662,6 +1705,7 @@ class TestPitchSpectrum(Base):
             self.assertTrue(np.array_equal(o, a), s)
             self.assertEqual(info["coherence_scale"], [2.0, 2.0])  # the fault this guards against
 
+    @mock.patch.object(pxw, "refit_size", lambda a: None)
     def test_blurred_and_compressed_upscales(self):
         for w, h, s, q in ((64, 64, 6.4, 60), (96, 72, 5.0, 75), (48, 56, 9.3, 50)):
             a = drawn_scene(w, h, 4)
@@ -1682,7 +1726,7 @@ class TestPitchSpectrum(Base):
         a[a[..., 3] == 0] = 0
         big = np.array(Image.fromarray(a).resize((96 * 6, 64 * 6), Image.BICUBIC))
         o, info = pxw.snap_auto(big)
-        self.assertEqual((info["native"], info["pitch_source"]), ([96, 64], "spectrum"))
+        self.assertEqual((info["native"], info["pitch_source"]), ([96, 64], "refit"))
         was = pxw.snap_grid(big, tuple(info["scale"]), tuple(info["offset"]))[0]
         wrong = [(np.abs(p.astype(int) - a).max(-1) > 24).mean() for p in (o, was)]
         self.assertLess(wrong[0], 0.6 * wrong[1])
@@ -1705,6 +1749,7 @@ class TestPitchSpectrum(Base):
             was = pxw.snap_with_fallback(a) if name == "noise" else (a,)  # noise has no marks to go by
             self.assertTrue(np.array_equal(o, was[0]), name)
 
+    @mock.patch.object(pxw, "refit_size", lambda a: None)
     def test_a_few_big_shapes_do_not_hide_the_grid(self):
         """The spacing of the shapes is stronger than the cells themselves; 1.48.0 stopped there and returned the
         first detector's 6 to 9 cells."""
