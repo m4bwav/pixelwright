@@ -53,6 +53,7 @@ pxw.py tile <in> <out> [--band N]
 pxw.py tilecheck <base.png> [variants...] [--feature F.png...] [--ring N] [--max-drift 2] [--strict]
 pxw.py tilevary <base.png> <outdir> [--count 4] [--ring N] [--band N] [--seed 0] [--from edited.png... [--keep-colours]] [--mask]
 pxw.py tilelay <outdir> <base.png> <variants...> [--feature F.png...] [--feature-share 0.05] [--map 16x12] [--zoom 1]
+pxw.py uikit <sheet.png> <template.json> <outdir> [--reach 3] [--view v.png] | <sheet.png> --propose t.json [--gap 2]
 pxw.py palettes
 pxw.py halo <sprite.png> [--colour R,G,B] [--view v.png] [--fix out.png]
 pxw.py motion <strip.png|x.gif|folder> [heat.png] [--frame-width W] [--still X0,Y0,X1,Y1]... [--stray 3] [--once]
@@ -205,6 +206,29 @@ size. It exits 1 and names the cells that are `missing`, `cut_off` by the image 
 
 Read `_sheet.png` against the names: the model may draw an axe where the mace should be, and no gate sees that. Items come
 out 15 to 29 px on the longer side from a 4x4 sheet at 1024; for more detail ask for 3x3.
+
+## UI kits
+
+One template of named rectangles cuts every sheet with the same layout, so a new sheet is a new skin:
+
+```json
+{"size": [256, 192], "parts": {"panel": {"rect": [8, 8, 96, 72], "margins": [8, 8, 8, 8]},
+ "button.normal": [112, 8, 64, 24], "button.hover": [112, 40, 64, 24], "icon-coin": [88, 144, 32, 32]}}
+```
+
+1. Draw the layout as flat boxes on magenta, at 4 times its size, and let an edit model restyle it: "Redraw every element of
+   image 1 as carved oak with iron corners. Keep every element at exactly the same place and size, on the same flat pure
+   magenta background". Then `snap sheet.png s.png --scale 4 --offset 0,0` and `bg s.png clean.png --key auto`. A pink or
+   purple skin needs a green ground.
+2. `uikit clean.png kit.json out --view v.png` writes one PNG per part and `out/kit.json`. A shape goes whole to the rectangle
+   that holds most of it, because models draw 1 to 3 px over the line; more than `--reach` fails. The part's canvas then
+   grows, `at` says where it starts against the rectangle, and all states of a part (`button.normal`, `button.hover`: the
+   dot means state, so icons take a dash) get one canvas. `margins` are for the grown canvas.
+3. It exits 1 on an `empty` part, shapes `joined` across two rectangles, `loose` ones outside all, and `uneven_states`.
+   `states_look_alike` is a hint: models tend to give normal, hover and pressed the same look; shift their colours with
+   `swap` or draw them. `will_smear` counts the columns and rows between the margins that differ.
+
+No template yet: `uikit clean.png --propose kit.json` writes the rectangles of the shapes it sees; name them.
 
 ## Tile families
 

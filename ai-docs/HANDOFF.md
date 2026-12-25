@@ -1,6 +1,6 @@
 # pixelwright handoff
 
-Next: item 5 of ai-docs/notes/2026-12-25-remaining-ideas-queue.md (the UI kit cutter), then the rest in order. Item 1 shipped as 1.48.2 (finished sprites come back unchanged), item 2 as 1.49.1 (plain drawings after a smooth enlargement), item 3 as 1.50.0 (grids that bend or drift), item 4 as 1.50.1 (the leftovers). `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`
+Next: item 6 of ai-docs/notes/2026-12-25-remaining-ideas-queue.md (hex tiles), then the rest in order. Item 1 shipped as 1.48.2 (finished sprites come back unchanged), item 2 as 1.49.1 (plain drawings after a smooth enlargement), item 3 as 1.50.0 (grids that bend or drift), item 4 as 1.50.1 (the leftovers), item 5 as 1.51.0 (`uikit`). `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`
 
 2026-12-25: 1.49.0 adds `rendersheet` (3D model to a pixel art sheet in N facings, with polywright 1.4.0). Open: the eval case `trigger-3d` (evals/evals.json) was added but never run. Log: ai-docs/log/2026-12-25-rendersheet-1490.md.
 

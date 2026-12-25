@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.50.1"
+VERSION = "1.51.0"
 
 try:
     import numpy as np
@@ -5127,6 +5127,170 @@ def cmd_nineslice(a):
         Image.fromarray(st).save(a.out)
         res["out"] = str(a.out)
     out(res, 0 if res["ok"] else 1)
+
+
+KIT_ALIKE = 3.5  # OKLab x 100, mean over the fields: two states nearer than this look the same in play
+
+
+def _kit_template(path):
+    """(width, height, {name: ([x, y, w, h], margins or None)}) of a kit template; exits 2 with the reason when it is no such file."""
+    bad = lambda why: out(dict(ok=False, error=f"{path}: {why}"), 2)
+    try:
+        t = json.loads(Path(path).read_text(encoding="utf-8"))
+        W, H = (int(v) for v in t["size"])
+        parts = {k: (v if isinstance(v, dict) else dict(rect=v)) for k, v in t["parts"].items()}
+        parts = {k: ([int(n) for n in v["rect"]], v.get("margins")) for k, v in parts.items()}
+        assert parts and W > 0 and H > 0
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, AssertionError):
+        bad('takes {"size": [w, h], "parts": {"panel": [x, y, w, h], "button.hover": {"rect": [...], "margins": [l, t, r, b]}}}')
+    boxes = list(parts.items())
+    for i, (k, (r, m)) in enumerate(boxes):
+        if not re.fullmatch(r"\w[\w-]*(\.\w[\w-]*)?", k):
+            bad(f"part {k!r}: a name is one word, or part.state")
+        if len(r) != 4 or min(r[2:]) < 1 or min(r[:2]) < 0 or r[0] + r[2] > W or r[1] + r[3] > H:
+            bad(f"part {k!r}: {r} is not a rectangle inside {W}x{H}")
+        if m is not None and (len(m) != 4 or min(m) < 0 or m[0] + m[2] >= r[2] or m[1] + m[3] >= r[3]):
+            bad(f"part {k!r}: margins {m} leave no middle in {r[2]}x{r[3]}")
+        for k2, (r2, _) in boxes[:i]:
+            if min(r[0] + r[2], r2[0] + r2[2]) > max(r[0], r2[0]) and min(r[1] + r[3], r2[1] + r2[3]) > max(r[1], r2[1]):
+                bad(f"parts {k2!r} and {k!r} overlap")
+    return W, H, parts
+
+
+def _kit_propose(op, gap):
+    """A first template from a sheet: shapes at most gap px apart are one part, named in reading order."""
+    grown = op.copy()
+    for _ in range((gap + 1) // 2):
+        grown = _grow(grown)
+    boxes = []
+    for n, _, ys, xs in _regions8(grown):
+        m = op[ys, xs]
+        if m.sum() >= 4:
+            ys, xs = ys[m], xs[m]
+            boxes.append([int(xs.min()), int(ys.min()), int(np.ptp(xs)) + 1, int(np.ptp(ys)) + 1])
+    lines = []  # reading order: a part belongs to a line when its middle lies within the line's first part
+    for b in sorted(boxes, key=lambda b: (b[1], b[0])):
+        line = next((v for v in lines if v[0][1] <= b[1] + b[3] / 2 < v[0][1] + v[0][3]), None)
+        lines.append([b]) if line is None else line.append(b)
+    ordered = [b for line in lines for b in sorted(line)]
+    return dict(size=[op.shape[1], op.shape[0]], parts={f"part{i + 1:02d}": b for i, b in enumerate(ordered)})
+
+
+def _kit_look(part):
+    """What a part looks like at a glance: its colours averaged in 8 x 4 fields (OKLab x 100), so grain does not count."""
+    m = part[..., 3] >= 128
+    f = np.where(m[..., None], oklab(part[..., :3]) * 100, 0)
+    ys, xs = (np.minimum(np.arange(n) * k // n, k - 1) for n, k in zip(m.shape, (4, 8)))
+    cell = (ys[:, None] * 8 + xs[None]).ravel()
+    n = np.maximum(np.bincount(cell, m.ravel(), 32), 1)
+    return np.stack([np.bincount(cell, f[..., c].ravel(), 32) / n for c in range(3)], axis=-1)
+
+
+def cmd_uikit(a):
+    """Cut a sheet of interface parts by a template of named rectangles, so that every sheet with the same layout is another
+    skin. A shape belongs to the rectangle that holds most of it and is taken whole: models draw a pixel or three over the
+    line. All states of a part (button.normal, button.hover) get one canvas, so nothing jumps when they are swapped."""
+    need_deps()
+    img = load_u8(a.sheet)
+    op = img[..., 3] >= 128
+    if op.all():
+        fail(f"{a.sheet} has no transparent pixel: clear the background first (pxw.py bg)")
+    if a.propose:
+        if a.template or a.outdir:
+            out(dict(ok=False, error="--propose writes a template from the sheet alone; leave template and outdir out"), 2)
+        t = _kit_propose(op, a.gap)
+        Path(a.propose).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.propose).write_text(json.dumps(t, indent=1), encoding="utf-8")
+        out(dict(ok=bool(t["parts"]), template=a.propose, size=t["size"], parts=t["parts"],
+                 next="name the parts (button.normal, button.hover for states) and give the rectangles a little room"), 0 if t["parts"] else 1)
+    if not (a.template and a.outdir):
+        out(dict(ok=False, error="uikit takes SHEET TEMPLATE OUTDIR, or SHEET --propose TEMPLATE"), 2)
+    W, H, parts = _kit_template(a.template)
+    h, w = op.shape
+    k = w // W
+    if k < 1 or (w, h) != (W * k, H * k):
+        fail(f"the sheet is {w}x{h} and the template {W}x{H}: they have to match, or the sheet be 2, 3, 4 ... times as large")
+    reach, names = a.reach * k, list(parts)
+    rects = {n: [v * k for v in r] for n, (r, _) in parts.items()}
+    owner, own = np.full((h, w), -1), np.full((h, w), -1)
+    for i, n in enumerate(names):
+        x, y, rw, rh = rects[n]
+        owner[y:y + rh, x:x + rw] = i
+    joined, loose, over = [], [], {n: [0, 0, 0, 0] for n in names}
+    for n, (x0, y0, x1, y1), ys, xs in _regions8(op):
+        hold = np.bincount(owner[ys, xs] + 1, minlength=len(names) + 1)[1:]
+        i = int(hold.argmax())
+        if not hold[i]:  # a spark beside a part is that part's; anything further off is nobody's
+            gaps = [max(rx - x1, x0 - rx - rw, ry - y1, y0 - ry - rh) for rx, ry, rw, rh in rects.values()]
+            i = int(np.argmin(gaps))
+            if gaps[i] >= reach:
+                loose.append(dict(at=[x0, y0, x1 - x0, y1 - y0], px=n))
+                continue
+        also = [names[j] for j in np.flatnonzero(hold > max(3, 0.02 * n)) if j != i]
+        if also:
+            joined.append(sorted([names[i], *also]))
+        own[ys, xs] = i
+        x, y, rw, rh = rects[names[i]]
+        o = over[names[i]]
+        for s, v in enumerate((x - x0, y - y0, x1 - x - rw, y1 - y - rh)):
+            o[s] = max(o[s], v)
+    crossing = {n: o for n, o in over.items() if max(o) > reach}
+    groups = {}
+    for n in names:
+        groups.setdefault(n.split(".")[0], []).append(n)
+    od, kit, empty, uneven, alike, smear = Path(a.outdir), {}, [], {}, [], {}
+    od.mkdir(parents=True, exist_ok=True)
+    for g, members in groups.items():
+        grow = [min(reach, max(over[n][s] for n in members)) for s in range(4)]
+        size, looks = {}, {}
+        for n in members:
+            i, (x, y, rw, rh) = names.index(n), rects[n]
+            part = np.zeros((rh + grow[1] + grow[3], rw + grow[0] + grow[2], 4), np.uint8)
+            py, px = np.nonzero(own == i)
+            inside = (py >= y - grow[1]) & (py < y + rh + grow[3]) & (px >= x - grow[0]) & (px < x + rw + grow[2])
+            py, px = py[inside], px[inside]
+            part[py - y + grow[1], px - x + grow[0]] = img[py, px]
+            if not len(py):
+                empty.append(n)
+                continue
+            box = [int(px.min()) - x + grow[0], int(py.min()) - y + grow[1], int(np.ptp(px)) + 1, int(np.ptp(py)) + 1]
+            save_u8(part, od / f"{n}.png")
+            tight = part[box[1]:box[1] + box[3], box[0]:box[0] + box[2]]
+            sx, sy = (_ns_span([tight[:, v] for v in range(box[2])]), _ns_span([tight[v] for v in range(box[3])]))
+            kit[n] = dict(file=f"{n}.png", rect=rects[n], canvas=[part.shape[1], part.shape[0]], at=[-grow[0], -grow[1]], shape=box,
+                          repeats=[bool(sx), bool(sy)])
+            m = parts[n][1]
+            if m is not None:
+                L, T, R, B = (v * k for v in m)
+                ox, oy = grow[0], grow[1]
+                core = part[oy:oy + rh, ox:ox + rw]
+                kit[n]["margins"] = [L + ox, T + oy, R + grow[2], B + grow[3]]
+                bad = (len(_ns_bad([core[:, v] for v in range(rw)], L, rw - R)), len(_ns_bad([core[v] for v in range(rh)], T, rh - B)))
+                if any(bad):
+                    smear[n] = dict(columns=bad[0], rows=bad[1])
+            elif sx and sy:
+                kit[n]["margins"] = [box[0] + sx[0], box[1] + sy[0], part.shape[1] - box[0] - sx[1], part.shape[0] - box[1] - sy[1]]
+            size[n], looks[n] = [box[0], box[1], box[0] + box[2], box[1] + box[3]], tight
+        if len(size) > 1:
+            if max(max(side) - min(side) for side in zip(*size.values())) > reach:
+                uneven[g] = {n: [x1 - x0, y1 - y0] for n, (x0, y0, x1, y1) in size.items()}
+            coarse = {n: _kit_look(t) for n, t in looks.items()}
+            alike += [[p, q] for i, p in enumerate(size) for q in list(size)[i + 1:]
+                      if float(np.linalg.norm(coarse[p] - coarse[q], axis=-1).mean()) < KIT_ALIKE]
+    res = dict(sheet=a.sheet, size=[w, h], scale=k, parts=kit)
+    (od / "kit.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    if a.view:
+        big = np.array(preview(img, z := max(1, 1024 // w)))
+        for n, (x, y, rw, rh) in rects.items():
+            c = (255, 60, 60, 255) if n in crossing or n in empty else (90, 230, 120, 255)
+            x0, y0, x1, y1 = x * z, y * z, (x + rw) * z - 1, (y + rh) * z - 1
+            big[[y0, y1], x0:x1 + 1] = c
+            big[y0:y1 + 1, [x0, x1]] = c
+        save_u8(big, a.view)
+    ok = not (empty or crossing or joined or uneven or loose)
+    out(dict(ok=ok, out=od.as_posix(), kit="kit.json", parts=len(kit), scale=k, reach_px=reach,
+             over={n: o for n, o in over.items() if any(o)}, empty=empty, too_far=crossing, joined=joined, loose=loose,
+             uneven_states=uneven, states_look_alike=alike, will_smear=smear), 0 if ok else 1)
 
 
 def cmd_overlap(a):
@@ -14148,6 +14312,15 @@ def main(argv=None):
     c.add_argument("--bg", help="hex background (default: the top-left pixel)")
     c.add_argument("--tol", type=int, default=40)
     c.set_defaults(fn=cmd_dirs)
+    c = sub.add_parser("uikit", help="cut a sheet of interface parts by a template of named rectangles: a new sheet is a new skin")
+    c.add_argument("sheet", help="the sheet with a transparent background, at the template's size or 2, 3, 4 ... times it")
+    c.add_argument("template", nargs="?", help='JSON: {"size": [w, h], "parts": {"panel": [x, y, w, h], "button.hover": ...}}')
+    c.add_argument("outdir", nargs="?")
+    c.add_argument("--reach", type=int, default=3, help="px (of the template) a shape may stand over its rectangle (default 3)")
+    c.add_argument("--view", help="also write the sheet with the rectangles drawn on it; red: empty or too far over")
+    c.add_argument("--propose", metavar="TEMPLATE", help="write a first template from the shapes on the sheet instead")
+    c.add_argument("--gap", type=int, default=2, help="with --propose: shapes this many px apart are one part (default 2)")
+    c.set_defaults(fn=cmd_uikit)
     c = sub.add_parser("items", help="cut one generated sheet of separate things into a sprite each: one pixel grid, one palette, gated")
     c.add_argument("input")
     c.add_argument("outdir")

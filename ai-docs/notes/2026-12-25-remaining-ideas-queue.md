@@ -10,7 +10,7 @@ each with its date and a link to the note.
 | 2 | `snap` on plain drawings after a smooth enlargement | shipped 1.49.1, 2026-12-25 ([note](2026-12-25-plain-enlarged-measured.md)) |
 | 3 | `snap` on warped and drifting grids | shipped 1.50.0, 2026-12-25 ([note](2026-12-25-bent-grids-measured.md)) |
 | 4 | Leftovers: `tilecheck` false seam, `halo` two-pixel rim, `tilevary --mask` with a real model, hanging wiki check | shipped 1.50.1, 2026-12-25 ([note](2026-12-25-leftovers-measured.md)) |
-| 5 | UI kit cutter | open |
+| 5 | UI kit cutter | shipped 1.51.0, 2026-12-25 ([note](2026-12-25-ui-kit-measured.md)) |
 | 6 | Hex tiles | open |
 | 7 | Colours and mood from a reference picture | open |
 | 8 | Material maps | open |

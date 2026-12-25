@@ -3190,6 +3190,92 @@ class TestPaintedChecker(Base):
             self.assertNotIn("checkerboard", pxw.remove_background(img)[1], name)
 
 
+class TestUIKit(Base):
+    """uikit: one template of named rectangles cuts every sheet of the same layout."""
+    PARTS = {"panel": [4, 4, 40, 30], "button.normal": [50, 4, 30, 12], "button.hover": [50, 20, 30, 12], "icon-gem": [4, 40, 14, 14]}
+
+    def sheet(self, colour=(120, 90, 60), grow=0):
+        a = np.zeros((60, 90, 4), np.uint8)
+        for i, (x, y, w, h) in enumerate(self.PARTS.values()):
+            a[y:y + h, x:x + w] = (30, 24, 40, 255)
+            a[y + 2:y + h - 2, x + 2:x + w - 2] = (*[min(255, c + 30 * i) for c in colour], 255)
+        if grow:
+            a[20:32, 80:80 + grow] = (30, 24, 40, 255)  # the hover state stands over its rectangle on the right
+        return a
+
+    def cut(self, a, *args, parts=None, size=(90, 60)):
+        save(a, self.dir / "s.png")
+        (self.dir / "t.json").write_text(json.dumps(dict(size=size, parts=parts or self.PARTS)))
+        code, res = self.run_pxw("uikit", "s.png", "t.json", "kit", *args)
+        return code, res
+
+    def test_every_part_is_cut_whole_and_a_new_sheet_is_a_new_skin(self):
+        for colour in ((120, 90, 60), (40, 90, 160)):
+            a = self.sheet(colour)
+            code, res = self.cut(a, "--view", "v.png")
+            self.assertEqual((code, res["parts"], res["over"]), (0, 4, {}), res)
+            for n, (x, y, w, h) in self.PARTS.items():
+                self.assertTrue((self.load(f"kit/{n}.png") == a[y:y + h, x:x + w]).all(), n)
+            kit = json.loads((self.dir / "kit" / "kit.json").read_text())["parts"]
+            self.assertEqual(kit["panel"]["margins"], [2, 2, 2, 2])
+            self.assertEqual(kit["button.hover"]["rect"], self.PARTS["button.hover"])
+
+    def test_states_share_a_canvas_when_one_stands_over(self):
+        a = self.sheet(grow=2)
+        code, res = self.cut(a)
+        self.assertEqual((code, res["over"]), (0, {"button.hover": [0, 0, 2, 0]}), res)
+        n, h = self.load("kit/button.normal.png"), self.load("kit/button.hover.png")
+        self.assertEqual((n.shape, h.shape), ((12, 32, 4), (12, 32, 4)))  # a plain cut would slice two columns off
+        self.assertTrue((h == a[20:32, 50:82]).all())
+        a[18:34, 48:82] = (30, 24, 40, 255)  # two px over on every side: four wider and higher, and still the same button
+        code, res = self.cut(a)
+        self.assertEqual((code, res["uneven_states"], res["over"]), (0, {}, {"button.hover": [2, 2, 2, 2]}), res)
+        self.assertEqual(json.loads((self.dir / "kit" / "kit.json").read_text())["parts"]["button.normal"]["at"], [-2, -2])
+        a = self.sheet(grow=2)
+        self.assertEqual(self.cut(a, "--reach", 1)[1]["too_far"], {"button.hover": [0, 0, 2, 0]})
+
+    def test_faults_are_named(self):
+        a = self.sheet()
+        a[40:54, 4:18] = 0
+        code, res = self.cut(a)
+        self.assertEqual((code, res["empty"]), (1, ["icon-gem"]), res)
+        a = self.sheet()
+        a[8:12, 44:50] = 255  # a bar joins the panel to the button
+        self.assertEqual(self.cut(a)[1]["joined"], [["button.normal", "panel"]])
+        a = self.sheet()
+        a[45:50, 60:65] = 255  # belongs to nothing
+        self.assertEqual(self.cut(a)[1]["loose"], [dict(at=[60, 45, 5, 5], px=25)])
+        a = self.sheet()
+        a[20:32, 74:80] = 0  # the hover state is six px shorter
+        code, res = self.cut(a)
+        self.assertEqual((code, list(res["uneven_states"])), (1, ["button"]), res)
+        a = self.sheet()
+        a[20:32, 50:80] = a[4:16, 50:80]
+        code, res = self.cut(a)
+        self.assertEqual((code, res["states_look_alike"]), (0, [["button.normal", "button.hover"]]), res)
+
+    def test_scale_margins_and_a_proposed_template(self):
+        a = self.sheet()
+        code, res = self.cut(np.repeat(np.repeat(a, 3, 0), 3, 1))
+        self.assertEqual((code, res["scale"], self.load("kit/panel.png").shape), (0, 3, (90, 120, 4)), res)
+        self.assertEqual(self.cut(a, size=(80, 60))[0], 1)
+        a[10, 20, :3] = 255
+        code, res = self.cut(a, parts=dict(self.PARTS, panel=dict(rect=[4, 4, 40, 30], margins=[2, 2, 2, 2])))
+        self.assertEqual((code, res["will_smear"]), (0, {"panel": dict(columns=1, rows=1)}), res)
+        code, res = self.run_pxw("uikit", "s.png", "--propose", "p.json")
+        self.assertEqual((code, list(res["parts"].values())), (0, [[4, 4, 40, 30], [50, 4, 30, 12], [50, 20, 30, 12], [4, 40, 14, 14]]))
+        self.assertEqual(self.run_pxw("uikit", "s.png", "p.json", "k2")[0], 0)
+
+    def test_a_wrong_template_is_a_usage_error(self):
+        for parts in ({"a": [0, 0, 100, 10]}, {"a": [0, 0, 9, 9], "b": [5, 5, 9, 9]}, {"../a": [0, 0, 9, 9]}, {"a": [1, 2]},
+                      {"a": dict(rect=[0, 0, 9, 9], margins=[5, 0, 5, 0])}, {"a.b.c": [0, 0, 9, 9]}):
+            self.assertEqual(self.cut(self.sheet(), parts=parts)[0], 2, parts)
+        self.assertEqual(self.run_pxw("uikit", "s.png")[0], 2)
+        self.assertEqual(self.run_pxw("uikit", "s.png", "none.json", "k")[0], 2)
+        save(np.full((60, 90, 4), 255, np.uint8), self.dir / "full.png")
+        self.assertEqual(self.run_pxw("uikit", "full.png", "t.json", "k")[0], 1)
+
+
 class TestHalo(Base):
     """halo: the old background left as a blend in the edge of a cut-out, found without being told the colour."""
 
