@@ -23,6 +23,7 @@
 # harvestwright: saint11-gif-tutorials https://saint11.art/blog/pixel-art-tutorials/ blog - 2026-12-05 (tutorial: card layout conventions read from 79 GIF cards; no art, text, font or palette taken; written fresh)
 # harvestwright: slynyrd-pixelblog https://www.slynyrd.com/ blog - 2026-12-05 (ramp --check shape, ramp --wheel, isolines, isocircle, fit --sprite/--scene, flash, parallax, strike, screen; all rights reserved, written fresh from notes)
 # harvestwright: gh-spritekiln https://github.com/LucasJRamos/spritekiln tier - 2026-12-04 (legible; MIT, clean room from notes)
+# harvestwright: rd-tile-families https://retrodiffusion.ai/blog post - 2026-12-24 (tilecheck, tilevary, tilelay; ideas only, written fresh)
 # harvestwright: rd-studio-email https://retrodiffusion.ai/ post - 2026-12-24 (layers, aseprite --layer; product idea from a marketing email, no code seen)
 # harvestwright: retro-craft-email https://retrodiffusion.ai/retrocraft post - 2026-12-03 (cubenet, ladder; product idea from a marketing email, no code seen)
 # harvestwright: d12-praxinoscope https://github.com/DozenTwelve/Praxinoscope tier - 2026-12-01 (atlas)
@@ -73,6 +74,10 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
   swap    <in> <out> (--map map.json | --from a.gpl --to b.gpl)  recolour variants; every colour must be mapped
   crop    <in.png> <out.png> [--pad 0] [--size pow2|WxH] [--anchor bottom|centre]
   tile    <in.png> <out.png> [--band N]                     make a tile wrap, with no new colours
+  tilecheck <base.png> [variants...] [--feature F...] [--ring N] [--strict]  seam, border ring, baked light, bold
+                                                             spot; variants: ring, colours, drift, every pair's edge
+  tilevary <base.png> <outdir> [--count 4] [--from edited.png...] [--mask]  variants with the same border
+  tilelay <outdir> <base.png> <variants...> [--feature F...] [--map 16x12]  tilemap + preview beside the naive repeat
   cubenet <net.png> <outdir> [--zoom 4] [--max-ratio 2.5]   fold a 4Nx3N cross sheet into a block: faces, seams, preview
   ladder  <a.png> <b.png>... [--draft 16 24] [--sheet S]    one item at 16/24/32: shared colours and silhouette
   stack   <slices.png|dir> <out.png> [--angles 16] [--shift 0,-1] [--method nearest|rotsprite] [--gif G]
@@ -175,7 +180,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.42.0"
+VERSION = "1.43.0"
 
 try:
     import numpy as np
@@ -9153,6 +9158,342 @@ def cmd_stack(a):
              squash=a.squash, outline=a.outline, frame=[fw, fh], new_colours=new), 0 if new == 0 else 1)
 
 
+# ---- tile families: single-tile faults, variants that mix, a layout without the grid (idea from Retro Diffusion's
+# public posts on terrain tiles; written fresh and measured on hand-made tiles) ----
+TILE_SEAM = 1.5         # wrap step over the mean inside step, as in make's gate
+TILE_RING = 2.0         # border ring lighter or darker than the inside (OKLab lightness x100)
+TILE_GRADIENT = 6.0     # light running across the tile, end to end (same unit)
+TILE_ICON = (10.0, 2.0)  # one blob this far from the tile's own colour, and this many times the next one
+TILE_DRIFT = 2.0        # mean colour of a variant against the base (OKLab x100)
+TILE_SAME = 0.10        # under this share of changed inside pixels two tiles count as the same
+
+
+def _ring_mask(h, w, r):
+    m = np.ones((h, w), bool)
+    m[r:h - r, r:w - r] = False
+    return m
+
+
+def _tile_lab(a):
+    return oklab(a[..., :3]) * 100
+
+
+def _tile_rolls(h, w, least):
+    """Wrapped shifts of a tile that move its border at least `least` px inward: what the same texture measures
+    where there is no border."""
+    ys, xs = range(0, h, max(1, h // 12)), range(0, w, max(1, w // 12))
+    return [(y, x) for y in ys for x in xs if min(y, h - y) >= least and min(x, w - x) >= least]
+
+
+def _light_slope(L):
+    """End-to-end lightness change of the best-fitting plane."""
+    h, w = L.shape
+    y, x = (np.arange(h) - (h - 1) / 2) / h, (np.arange(w) - (w - 1) / 2) / w
+    return math.hypot((L.mean(1) * y).sum() / (y * y).sum(), (L.mean(0) * x).sum() / (x * x).sum())
+
+
+def _wrap_blur(a, k):
+    for ax in (0, 1):
+        a = sum(np.roll(a, d, ax) for d in range(-(k // 2), k - k // 2)) / k
+    return a
+
+
+def tile_faults(a, ring):
+    """What shows when one ground tile repeats: a hard seam, a border ring lighter or darker than the inside, light
+    running across it, one bold spot. Ring and light count only when they beat the same measure on wrapped shifts of
+    the tile, so a busy texture is not blamed for its own contrast. lone_share is reported, never judged: clean
+    cobble (0.041) has more than speckled grass (0.027)."""
+    h, w = a.shape[:2]
+    la = _tile_lab(a)
+    L = la[..., 0]
+    m = _ring_mask(h, w, ring)
+    ringOf = lambda v: float(v[m].mean() - v[~m].mean())
+    shifts = [np.roll(L, s, (0, 1)) for s in _tile_rolls(h, w, ring + 1)]
+    res = dict(seam_ratio=seam_ratio(a), ring=round(ringOf(L), 2),
+               ring_usual=round(float(np.percentile([abs(ringOf(s)) for s in shifts], 95)), 2),
+               gradient=round(_light_slope(L), 2),
+               gradient_usual=round(float(np.percentile([_light_slope(s) for s in shifts], 95)), 2))
+    k = max(3, min(h, w) // 6)
+    b = _wrap_blur(la, k)
+    d = np.linalg.norm(b - np.median(b.reshape(-1, 3), 0), axis=-1)
+    y, x = (int(v) for v in np.unravel_index(int(d.argmax()), d.shape))
+    dy, dx = np.abs(np.arange(h) - y)[:, None], np.abs(np.arange(w) - x)[None]
+    far = np.maximum(np.minimum(dy, h - dy), np.minimum(dx, w - dx)) >= 1.6 * k
+    peak, second = float(d[y, x]), float(d[far].max()) if far.any() else 0.0
+    alone = np.ones((h, w), bool)
+    for s in N8:
+        alone &= np.linalg.norm(np.roll(la, s, (0, 1)) - la, axis=-1) > 6
+    res.update(spot=round(peak, 2), next_spot=round(second, 2), spot_at=[x, y], lone_share=round(float(alone.mean()), 4))
+    faults = []
+    if res["seam_ratio"] > TILE_SEAM:
+        faults.append("seam")
+    if abs(res["ring"]) >= TILE_RING and abs(res["ring"]) > res["ring_usual"]:
+        faults.append("light_ring" if res["ring"] > 0 else "dark_ring")
+    if res["gradient"] >= TILE_GRADIENT and res["gradient"] >= 0.98 * res["gradient_usual"]:
+        faults.append("gradient")
+    if peak >= TILE_ICON[0] and peak >= TILE_ICON[1] * second:
+        faults.append("bold_spot")
+    res["faults"] = faults
+    return res
+
+
+def _pair_seams(tiles):
+    """Worst step across each pair's shared edge, over the mean step inside the first tile (the base), for every
+    ordered pair side by side and one above the other: (ratio, a, b, how)."""
+    f = [t[..., :3].astype(np.float64) for t in tiles]
+    inside = np.concatenate([np.abs(np.diff(f[0], axis=1)).ravel(), np.abs(np.diff(f[0], axis=0)).ravel()]).mean()
+    rows = []
+    for i, p in enumerate(f):
+        for j, q in enumerate(f):
+            for how, step in (("beside", p[:, -1] - q[:, 0]), ("above", p[-1] - q[0])):
+                v = float(np.abs(step).mean())
+                rows.append((round(v / inside, 3) if inside else (0.0 if v == 0 else float("inf")), i, j, how))
+    return rows
+
+
+def family_check(base, others, names, ring, features=(), drift=TILE_DRIFT):
+    """Gate for tiles that are mixed freely: border ring equal to the base, mean colour, colours the base lacks, no
+    two tiles the same, every pair's shared edge. Tiles named in `features` may bring new colours and shift the mean."""
+    h, w = base.shape[:2]
+    m = _ring_mask(h, w, ring)
+    mean = _tile_lab(base).reshape(-1, 3).mean(0)
+    own = np.unique(_key(base))
+    keys = [_key(t) for t in [base] + list(others)]
+    rows = []
+    for n, (t, name) in enumerate(zip(others, names), 1):
+        k = keys[n]
+        least = 1e-9 if name in features else TILE_SAME  # a feature is often one small thing on a variant
+        twin = next((i for i in range(n) if float((k != keys[i])[~m].mean()) < least), None)
+        row = dict(tile=name, ring_changed=int((k != keys[0])[m].sum()),
+                   drift=round(float(np.linalg.norm(_tile_lab(t).reshape(-1, 3).mean(0) - mean)), 2),
+                   new_colours=int((~np.isin(np.unique(k), own)).sum()),
+                   inside_changed=round(float((k != keys[0])[~m].mean()), 3))
+        bad = ["ring"] if row["ring_changed"] else []
+        if name in features:
+            row["feature"] = True
+        else:
+            bad += (["drift"] if row["drift"] > drift else []) + (["new_colours"] if row["new_colours"] else [])
+        if twin is not None:
+            bad.append("same_as " + ("the base" if twin == 0 else names[twin - 1]))
+        row["problems"] = bad
+        rows.append(row)
+    seams = _pair_seams([base] + list(others))
+    limit = max(TILE_SEAM, 1.1 * max(s[0] for s in seams if s[1] == s[2] == 0))  # the base's own edge is the yardstick
+    label = ["base"] + list(names)
+    worst = max(seams, key=lambda s: s[0])
+    hard = [[label[i], label[j], how, v] for v, i, j, how in seams if v > limit]
+    return dict(ok=not hard and not any(r["problems"] for r in rows), tiles=rows, pairs=len(seams),
+                worst_pair=[label[worst[1]], label[worst[2]], worst[3], worst[0]], seam_limit=round(limit, 3),
+                hard_pairs=hard[:10])
+
+
+def _least_path(cost):
+    """Top-to-bottom path of least summed cost, one column a row, moving at most one column: (columns, cost)."""
+    D = cost.copy()
+    for y in range(1, len(D)):
+        p = np.pad(D[y - 1], 1, constant_values=np.inf)
+        D[y] += np.minimum(np.minimum(p[:-2], p[1:-1]), p[2:])
+    path = np.zeros(len(D), int)
+    path[-1] = int(D[-1].argmin())
+    for y in range(len(D) - 2, -1, -1):
+        lo = max(0, path[y + 1] - 1)
+        path[y] = lo + int(D[y, lo:path[y + 1] + 2].argmin())
+    return path, float(D[-1].min())
+
+
+def _cut_inside(err, ring, band):
+    """Where a second picture may replace the tile: inside four cuts that run through the band behind the border ring
+    where the two pictures differ least. (mask, summed difference along the cuts)"""
+    h, w = err.shape
+    m, total = np.ones((h, w), bool), 0.0
+    for view, side in ((err, "l"), (err[:, ::-1], "r"), (err.T, "t"), (err.T[:, ::-1], "b")):
+        path, c = _least_path(view[:, ring:ring + band])
+        total += c
+        k = np.arange(view.shape[1])[None] >= (path + ring)[:, None]
+        m &= {"l": lambda: k, "r": lambda: k[:, ::-1], "t": lambda: k.T, "b": lambda: k[:, ::-1].T}[side]()
+    return m, total
+
+
+def tile_variants(base, count, ring, band, seed=0, tries=64):
+    """Up to `count` tiles that keep the base's border ring and show another part of the same wrapped texture inside:
+    the best-joining shifts out of `tries`, each unlike the others."""
+    h, w = base.shape[:2]
+    la = _tile_lab(base)
+    away = lambda p, q: max(min(abs(p[0] - q[0]), h - abs(p[0] - q[0])) / h, min(abs(p[1] - q[1]), w - abs(p[1] - q[1])) / w)
+    shifts = [(y, x) for y in range(h) for x in range(w) if away((y, x), (0, 0)) >= 0.25]
+    cand = []
+    for i in np.random.default_rng(seed).permutation(len(shifts))[:tries]:
+        s = shifts[int(i)]
+        m, c = _cut_inside(np.linalg.norm(np.roll(la, s, (0, 1)) - la, axis=-1), ring, band)
+        cand.append((round(c, 6), s, np.where(m[..., None], np.roll(base, s, (0, 1)), base)))
+    kept = []
+    for c, s, t in sorted(cand, key=lambda r: r[:2]):
+        if len(kept) < count and all(away(s, o[0]) >= 0.15 for o in kept):
+            kept.append((s, t))
+    return kept
+
+
+def _repeat_score(img, h, w):
+    """How much a ground looks like itself one, two and three tiles over (1: the same tile everywhere)."""
+    L = _tile_lab(img)[..., 0]
+    L = L - L.mean()
+    if not L.any():
+        return 1.0
+    r = []
+    for k in (1, 2, 3):
+        for p, q in ((L[k * h:], L[:-k * h]), (L[:, k * w:], L[:, :-k * w])):
+            if p.size:
+                r.append(float((p * q).sum() / max(1e-9, math.sqrt((p * p).sum() * (q * q).sum()))))
+    return round(sum(r) / len(r), 3)
+
+
+def lay_tiles(n, features, cols, rows, share, seed=0):
+    """Tile index per cell: no cell repeats its left or upper neighbour, and a feature tile (index in `features`)
+    takes about `share` of the cells, never within two cells of another feature."""
+    rng = np.random.default_rng(seed)
+    plain = [i for i in range(n) if i not in features]
+    g = np.zeros((rows, cols), int)
+    for y in range(rows):
+        for x in range(cols):
+            u, pick = rng.random(2)
+            near = g[max(0, y - 2):y + 1, max(0, x - 2):x + 3]
+            done = np.concatenate([near[:-1].ravel(), near[-1, :min(x, 2)]])
+            if features and u < share and not np.isin(done, features).any():
+                pool = features
+            else:
+                ban = {int(g[y, x - 1]) if x else -1, int(g[y - 1, x]) if y else -1}
+                pool = [i for i in plain if i not in ban] or [i for i in plain if x == 0 or i != g[y, x - 1]] or plain
+            g[y, x] = pool[int(pick * len(pool))]
+    return g
+
+
+def _load_tiles(paths, size=None):
+    tiles = []
+    for p in paths:
+        t = load_u8(p)
+        h, w = t.shape[:2]
+        if (t[..., 3] < 255).any():
+            fail(f"{p} has see-through pixels; these checks are for ground tiles that fill their cell")
+        if min(h, w) < 8:
+            fail(f"{p} is {w}x{h}; a tile needs at least 8 px a side")
+        if size and (w, h) != size:
+            fail(f"{p} is {w}x{h}, the base is {size[0]}x{size[1]}")
+        size = size or (w, h)
+        tiles.append(t)
+    return tiles
+
+
+def _tile_ring(a, h, w):
+    r = a.ring if a.ring is not None else max(1, min(h, w) // 24)
+    if not 1 <= r <= min(h, w) // 4:
+        fail(f"--ring {r}: a {w}x{h} tile takes 1 to {min(h, w) // 4}")
+    return r
+
+
+def _tile_names(paths):
+    """The file stems, or the whole paths when two stems are the same (names key the rows and the features)."""
+    stems = [Path(p).stem for p in paths]
+    return stems if len(set(stems)) == len(stems) else [Path(p).as_posix() for p in paths]
+
+
+def cmd_tilecheck(a):
+    """One ground tile's repeat faults; with variants, the gate for mixing them freely."""
+    need_deps()
+    paths = [a.base] + a.variants + a.feature
+    tiles = _load_tiles(paths)
+    h, w = tiles[0].shape[:2]
+    ring = _tile_ring(a, h, w)
+    names = _tile_names(paths)[1:]
+    res = dict(tile=a.base, size=[w, h], ring_px=ring, base=tile_faults(tiles[0], ring))
+    ok = not (a.strict and res["base"]["faults"])
+    if len(tiles) > 1:
+        res["family"] = family_check(tiles[0], tiles[1:], names, ring, names[len(a.variants):], a.max_drift)
+        ok = ok and res["family"]["ok"]
+    out(dict(ok=ok, **res), 0 if ok else 1)
+
+
+def cmd_tilevary(a):
+    """Variants of a ground tile that mix with it: the border ring stays, the inside comes from another part of the
+    texture (or from edited pictures of the tile), joined along the cut where the two differ least."""
+    need_deps()
+    base = _load_tiles([a.base])[0]
+    h, w = base.shape[:2]
+    ring = _tile_ring(a, h, w)
+    band = a.band if a.band is not None else max(2, min(h, w) // 8)
+    if band < 1 or ring + band > min(h, w) // 2:
+        fail(f"--band {band}: with a {ring} px ring a {w}x{h} tile takes 1 to {min(h, w) // 2 - ring}")
+    if a.count < 1:
+        fail("--count must be 1 or more")
+    od, stem = Path(a.outdir), Path(a.base).stem
+    made, rows = [], []
+    if a.source:
+        la, own = _tile_lab(base), opaque_colours(base)
+        for i, t in enumerate(_load_tiles(a.source, (w, h)), 1):
+            if not a.keep_colours:
+                t = t.copy()
+                cols, idx = np.unique(t[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
+                t[..., :3] = own[_nearest(cols, oklab(own))[:, 0]][idx.reshape(-1)].reshape(h, w, 3)
+            m, _ = _cut_inside(np.linalg.norm(_tile_lab(t) - la, axis=-1), ring, band)
+            made.append(np.where(m[..., None], t, base))
+            rows.append(dict(file=f"{stem}_v{i}.png", source=Path(a.source[i - 1]).name))
+    else:
+        for i, (s, t) in enumerate(tile_variants(base, a.count, ring, band, a.seed), 1):
+            made.append(t)
+            rows.append(dict(file=f"{stem}_v{i}.png", shift=[int(s[1]), int(s[0])]))
+    names = [r["file"][:-4] for r in rows]
+    for t, r in zip(made, rows):
+        save_u8(t, str(od / r["file"]))
+    res = dict(base=a.base, out=od.as_posix(), size=[w, h], ring_px=ring, band_px=band, variants=rows)
+    if a.mask:
+        m = np.zeros((h, w), np.uint8)
+        m[ring:h - ring, ring:w - ring] = 255
+        Image.fromarray(m, "L").save(od / f"{stem}_mask.png")
+        res["mask"] = f"{stem}_mask.png"
+    fam = family_check(base, made, names, ring, names if a.keep_colours else ())
+    short = not a.source and len(made) < a.count
+    if short:
+        res["note"] = f"only {len(made)} of {a.count} shifts are far enough apart"
+    res.update(base_faults=tile_faults(base, ring)["faults"], family=fam)
+    ok = fam["ok"] and not short
+    out(dict(ok=ok, **res), 0 if ok else 1)
+
+
+def cmd_tilelay(a):
+    """Lay a tile family over a map: tiles.png, tilemap.json and a preview beside the naive repeat."""
+    need_deps()
+    m = re.fullmatch(r"(\d+)x(\d+)", a.map.lower())
+    if not m or not all(2 <= int(v) <= 256 for v in m.groups()):
+        out(dict(ok=False, error="--map takes COLSxROWS in tiles, each 2 to 256, e.g. 16x12"), 2)
+    if not 0 <= a.share <= 0.5:
+        out(dict(ok=False, error="--feature-share takes 0 to 0.5"), 2)
+    if a.zoom < 1:
+        out(dict(ok=False, error="--zoom must be 1 or more"), 2)
+    cols, rows = (int(v) for v in m.groups())
+    tiles = _load_tiles([a.base] + a.variants + a.feature)
+    h, w = tiles[0].shape[:2]
+    if (cols * w * 2 + w) * rows * h * a.zoom ** 2 > 60_000_000:
+        fail("the preview would pass 60 million pixels; give a smaller --map or --zoom")
+    n = len(tiles)
+    feats = list(range(n - len(a.feature), n))
+    g = lay_tiles(n, feats, cols, rows, a.share, a.seed)
+    stack = np.stack(tiles)
+    ground = lambda ix: stack[ix].transpose(0, 2, 1, 3, 4).reshape(rows * h, cols * w, 4)
+    naive, laid = ground(np.zeros_like(g)), ground(g)
+    before, after = _repeat_score(naive, h, w), _repeat_score(laid, h, w)
+    od = Path(a.outdir)
+    save_u8(np.concatenate(tiles, 1), str(od / "tiles.png"))
+    preview(np.concatenate([naive, np.zeros((rows * h, w, 4), np.uint8), laid], 1), a.zoom).save(od / "preview.png")
+    meta = dict(image="tiles.png", tile=[w, h], columns=n, tiles=n, width=cols, height=rows, flip=False,
+                map=[[int(v), 0, 0] for v in g.ravel()])
+    (od / "tilemap.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8")
+    count = np.bincount(g.ravel(), minlength=n).tolist()
+    ok = after < before
+    out(dict(ok=ok, out=od.as_posix(), map=[cols, rows], names=_tile_names([a.base] + a.variants + a.feature),
+             used=count, repeat_naive=before, repeat=after, preview="preview.png (naive repeat left, laid right)",
+             **({} if ok else dict(error="the laid ground repeats as much as one tile: add variants (tilevary)"))),
+        0 if ok else 1)
+
+
 def cmd_tileset(a):
     """Cut an image into cells, keep each distinct cell once (flips of a kept cell reuse it with --flip), write
     tiles.png and tilemap.json (per cell, row-major: tile index, flipX, flipY)."""
@@ -12267,6 +12608,38 @@ def main(argv=None):
     c.add_argument("out")
     c.add_argument("--band", type=int)
     c.set_defaults(fn=cmd_tile)
+    c = sub.add_parser("tilecheck", help="repeat faults of a ground tile; with variants, the gate for mixing them")
+    c.add_argument("base")
+    c.add_argument("variants", nargs="*", help="tiles that must mix with the base and each other")
+    c.add_argument("--feature", nargs="+", default=[], metavar="PNG",
+                   help="rarer tiles (flowers, a crack): new colours and a shifted mean are allowed, the ring is not")
+    c.add_argument("--ring", type=int, help="border that every tile shares, in px (default: 1, 2 from 48 px tiles on)")
+    c.add_argument("--max-drift", type=float, default=TILE_DRIFT,
+                   help="mean colour distance to the base, OKLab x100 (default 2)")
+    c.add_argument("--strict", action="store_true", help="exit 1 on the base's own faults too (slabs have a real border)")
+    c.set_defaults(fn=cmd_tilecheck)
+    c = sub.add_parser("tilevary", help="variants of a ground tile with the same border, so any two sit side by side")
+    c.add_argument("base", help="a tile that already wraps (pxw.py tile)")
+    c.add_argument("outdir")
+    c.add_argument("--count", type=int, default=4)
+    c.add_argument("--ring", type=int, help="border kept from the base, in px (default: 1, 2 from 48 px tiles on)")
+    c.add_argument("--band", type=int, help="px behind the ring where the join may run (default: an eighth of the tile)")
+    c.add_argument("--seed", type=int, default=0)
+    c.add_argument("--from", dest="source", nargs="+", metavar="PNG",
+                   help="edited pictures of the tile to join in, instead of other parts of its own texture")
+    c.add_argument("--keep-colours", action="store_true", help="with --from: keep the pictures' own colours (features)")
+    c.add_argument("--mask", action="store_true", help="also write the area an edit model may repaint (white)")
+    c.set_defaults(fn=cmd_tilevary)
+    c = sub.add_parser("tilelay", help="lay a tile family over a map: tilemap, and a preview beside the naive repeat")
+    c.add_argument("outdir")
+    c.add_argument("base")
+    c.add_argument("variants", nargs="*")
+    c.add_argument("--feature", nargs="+", default=[], metavar="PNG", help="rare tiles, never close to each other")
+    c.add_argument("--feature-share", dest="share", type=float, default=0.05, help="of the cells (default 0.05)")
+    c.add_argument("--map", default="16x12", help="columns x rows in tiles (default 16x12)")
+    c.add_argument("--seed", type=int, default=0)
+    c.add_argument("--zoom", type=int, default=1, help="preview scale (default 1)")
+    c.set_defaults(fn=cmd_tilelay)
     c = sub.add_parser("fit", help="count unique cells and colours per cell against a console's limits (Game Boy, NES)")
     c.add_argument("input")
     c.add_argument("--target", choices=sorted(FIT_TARGETS))

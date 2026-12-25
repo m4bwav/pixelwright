@@ -77,7 +77,7 @@ Choosing:
   keys an off-key painted background, no tinted rim; `--key auto` exits 1 naming a better key if the subject is close.
 - **Far layers**: `"fog": {"colour": <the sky>, "amount": 0.4}` (middle) or 0.8 (far), with the palette step on.
 - **Orphans**: on for renders (they are noise). Off for hand-made art, where a lone pixel may be an eye or a glint.
-- **Tiles**: `"tile": true` (or `{"band": N}`) for a wrapping ground tile; the gate checks the seam.
+- **Tiles**: `"tile": true` (or `{"band": N}`) wraps a ground tile; the gate checks the seam. One tile still shows its grid: `tilecheck`, `tilevary`, `tilelay` ([recipe](references/recipe.md#tile-families)).
 
 ## Step 3: gates
 

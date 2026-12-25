@@ -50,6 +50,9 @@ pxw.py carve <views.png> <slices.png> [--round] [--strip-outline [JUMP]] [--beve
 pxw.py tileset <in> <outdir> [--cell 8] [--flip] [--columns 16]
 pxw.py crop <in> <out> [--pad N] [--size pow2|WxH] [--anchor bottom|centre] [--floor 16]
 pxw.py tile <in> <out> [--band N]
+pxw.py tilecheck <base.png> [variants...] [--feature F.png...] [--ring N] [--max-drift 2] [--strict]
+pxw.py tilevary <base.png> <outdir> [--count 4] [--ring N] [--band N] [--seed 0] [--from edited.png... [--keep-colours]] [--mask]
+pxw.py tilelay <outdir> <base.png> <variants...> [--feature F.png...] [--feature-share 0.05] [--map 16x12] [--zoom 1]
 pxw.py palettes
 pxw.py overlap <guide.png> <repaint.png>... [--warn 0.85] [--fail 0.70] [--tol 60]
 pxw.py shadow <sprite.png> <outdir> [--guide g.png] [--style soft|pixel] [--shape ellipse|cast] [--opacity 0.45]
@@ -143,9 +146,29 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
 - **tile**: the copy rolled by half a tile has edges that continue each other; pixels near the edge come from it,
   pixels in the middle from the original, crossing over through a Bayer pattern, so no colour is new.
   A variant of an autotile (blob) sheet that must mix with the original keeps each tile's outer band (4 px at 48 px
-  tiles) pixel-identical and re-lays only the inside: an offset copy of the full tile, faded in by ordered dither,
-  never over the outline's shading ring. Compare the border pixels tile by tile instead of trusting a seam score.
-  Seasonal recolours take their grass mask from the base sheet (L-089).
+  tiles) pixel-identical and re-lays only the inside, never over the outline's shading ring. Seasonal recolours take
+  their grass mask from the base sheet (L-089).
+
+## Tile families
+
+One ground tile repeats as a visible grid however clean its seam. Wrap it (`tile`), then:
+
+1. `tilecheck grass.png` names what will show when it repeats: `seam`, `dark_ring` or `light_ring` (the border lighter
+   or darker than the inside), `gradient` (light baked across it), `bold_spot` (one thing that will repeat as an icon,
+   at `spot_at`). These are warnings: a paving slab has a real border. `--strict` makes them fail. `lone_share` is
+   reported only.
+2. `tilevary grass.png family --count 4` writes variants. The border ring stays the base's, so any tile fits beside any
+   other; the inside is another part of the same texture, joined where the two differ least. No new colours.
+3. `tilelay map grass.png family/*.png --feature flower.png` writes `tiles.png`, `tilemap.json` (the `tileset` layout:
+   `[tile, flipX, flipY]` per cell, row by row) and `preview.png`, the naive repeat on the left. No cell repeats its
+   left or upper neighbour; feature tiles stay rare and apart. `repeat` is how much the ground looks like itself one to
+   three tiles over (1: the same tile everywhere, about 0.5 with four variants).
+
+With an edit model: `tilevary --mask` also writes the area it may repaint (white). Give the repainted tiles back with
+`tilevary grass.png family --from a.png b.png`: they get the base's ring and colours. A flower or a crack that needs its
+own colours: `--keep-colours`, then pass it as `--feature`. Tiles made elsewhere go through
+`tilecheck grass.png a.png b.png`, which fails on a changed ring, a mean colour more than 2 away (OKLab x100), a colour
+the base lacks, two tiles that are the same, or a hard edge between any two.
 
 ## Rules from the books (2026-10-25)
 
