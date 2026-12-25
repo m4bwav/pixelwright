@@ -1,5 +1,7 @@
 # Continue: gaps found in Retro Diffusion's public posts
 
+**Finished 2026-12-24**: gaps 1 to 5 are shipped or ruled out. Next: 2026-12-24-retro-diffusion-blogs-continue-prompt.md.
+
 Load state: AGENTS.md, ai-docs/HANDOFF.md, ai-docs/notes/2026-12-24-retro-diffusion-public-posts-harvest.md, and
 skills/pixelwright-make/SKILL.md. Work in your own worktree off origin/main.
 
