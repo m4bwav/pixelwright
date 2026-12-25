@@ -124,7 +124,11 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   less loses a lot, so it also reads plain drawings with few edges. It needs the full canvas; crops go to the second
   detector. On their even grids a cell takes the median of its inner 30%, where a smooth
   enlargement still has its own colour. On 1,204 damaged upscales the second detector finds the exact size of 85%, the first 27%.
-  Still weak: a grid bent like a warped photo, and one that drifts by more than a cell.
+  Last, `snap` looks for lines that bend (`pitch_source` and `grid` `"bent"`): the rhythm of single rows and columns gives
+  the spacing, the smoothest path that keeps the edges on the lines gives their course, and the picture is pulled
+  straight along them before it is read. It wins only where its cells are clearly flatter than the even grid's, they
+  measure 2.8 px or more, and hardly any detail is narrower than a cell, which rules out sheets of native sprites.
+  Still weak: lines that wave and drift at once on a sparse drawing, often one cell off; `--scale` keeps an even grid.
   Each block keeps its inner 60% and takes the most common colour at 5 bits a channel, averaged inside that bin:
   the block's own colour, not a blend of its neighbours.
 - **palette**: nearest colour in OKLab (distance follows how different colours look). Median cut is

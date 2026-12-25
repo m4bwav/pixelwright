@@ -39,8 +39,8 @@ thousands of colours. Then `pxw.py snap <render.png> snapped.png` alone and read
   (`contrast` near 0 is sure, 0.7 a guess). A known layout beats a guess: `--scale 4 --offset 0,0` for boogu sheets.
 - `one_px` in the result: detail one pixel wide, so it is at its own size and came back unchanged; else pass `--scale`.
 - `uniform_blocks` far under 1 on a clean upscale means the offset is wrong; give `--offset`.
-- `grid: "elastic"` means a coherence under 0.7 made snap walk each cell edge to its nearest strong boundary
-  (jittered or drifting upscales); `--elastic off` (recipe `snap.elastic`) keeps one uniform grid, `on` forces it.
+- `grid: "bent"`: grid lines that wave or drift, pulled straight; the size may be off by one cell. `"elastic"`: cell
+  edges walked to strong boundaries (jitter). `--elastic off` (recipe `snap.elastic`) keeps an even grid, `on` walks.
 
 ## Step 2: write the recipe and make
 

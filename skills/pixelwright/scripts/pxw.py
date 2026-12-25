@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.49.1"
+VERSION = "1.50.0"
 
 try:
     import numpy as np
@@ -7451,8 +7451,295 @@ def _cells_spread(a, xs, ys):
     return t
 
 
+# harvestwright: rd-pixel-bench https://github.com/Retro-Diffusion/pixel-bench tier - 2026-12-25 (MIT; the benchmark showed the miss, bent grids are written fresh)
+def _thin_edges(f, tol=4, cap=64):
+    """Colour change across each column boundary, kept only where it beats both neighbours, so a blurred edge counts
+    once, at its middle. Index i is the boundary before pixel i."""
+    m = np.abs(np.diff(f, axis=1)).max(axis=2)
+    p = np.pad(m, ((0, 0), (1, 1)))
+    e = np.zeros(f.shape[:2], np.float32)
+    e[:, 1:] = np.where((m >= p[:, :-2]) & (m > p[:, 2:]) & (m > tol), np.minimum(m, cap), 0)
+    return e
+
+
+def _row_power(e, n, parts):
+    """Power of every frequency k / n in the edges, taken row by row and then added up, so that rows shifted against
+    each other count in full; over the whole width (parts 1) or over overlapping windows."""
+    m, total = e.shape[1] // parts, 0
+    for i in np.linspace(0, e.shape[1] - m, 2 * parts - 1).astype(int):
+        p = e[:, i:i + m]
+        p = p - p.mean(axis=1, keepdims=True)
+        total = total + (np.abs(np.fft.rfft(p, n, axis=1)) ** 2).sum(axis=0) / max(float((p * p).sum()), 1e-9)
+    return total / (2 * parts - 1)
+
+
+def _row_rhythms(edges, most=3):
+    """[(frequency in cells per px, strength)]: the spacings that the edges of single rows and columns share, strongest
+    first, with their power over the mean of the frequencies around them. Native art, paintings and renders stay
+    under 2. A half, third or quarter of the first follows when it is about as strong."""
+    size = [e.shape[1] for e in edges]
+    n = 4 * max(size)
+    lo, hi, span = max(math.ceil(8 * n / min(size)), n // 64), int(0.45 * n), 0.35
+    power = sum(_row_power(e, n, parts) for e in edges for parts in (1, 3))
+    k = np.arange(lo, hi)
+    c = np.concatenate([[0], np.cumsum(power)])
+    a, b = np.maximum(np.ceil(k * (1 - span)).astype(int), lo), np.minimum((k * (1 + span)).astype(int), hi - 1) + 1
+    z = power[lo:hi] * (b - a) / np.maximum(c[b] - c[a], 1e-9)
+    j = int(z.argmax())
+    picks = [j]
+    for m in (2, 3, 4):
+        i = int(round((j + lo) / m)) - lo
+        if i >= 2:
+            i += int(z[i - 2:i + 3].argmax()) - 2
+            if z[i] >= 0.6 * z[j]:
+                picks.append(i)
+    left = z.copy()
+    for _ in range(most - 1):
+        left[np.abs(k - (picks[-1] if _ else j) - lo) <= 0.12 * (j + lo)] = 0
+        i = int(left.argmax())
+        if left[i] >= 0.7 * z[j]:
+            picks.append(i)
+    return [((i + lo) / n, float(z[i])) for i in dict.fromkeys(picks)]
+
+
+def _phase_path(c, stiff=0.6, step=3, k=16):
+    """Strongest smooth phase along c (one complex sum per row): the best path over k phases that moves by at most step
+    of them per row and pays stiff x move^2. Unwrapped, in cells."""
+    n, move = len(c), np.arange(-step, step + 1)
+    gain = (c[:, None] * np.exp(2j * np.pi * np.arange(k) / k)[None]).real
+    came, pay = (np.arange(k)[:, None] - move[None]) % k, stiff * move ** 2
+    best, back = gain[0].copy(), np.zeros((n, k), np.int8)
+    for t in range(1, n):
+        s = best[came] - pay
+        j = s.argmax(axis=1)
+        back[t], best = move[j], s[np.arange(k), j] + gain[t]
+    r = np.zeros(n)
+    r[-1] = best.argmax()
+    for t in range(n - 1, 0, -1):
+        r[t - 1] = r[t] - back[t][int(r[t]) % k]
+    return r / k
+
+
+def _drift_line(p, f, tilt=0.0, spread=0.24, stiff=0.3, k=96):
+    """Phase of the grid lines, in cells, at every boundary 0..len(p) for the edge weights p of all rows together:
+    walked in steps of half a cell, each up to spread longer or shorter than 1 / f and changing by 1/k cells at a small
+    price, from a cell edge at the start to one at the end. tilt pays for every cell, so it asks for more or fewer."""
+    w = len(p)
+    q = max(1, int(round(0.5 / f)))
+    adv = np.arange(math.ceil(q * f * k * (1 - spread)), int(q * f * k * (1 + spread)) + 1)
+    m, t = len(adv), math.ceil(w / q)
+    r = np.pad(p / max(p.sum(), 1e-9) * w, (0, t * q - w)).reshape(t, q)
+    at = np.arange(k)[:, None]
+    gain = np.tensordot(np.cos(2 * np.pi * (at[:, :, None] + adv[None, :, None] * np.arange(q) / q) / k), r, axes=(2, 1)) \
+        + tilt * (adv / k)[None, :, None]
+    came, col, back = (at - adv[None]) % k, np.arange(m)[None], np.zeros((t, k, m), np.int8)
+    best = np.full((k, m), -1e9)
+    best[0] = 0
+    for i in range(t):
+        pad = np.pad(best, ((0, 0), (2, 2)), constant_values=-1e9)
+        s = np.stack([pad[:, d:d + m] - stiff * abs(d - 2) for d in range(5)])
+        c = s.argmax(axis=0)
+        best = (np.take_along_axis(s, c[None], 0)[0] + gain[:, :, i])[came, col]
+        back[i] = c - 2
+    tail = (at - np.round(adv * (t - w / q)).astype(int)[None]) % k
+    a, j = np.unravel_index(int(np.where(np.minimum(tail, k - tail) <= 2, best, -1e9).argmax()), best.shape)
+    walk = np.zeros(t)
+    for i in range(t - 1, -1, -1):
+        a, walk[i] = int((a - adv[j]) % k), adv[j] / k
+        j = int(j + back[i, a, j])
+    return np.interp(np.arange(w + 1), np.arange(t + 1) * q, np.concatenate([[0], np.cumsum(walk)]))
+
+
+def _bend_axis(e, f, tilts=(), slack=0.2):
+    """[(line, rows, fit, worth)], best first: line is the phase of the grid lines at every column boundary, rows what
+    each row adds to it (both in cells), fit the share of the edges that lie on the lines (1 all, 0 none). Even lines
+    with a cell more or less, and drifting ones for every number of cells that the tilts bring up. worth is the fit, with slack
+    added for even lines, which drop out when drifting ones put that much more of the edges on them."""
+    h, w = e.shape
+    total = max(float(e.sum()), 1e-9)
+    y, x = np.nonzero(e)
+    v = e[y, x]
+
+    def rows(line):
+        s = _phase_path(e @ np.exp(2j * np.pi * line[:w]) * h / total)
+        s = np.convolve(np.pad(s, 1, mode="edge"), np.ones(3) / 3, "valid")
+        return s - round(float(np.median(s)))
+
+    def fit(line, add):
+        return float((np.exp(2j * np.pi * add) @ e * np.exp(2j * np.pi * line[:w])).sum().real) / total
+
+    def columns(add):  # edge weight per column after every row is moved back by its own shift
+        at = np.clip(x + add[y] / f, 0, w - 1)
+        i = at.astype(int)
+        return (np.bincount(i, v * (1 - at + i), w + 1) + np.bincount(i + 1, v * (at - i), w + 1))[:w]
+    res, found = [], []
+    for n in range(max(1, round(w * f) - 1), round(w * f) + 2):
+        line = n / w * np.arange(w + 1)
+        add = rows(line)
+        res.append((line, add, fit(line, add), slack))
+    for line in (round(w * f) / w * np.arange(w + 1), _drift_line(e.sum(axis=0), f)):
+        for _ in range(2):
+            add = rows(line)
+            line = _drift_line(columns(add), f)
+        found.append((line, add, fit(line, add), 0.0))
+    best = max(found, key=lambda b: b[2])
+    p, by_size = columns(best[1]), {round(float(best[0][-1])): best}
+    for tilt in tilts:
+        line = _drift_line(p, f, tilt)
+        got = (line, best[1], fit(line, best[1]), 0.0)
+        n = round(float(line[-1]))
+        if n not in by_size or got[2] > by_size[n][2]:
+            by_size[n] = got
+    if best[2] > max(b[2] for b in res) + slack:
+        res = []
+    return sorted(((g, q, v, v + more) for g, q, v, more in res + list(by_size.values())), key=lambda b: -b[3])
+
+
+def _square_pair(first, second, w, h, loss=0.2):
+    """The best pair of bends whose cells are square, unless it is worth loss less than the best of each axis. Few edges
+    near the border leave the number of cells open by one or two, and the other axis settles it."""
+    best = None
+    for a in first:
+        for b in second:
+            if abs(a[0][-1] / w - b[0][-1] / h) * max(w, h) < 0.75 and (best is None or a[3] + b[3] > best[0][3] + best[1][3]):
+                best = (a, b)
+    if best and best[0][3] + best[1][3] >= first[0][3] + second[0][3] - loss:
+        return best
+    return first[0], second[0]
+
+
+def bent_grid(a, least=1.4):
+    """A grid whose lines bend, drift or shift from row to row, as in a warped enlargement: {native, strength, fit,
+    contrast, bends} or None. The spacing comes from single rows and columns (_row_rhythms), the lines from the smoothest
+    phase that keeps the edges on them. contrast as in _contrast, with the cells moved by half a cell both ways."""
+    h, w = a.shape[:2]
+    if min(h, w) < 36:
+        return None
+    rgb = np.where(a[..., 3:] >= 128, a[..., :3], 0).astype(np.float32)
+    edges = [_thin_edges(g) for g in (rgb, rgb.transpose(1, 0, 2))]
+    if not all(e.any() for e in edges):
+        return None
+    found = _row_rhythms(edges)
+    if found[0][1] < least:
+        return None
+    best = None
+    for f, _ in found:
+        if f > found[0][0]:  # drifting lines this close together reach any edge
+            continue
+        fit = min(_bend_axis(e, f)[0][2] for e in edges)
+        if best is None or fit > best[0] + 0.05 or (f < 0.8 * best[1] and fit > 0.9 * best[0]):  # not a fraction of it
+            best = (fit, f)
+    if best[0] < (0.3 if found[0][1] > 2 else 0.8):  # cannot win any more, see _bent_wins
+        return None
+    bends = _square_pair(*(_bend_axis(e, best[1], (-8, -3, -1, 1, 3, 8)) for e in edges), w, h)
+    return dict(native=[int(round(float(b[0][-1]))) for b in bends], strength=found[0][1], fit=[b[2] for b in bends],
+                contrast=_spread_ratio(rgb, *_bent_phase(bends)), bends=bends)
+
+
+def _bent_phase(bends):
+    """Phase of every pixel's middle along x and along y, in cells."""
+    (tx, bx, *_), (ty, by, *_) = bends
+    return (tx[1:] + tx[:-1])[None] / 2 + bx[:, None], ((ty[1:] + ty[:-1])[None] / 2 + by[:, None]).T
+
+
+def _spread_ratio(rgb, u, v):
+    """Colour spread inside the cells floor(u), floor(v) over the spread inside cells moved by half a cell."""
+    res = []
+    for d in (0.0, 0.5):
+        i, j = np.floor(u + d).astype(int), np.floor(v + d).astype(int)
+        i, j = i - i.min(), j - j.min()
+        cell = (j * (int(i.max()) + 1) + i).ravel()
+        n, t = np.maximum(np.bincount(cell), 1), 0.0
+        for c in range(3):
+            x = rgb[..., c].ravel().astype(np.float64)
+            t += float((x * x).sum() - (np.bincount(cell, x) ** 2 / n).sum())
+        res.append(t)
+    return res[0] / max(res[1], 1e-9)
+
+
+def _straighten(a, bends, native, s):
+    """a with its bent grid pulled straight: native cells of s x s px, every pixel looked up along the lines."""
+    h, w = a.shape[:2]
+    (tx, bx, *_), (ty, by, *_) = bends
+    u, v = np.meshgrid((np.arange(native[0] * s) + 0.5) / s, (np.arange(native[1] * s) + 0.5) / s)
+    px, py = np.arange(w + 1), np.arange(h + 1)
+    x, y = np.interp(u, tx, px), np.interp(v, ty, py)
+    for _ in range(6):
+        x, y = (np.interp(u - np.interp(y - 0.5, py[:-1], bx), tx, px),
+                np.interp(v - np.interp(x - 0.5, px[:-1], by), ty, py))
+    return a[np.clip(y, 0, h - 1).astype(int), np.clip(x, 0, w - 1).astype(int)]
+
+
+def _narrow(rgb, d):
+    """Mean height of the peaks and valleys less than 2 x d px wide, along rows and columns."""
+    total = 0.0
+    for f in (rgb, rgb.transpose(1, 0, 2)):
+        if f.shape[1] > 2 * d:
+            left, right = f[:, d:-d] - f[:, :-2 * d], f[:, d:-d] - f[:, 2 * d:]
+            peak = np.where(left * right > 0, np.minimum(np.abs(left), np.abs(right)), 0)
+            total += float(np.minimum(peak.max(axis=2), 64).mean())
+    return total
+
+
+def _empty_bands(rgb):
+    """How many bands of one colour run right through the picture, those at its border not counted."""
+    n = 0
+    for f in (rgb, rgb.transpose(1, 0, 2)):
+        flat = np.r_[False, (np.ptp(f, axis=0) <= 4).all(axis=1), False]
+        starts, ends = np.flatnonzero(flat[1:] & ~flat[:-1]), np.flatnonzero(flat[:-1] & ~flat[1:])
+        n += int(((starts > 0) & (ends < f.shape[1])).sum())
+    return n
+
+
+def _bent_wins(a, g, info):
+    """Whether a bent grid explains the picture better than the even one in info. Its cells have to be clearly flatter,
+    and either its rhythm is far above what pictures without a grid reach or nearly every edge lies on its lines. An old
+    grid of under 12 cells is no rival, and a multiple of the old size is a pattern inside the cells. An enlargement has
+    hardly any detail narrower than a cell; a sheet of native sprites, whose layout has a rhythm too, is full of it.
+    Empty bands between the parts are the mark of a sheet, so there the limit is stricter."""
+    old, new = info["native"], g["native"]
+    cell = min(a.shape[1] / new[0], a.shape[0] / new[1])
+    if min(new) < 12 or new == old or cell < 2.8:
+        return False
+    rival = 1.0
+    if info["scale"] != [1, 1] and min(old) >= 12:
+        if any(abs(n / o - m) < 0.04 * m for n, o in zip(new, old) for m in (2, 3, 4)):
+            return False
+        u, v = np.meshgrid(*((np.arange(n) + 0.5 - o) / s for n, o, s in zip(a.shape[1::-1], info["offset"], info["scale"])))
+        rival = min(1.0, _spread_ratio(np.where(a[..., 3:] >= 128, a[..., :3], 0).astype(np.float32), u, v))
+    limit = 0.7 * rival if rival < 1 else 0.76
+    if not ((g["strength"] > 2 and g["contrast"] < limit and min(g["fit"]) > 0.3)
+            or (g["contrast"] < min(0.15, limit) and min(g["fit"]) > 0.85)):
+        return False
+    rgb = np.where(a[..., 3:] >= 128, a[..., :3], 0).astype(np.float32)
+    fine = _narrow(rgb, max(1, int(cell / 4))) / max(_narrow(rgb, int(round(cell))), 1e-9)
+    if info["scale"] != [1, 1]:  # no picture at its own size to protect
+        return fine < 0.3
+    return fine < (0.03 if _empty_bands(rgb) > 1 else 0.25 if cell >= 6 and min(g["fit"]) > 0.7 else 0.08)
+
+
 # harvestwright: rd-pixel-bench https://github.com/Retro-Diffusion/pixel-bench tier - 2026-12-24 (MIT; the benchmark showed the miss, the detector is written fresh)
 def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runlen", detector="auto"):
+    """snap_even, then a look for a grid whose lines bend or drift (bent_grid, pitch_source "bent"). It is taken only when
+    it explains the picture clearly better (_bent_wins); every other result stands, byte for byte. The picture is
+    pulled straight along the lines first, then read like an even grid. A given scale, elastic on or off and detector
+    "coherence" skip this."""
+    img, info = snap_even(a, scale, offset, smax, elastic, fallback, detector)
+    if scale or elastic is not None or detector == "coherence" or info.get("pitch_source") == "refit":
+        return img, info
+    g = bent_grid(a)
+    if g is None or not _bent_wins(a, g, info):
+        return img, info
+    n = g["native"]
+    s = max(3, int(round(min(a.shape[1] / n[0], a.shape[0] / n[1]))))
+    img, res = snap_grid(_straighten(a, g["bends"], n, s), s, (0, 0), smax, False)
+    res.update(scale=[round(a.shape[1] / n[0], 3), round(a.shape[0] / n[1], 3)], grid="bent", detected=True,
+               pitch_source="bent", contrast=round(g["contrast"], 3), strength=round(g["strength"], 2),
+               fit=[round(v, 3) for v in g["fit"]], even_scale=info["scale"])
+    return img, res
+
+
+def snap_even(a, scale=None, offset=None, smax=64, elastic=None, fallback="runlen", detector="auto"):
     """snap_with_fallback, checked by pitch_grid. The old result stands, byte for byte, when no scale had to be
     found, when pitch_grid sees no grid, or when both give the same native size. Where they differ, pitch_grid wins
     (pitch_source "spectrum"), with walked edges when those leave under 0.4 of the even grid's colour spread (cells
@@ -13483,7 +13770,7 @@ def main(argv=None):
     c.add_argument("--elastic", default="auto", choices=["auto", "on", "off"],
                    help="walk each cell edge to the nearest strong boundary (auto: when either axis coherence < 0.7)")
     c.add_argument("--detector", default="auto", choices=["auto", "coherence"],
-                   help="auto also checks for blurred, compressed, wide or drifting grids; coherence is the detector "
+                   help="auto also checks for blurred, compressed, wide, drifting or bent grids; coherence is the detector "
                         "of 1.45 and older alone")
     c.add_argument("--pitch-fallback", default="runlen", choices=["runlen", "off"],
                    help="no grid found: snap at the modal same-colour run length (elastic); off keeps the image")
