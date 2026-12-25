@@ -1,6 +1,12 @@
 # pixelwright handoff
 
-Next: item 12 of ai-docs/notes/2026-12-25-remaining-ideas-queue.md (pull requests for comfyui-gen, polywright and cinewright), the last one. Item 1 shipped as 1.48.2 (finished sprites come back unchanged), item 2 as 1.49.1 (plain drawings after a smooth enlargement), item 3 as 1.50.0 (grids that bend or drift), item 4 as 1.50.1 (the leftovers), item 5 as 1.51.0 (`uikit`), item 6 as 1.52.0 (`hextile`), item 8 as 1.54.0 (`normals --materials`), item 10 as 1.53.0 (`swap --step` by touching colours); items 7 and 9 are ruled out, item 11 was covered. `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`
+2026-12-25: the queue ai-docs/notes/2026-12-25-remaining-ideas-queue.md is empty; its table says what shipped (1.48.2 to 1.54.0) and what was ruled out (mood from a picture, clean-edge rotation), each with a note. The wiki describes 1.54.0. No next item is chosen.
+
+Open findings, not started:
+- `snap` takes 17 of 144 sheets of native sprites for enlarged ones, through its first two detectors (since 1.49.1).
+- `snap` without `--scale` finds no grid on generated interface sheets; `uikit` works with a template.
+- The maps of `normals --materials` were not tried in an engine.
+- `load_palette` ends in a traceback, not in a JSON error, on a file with a six-letter word such as a JSON object.
 
 2026-12-25: 1.49.0 adds `rendersheet` (3D model to a pixel art sheet in N facings, with polywright 1.4.0). Open: the eval case `trigger-3d` (evals/evals.json) was added but never run. Log: ai-docs/log/2026-12-25-rendersheet-1490.md.
 
