@@ -6,6 +6,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-111 · 2026-12-24 · `example-before-merge`: write a new command's public example before its pull request merges
+- Trigger: `halo --fix` exited 0 with 41% of the old rim still in the edge. Its tests, ten planted faults and CI on six systems had passed, and 1.44.0 was out; the wiki example showed it the same evening, on its first run.
+- Hypothesis: the tests and the code came from one fixture and one idea of the fault. The example is drawn later, by other rules, and its whole JSON is read, not only the fields a test asserts.
+- Rule: for a new command, write the program behind its wiki recipe (fixtures drawn fresh, not taken from the tests) while the pull request is open, read the full output and the picture, and check that `ok`, the exit code and the numbers tell one story. After the release run the same program on the tagged files and compare.
+- Evidence: ai-docs/notes/2026-12-24-wiki-verify-recipes.py; fixed in 1.45.0. The same run showed that `halo` misses an even two-pixel rim and that `tilecheck` calls a seam on an almost flat tile that wraps.
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
 ### L-110 · 2026-12-21 · `every-gate-passed`: a new fault passes every gate, so look at the moved part yourself
 - Trigger: in ten lessons between 2026-10-23 and 2026-12-13 the gates had passed or could not see the fault, and it was found in play or by looking at the frames: L-013, L-016, L-032, L-088, L-098, L-099, L-100, L-102, L-103, L-108 (all in the archive).
 - Hypothesis: each gate was written from an earlier fault, so it measures that fault. A new rig, material or join breaks something nobody measured yet.

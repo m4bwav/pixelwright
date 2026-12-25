@@ -1,6 +1,8 @@
 # pixelwright handoff
 
-Next: seven gaps from Retro Diffusion's public posts, tile families first. Nothing started. `Execute ai-docs/plans/2026-12-24-tile-families-continue-prompt.md`
+Next: the rest of Retro Diffusion's blog, the RD Flow 64 report first. Nothing of it is started; the state is in ai-docs/notes/2026-12-24-retro-diffusion-reading-list.md. `Execute ai-docs/plans/2026-12-24-retro-diffusion-blogs-continue-prompt.md`
+
+2026-12-24, evening: gaps 1 to 5 from the public posts are closed. 1.43.0 `tilecheck`, `tilevary`, `tilelay`; 1.44.0 `halo`, `motion`; 1.45.0 `items`. Masks for `layers` come from a rough box and SAM 3.1 (`sprite_mask.py` in comfyui-gen); the layered image model is ruled out. The wiki has recipes for all of them and the command list of 1.45.0. Open: `tilevary --mask` was never run with a real edit model; `tilecheck` calls a seam on an almost flat tile that wraps; gaps 6 and 7 wait for a project that needs them.
 
 2026-12-24: 1.42.0 adds `layers` and `aseprite --layer`. Open idea, not started: let a segmentation model draw the part masks for `layers`. Log: ai-docs/log/2026-12-24-layers-1420.md.
 
