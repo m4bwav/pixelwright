@@ -62,7 +62,7 @@ uses, for Aseprite or GIMP) and `<id>.make.json` (every step's numbers and the g
 Choosing:
 
 - **Palette**: `from:` the set's sprites for an existing set; a named one (`pico-8`, a file) for a fresh style;
-  `{"colours": N, "reduce": "merge"}` otherwise: unlike median cut (the default) it never averages, so invents none.
+  `{"colours": N, "reduce": "cluster"}` otherwise: nearer to the source than median cut (default), no new colours.
 - **Dither**: off, unless the human asks or a large gradient bands, and off for any sprite that will be animated
   (the pattern crawls); `{"pattern": "bayer4", "space": "linear", "max_step": 0.12}` keeps the light and mixes only
   neighbouring steps (ordered only; error diffusion reads as noise).

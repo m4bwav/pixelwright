@@ -67,7 +67,7 @@ Commands (each prints one JSON object; exit 1 on failure, 2 on a usage error, wh
                                                              (and enclosed patches of N+ pixels)
           [--key green|magenta|R,G,B [--ramp 35,90]]       chroma key instead: alpha from the key channel's excess,
                                                              binary unless --ramp, spill clamped on kept pixels
-  palette <in.png> <out.png> (--palette P | --colours N [--reduce merge]) [--dither bayer4] [--dither-space linear] [--max-step L]
+  palette <in.png> <out.png> (--palette P | --colours N [--reduce cluster|merge]) [--dither bayer4] [--dither-space linear] [--max-step L]
           [--gpl OUT] [--hue-gate]                           lock or extract colours; shift: mean dE, darks,
                                                              areas whose hue moved at the snap
   clean   <in.png> <out.png> [--alpha 128] [--orphans] [--thin] [--corners|--square-lines] [--outline auto|selective|R,G,B]
@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.47.0"
+VERSION = "1.48.0"
 
 try:
     import numpy as np
@@ -7419,8 +7419,46 @@ def merge_reduce(px, n, thr=0.03):
     return np.unique(np.array(reps, np.uint8), axis=0)
 
 
+def cluster_reduce(px, n):
+    """k-means in OKLab with hue counted 1.5 times, so that skin does not join a grey of its lightness, and every
+    colour weighted by the square root of its pixel count, so that small parts keep a colour next to large ones.
+    Starts are chosen in turn (the heaviest colour, then the one worst served so far), so the same picture always
+    gives the same palette, and every colour returned occurs in px."""
+    px = np.asarray(px, np.uint8).reshape(-1, 3)
+    cols, counts = np.unique(px, axis=0, return_counts=True)
+    if len(cols) > 4096:  # a photo or an unsnapped render: one colour, the commonest, for each 5-bit bin
+        order = np.argsort(-counts, kind="stable")
+        _, first, inv = np.unique((cols[order] >> 3) @ np.array([1024, 32, 1]), return_index=True, return_inverse=True)
+        counts = np.bincount(inv.reshape(-1), weights=counts[order])
+        cols = cols[order][first]
+    if len(cols) <= n:
+        return cols
+    lab, w = oklab(cols) * [1, 1.5, 1.5], np.sqrt(counts)
+    seeds = [int(np.argmax(w))]
+    d = ((lab - lab[seeds[0]]) ** 2).sum(1)
+    while len(seeds) < n:
+        seeds.append(int(np.argmax(d * w)))
+        d = np.minimum(d, ((lab - lab[seeds[-1]]) ** 2).sum(1))
+    mid = lab[seeds]
+    for _ in range(40):
+        near = ((lab[:, None] - mid[None]) ** 2).sum(-1).argmin(1)
+        new = np.array([np.average(lab[near == k], axis=0, weights=w[near == k]) if (near == k).any() else mid[k]
+                        for k in range(n)])
+        if np.allclose(new, mid):
+            break
+        mid = new
+    pal = []
+    for k in range(n):
+        own = np.flatnonzero(near == k)
+        if len(own):
+            pal.append(cols[own[np.argmin(((lab[own] - mid[k]) ** 2).sum(1))]])
+    return np.unique(np.array(pal, np.uint8), axis=0)
+
+
 def reduce_colours(px, n, how="median", thr=0.03):
-    return merge_reduce(px, n, thr) if how == "merge" else median_cut(px, n)
+    if how not in ("median", "merge", "cluster"):
+        fail(f"reduce must be median, merge or cluster, not {how}")
+    return merge_reduce(px, n, thr) if how == "merge" else cluster_reduce(px, n) if how == "cluster" else median_cut(px, n)
 
 
 def _linear(c):
@@ -13077,8 +13115,9 @@ def main(argv=None):
     c.add_argument("--dither-space", default="srgb", choices=["srgb", "linear"])
     c.add_argument("--max-step", type=float, help="no dither between colours further apart in OKLab lightness")
     c.add_argument("--gpl")
-    c.add_argument("--reduce", choices=["median", "merge"], default="median",
-                   help="--colours picker: median cut (averaged boxes) or merge (frequency-ordered OKLab, no invented colours)")
+    c.add_argument("--reduce", choices=["median", "merge", "cluster"], default="median",
+                   help="--colours picker: median cut (averaged boxes), merge (frequency-ordered OKLab) or cluster "
+                        "(k-means in OKLab, nearest to the source); the last two invent no colours")
     c.add_argument("--merge-threshold", type=float, default=0.03, help="OKLab distance that joins a colour to a cluster")
     c.add_argument("--hue-gate", action="store_true",
                    help="exit 1 when an area changes hue at the snap (shift.hue_areas; always reported)")
