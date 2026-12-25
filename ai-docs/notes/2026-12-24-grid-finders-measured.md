@@ -68,4 +68,18 @@ Over 192 cells such a step is off by almost two cells at the far end, so a clean
 ## Open
 
 - Warp and uneven blocks need local pitches. Worth building when a real render shows it.
-- On grids that are exactly right, the fixer's block colours lie nearer the original (2.0 against 2.6).
+
+## Block colour (2026-12-25, 1.46.1)
+
+On grids that are exactly right the fixer's colours lay nearer the original: 2.0 against 2.6 (CIELAB). Ways to fill a
+cell, on 387 damaged pieces with the true grid given; share of pixels wrong after locking to the right palette:
+
+| Inner part | commonest colour | median | mean |
+|---|---|---|---|
+| 60% | 13.2% (1.46.0) | 12.6% | |
+| 40% | 12.0% | 11.7% | |
+| 30% | 11.1% | 11.0% (1.46.1) | 11.2% |
+| 20% | 10.7% | | 10.7% |
+
+The median of 30% was taken over the 20% ones because it holds up better under noise. On warped grids, where the cell
+edges are walked, the old fill is better (colour difference 1.9 against 2.4) and stays. Afterwards: 1.5 against the fixer's 2.0.

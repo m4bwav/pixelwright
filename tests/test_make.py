@@ -1625,6 +1625,19 @@ class TestPitchSpectrum(Base):
             off = np.abs(o[..., :3].astype(int) - a[..., :3]).max(-1)
             self.assertGreater((off < 40).mean(), 0.8)
 
+    def test_smooth_upscale_takes_the_middle_of_a_cell(self):
+        """Colours blend across a smooth enlargement; the commonest colour of the inner 60% is often such a blend."""
+        a = drawn_scene(96, 64, 5)
+        a[:20, :30, 3] = 0
+        a[a[..., 3] == 0] = 0
+        big = np.array(Image.fromarray(a).resize((96 * 6, 64 * 6), Image.BICUBIC))
+        o, info = pxw.snap_auto(big)
+        self.assertEqual((info["native"], info["pitch_source"]), ([96, 64], "spectrum"))
+        was = pxw.snap_grid(big, tuple(info["scale"]), tuple(info["offset"]))[0]
+        wrong = [(np.abs(p.astype(int) - a).max(-1) > 24).mean() for p in (o, was)]
+        self.assertLess(wrong[0], 0.6 * wrong[1])
+        self.assertTrue(np.array_equal(o[..., 3] >= 128, a[..., 3] >= 128))
+
     def test_art_without_a_grid_is_left_alone(self):
         sheet = np.zeros((192, 288, 4), np.uint8)  # native sprites on a 48 px lattice: a real period, no pixel grid
         for k in range(24):

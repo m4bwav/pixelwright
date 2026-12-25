@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.46.0"
+VERSION = "1.46.1"
 
 try:
     import numpy as np
@@ -6902,12 +6902,13 @@ def _grid_cuts(a, sx, sy, ox, oy, elastic):
             _walk_cuts(_cut_profile(a, 0), sy, start=max(0, int(round(uy[0][0]))), end=min(h, int(round(uy[-1][1])))))
 
 
-def snap_grid(a, scale=None, offset=None, smax=64, elastic=None, fill=True):
+def snap_grid(a, scale=None, offset=None, smax=64, elastic=None, fill=True, centre=False):
     """One pixel per block: the most common colour (5 bits a channel, alpha above or below half) in the block's
     inner 60%, averaged inside that winning bin. Never a plain average, which makes blend colours. elastic: True
     walks every cell edge to the strongest boundary near its place (_walk_cuts), False keeps one uniform grid, None
     (auto) walks when the detected grid is weak (either axis coherence under 0.7) and the scale is over 2. scale may
-    be one number or (x, y); fill=False reports the grid only (the image comes back None)."""
+    be one number or (x, y); fill=False reports the grid only (the image comes back None).
+    centre: the median of the inner 30% instead, for a smooth enlargement, where only the middle keeps its colour."""
     h, w = a.shape[:2]
     if scale:
         sx, sy = (float(v) for v in (scale if isinstance(scale, (tuple, list)) else (scale, scale)))
@@ -6930,18 +6931,23 @@ def snap_grid(a, scale=None, offset=None, smax=64, elastic=None, fill=True):
     if not fill:
         return None, dict(scale=[round(sx, 3), round(sy, 3)], native=[len(xs), len(ys)])
     o = np.zeros((len(ys), len(xs), 4), np.uint8)
-    uniform = 0
+    uniform, rim = 0, 0.35 if centre else 0.2
     for j, (y0, y1) in enumerate(ys):
-        m = (y1 - y0) * 0.2
+        m = (y1 - y0) * rim
         r0, r1 = max(0, int(round(y0 + m))), min(h, max(int(round(y1 - m)), int(round(y0 + m)) + 1))
         for i, (x0, x1) in enumerate(xs):
-            m = (x1 - x0) * 0.2
+            m = (x1 - x0) * rim
             c0, c1 = max(0, int(round(x0 + m))), min(w, max(int(round(x1 - m)), int(round(x0 + m)) + 1))
             px = a[r0:r1, c0:c1].reshape(-1, 4).astype(np.int32)
             key = ((px[:, 0] >> 3) << 11) | ((px[:, 1] >> 3) << 6) | ((px[:, 2] >> 3) << 1) | (px[:, 3] >= 128)
             vals, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
-            win = inv.reshape(-1) == int(np.argmax(cnt))
-            o[j, i] = np.round(px[win].mean(axis=0)).astype(np.uint8)
+            if centre:
+                side = px[:, 3] >= 128
+                win = side == (side.mean() >= 0.5)
+                o[j, i] = np.round(np.median(px[win], axis=0)).astype(np.uint8)
+            else:
+                win = inv.reshape(-1) == int(np.argmax(cnt))
+                o[j, i] = np.round(px[win].mean(axis=0)).astype(np.uint8)
             uniform += len(vals) == 1
     rnd = lambda v: round(v, 3)
     return o, dict(scale=[rnd(sx), rnd(sy)], offset=[rnd(ox), rnd(oy)], native=[len(xs), len(ys)],
@@ -7034,7 +7040,7 @@ def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runle
     """snap_with_fallback, checked by pitch_grid. The old result stands, byte for byte, when no scale had to be
     found, when pitch_grid sees no grid, or when both give the same native size. Where they differ, pitch_grid wins
     (pitch_source "spectrum"), with walked edges when those leave under 0.4 of the even grid's colour spread (cells
-    that vary or drift). detector "coherence" skips the check."""
+    that vary or drift); on an even grid each cell takes the colour of its middle. detector "coherence" skips the check."""
     old = lambda: snap_with_fallback(a, scale, offset, smax, elastic, fallback)
     g = None if scale or detector == "coherence" else pitch_grid(a, smax)
     c = math.sqrt(g["contrast"][0] * g["contrast"][1]) if g else 1.0
@@ -7052,7 +7058,7 @@ def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runle
     first = snap_grid(a, None, None, smax, elastic, fill=False)[1]
     if first["native"] == [len(xs), len(ys)] and first["scale"] != [1, 1]:
         return old()
-    img, info = snap_grid(a, tuple(g["scale"]), tuple(g["offset"]), smax, walk)
+    img, info = snap_grid(a, tuple(g["scale"]), tuple(g["offset"]), smax, walk, centre=not walk)
     info.update(detected=True, pitch_source="spectrum", contrast=[round(c, 3) for c in g["contrast"]],
                 coherence_scale=first["scale"])
     return img, info
