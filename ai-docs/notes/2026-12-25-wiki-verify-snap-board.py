@@ -64,12 +64,14 @@ with tempfile.TemporaryDirectory() as d:
     a, b = np.array(cut)[..., 3] > 0, np.array(big)[..., 3] > 0
     share = (a & b).sum() / (a | b).sum()
     print(info.get("checkerboard"), "overlap", round(float(share), 3))
-    if "checkerboard" not in info or share < 0.97:
+    run(d, "snap", "cut.png", "sprite.png")
+    got = np.array(Image.open(d / "sprite.png").convert("RGBA"))
+    if "checkerboard" not in info or share < 0.97 or not np.array_equal(got, np.array(art)):
         bad.append("bg")
     s = Image.new("RGB", (620, 288), "white")
     s.paste(board, (0, 0))
     green = Image.new("RGBA", (288, 288), (70, 140, 110, 255))
-    green.alpha_composite(cut)
+    green.alpha_composite(Image.fromarray(got).resize((288, 288), Image.NEAREST))
     s.paste(green.convert("RGB"), (332, 0))
     s.save(OUT / "checkerboard-cut.png")
 print("failed:", bad or "nothing")
