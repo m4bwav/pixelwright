@@ -1,6 +1,6 @@
 # pixelwright handoff
 
-Next: item 3 of ai-docs/notes/2026-12-25-remaining-ideas-queue.md (`snap` on warped and drifting grids), then the rest in order. Item 1 shipped as 1.48.2 (finished sprites come back unchanged), item 2 as 1.49.1 (plain drawings after a smooth enlargement). `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`
+Next: item 4 of ai-docs/notes/2026-12-25-remaining-ideas-queue.md (the leftovers), then the rest in order. Item 1 shipped as 1.48.2 (finished sprites come back unchanged), item 2 as 1.49.1 (plain drawings after a smooth enlargement), item 3 as 1.50.0 (grids that bend or drift). `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`
 
 2026-12-25: 1.49.0 adds `rendersheet` (3D model to a pixel art sheet in N facings, with polywright 1.4.0). Open: the eval case `trigger-3d` (evals/evals.json) was added but never run. Log: ai-docs/log/2026-12-25-rendersheet-1490.md.
 

@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-8 · 2026-12-25 · `snap` reads grids that bend or drift (1.50.0)
+- because: with 1.49.1 one in five warped enlargements came back at the right size and none of the warped and blurred ones (work queue, item 3). The detectors added up all rows, and rows shifted against each other cancel out.
+- files: skills/pixelwright/scripts/pxw.py (`bent_grid`, `_bent_wins`, `snap_auto`; the old route is `snap_even`), tests/test_make.py (TestBent), pixelwright-make SKILL.md and references/recipe.md, version fields
+- **Output changes** where lines that wave or drift explain a picture clearly better than the even grid: the picture is pulled straight first, with `pitch_source` and `grid` `"bent"`. Every other result stays byte for byte, and `--scale`, `--elastic on` or `off` and `--detector coherence` skip the look. `snap` takes about twice as long.
+- Measured, exact size before and after: warp 20% and 89%, warped blur 0% and 84%, drift 27% and 70%; all 43 kinds of damage 80.8% and 87.6%, on a second set 75.3% and 83.2%, with 6 of 6,794 images lost. No change in 608 native crops, 1,473 crops of paintings and 264 sheets of native sprites. One of 12 raw renders changed, for the better. Lines that wave and drift at once stay weak on sparse drawings. Numbers: ai-docs/notes/2026-12-25-bent-grids-measured.md.
+
 ### C-20261225-7 · 2026-12-25 · `snap` reads plain drawings after a smooth enlargement (1.49.1)
 - because: with 1.48.2 only 49 to 73% of simple drawn sprites came back at their size after a smooth enlargement (work queue, item 2). Few edges say little about their spacing.
 - files: skills/pixelwright/scripts/pxw.py (`refit_size`, `snap_auto`), tests/test_make.py (TestRefit), pixelwright-make SKILL.md and references/recipe.md, version fields

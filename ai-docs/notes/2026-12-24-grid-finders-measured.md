@@ -69,7 +69,7 @@ Over 192 cells such a step is off by almost two cells at the far end, so a clean
 
 ## Open
 
-- Warp and uneven blocks need local pitches. Worth building when a real render shows it.
+- Warp and uneven blocks need local pitches. Closed for warp in 1.50.0: 2026-12-25-bent-grids-measured.md.
 
 ## Block colour (2026-12-25, 1.46.1)
 

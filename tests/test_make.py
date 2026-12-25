@@ -1692,6 +1692,81 @@ class TestRefit(Base):
             self.assertIsNone(pxw.refit_size(a), name)
 
 
+def bent_upscale(a, scale=5.0, wave=0.0, drift=0.0, blur=0.0, seed=0):
+    """a enlarged along lines that are not straight. wave: rows and columns slide by up to that many px on a slow sine;
+    drift: cells are up to that share wider or narrower."""
+    r = np.random.default_rng(seed)
+    h, w = a.shape[:2]
+
+    def line(n):
+        size = 1 + drift * np.sin(2 * np.pi * 1.2 * np.arange(n) / n + r.uniform(0, 6))
+        return np.concatenate([[0], np.cumsum(size)]) * n * scale / size.sum()
+    y, x = np.mgrid[0:round(h * scale), 0:round(w * scale)] + 0.5
+    lx, ly = line(w), line(h)
+    u = x + wave * np.sin(2 * np.pi * 2.2 * y / y.max() + 1)
+    v = y + wave * np.sin(2 * np.pi * 1.7 * x / x.max() + 2)
+    cell = lambda t, edge, n: np.clip(np.searchsorted(edge, t, "right") - 1, 0, n - 1)
+    im = Image.fromarray(a[cell(v, ly, h), cell(u, lx, w)])
+    return np.array(im.filter(ImageFilter.GaussianBlur(blur)) if blur else im)
+
+
+class TestBent(Base):
+    """Grids whose lines bend or drift."""
+
+    def test_bent_enlargements_come_back_at_their_size(self):
+        for name, opts, share in (("wave", dict(wave=2.5), 0.9), ("wave, blurred", dict(wave=2.5, blur=0.9), 0.85),
+                                  ("drift", dict(drift=0.12), 0.95),
+                                  ("wave and drift", dict(wave=2, drift=0.05), 0.85)):
+            for w, h, seed in ((64, 48, 3), (56, 72, 8)):
+                a = drawn_scene(w, h, seed)
+                big = bent_upscale(a, 5.3, seed=seed, **opts)
+                o, info = pxw.snap_auto(big)
+                self.assertEqual((info["native"], info["pitch_source"]), ([w, h], "bent"), (name, w))
+                off = np.abs(o[..., :3].astype(int) - a[..., :3]).max(-1)
+                self.assertGreater((off < 48).mean(), share, (name, w))
+                self.assertNotEqual(pxw.snap_even(big)[1]["native"], [w, h], (name, w))  # the fault this guards against
+
+    def test_transparency_survives(self):
+        a = drawn_scene(64, 48, 3)
+        a[(a[..., :3] == (92, 148, 196)).all(-1)] = 0
+        o, info = pxw.snap_auto(bent_upscale(a, 5.3, wave=2.5))
+        self.assertEqual((info["native"], info["grid"]), ([64, 48], "bent"))
+        self.assertGreater(((o[..., 3] > 0) == (a[..., 3] > 0)).mean(), 0.95)
+
+    def test_straight_grids_and_pictures_without_one_are_left_alone(self):
+        yy, xx = np.mgrid[0:240, 0:320]
+        soft = np.dstack([128 + 90 * np.sin(xx / 23 + yy / 41), 128 + 90 * np.cos(yy / 17), 90 + xx / 3,
+                          np.full(xx.shape, 255.0)]).astype(np.uint8)
+        noise = np.random.default_rng(2).integers(0, 256, (120, 160, 4)).astype(np.uint8)
+        blobs = np.array(Image.fromarray(noise[:9, :12]).resize((320, 240), Image.BICUBIC))
+        scene = drawn_scene(48, 40, 2)
+        straight = bent_upscale(scene, 5.0)
+        for name, a in (("native", drawn_scene(96, 96)), ("soft", soft), ("noise", noise), ("flat", soft * 0 + 90),
+                        ("tiny", scene[:20, :20]), ("blobs", blobs), ("straight", straight)):
+            o, info = pxw.snap_auto(a)
+            even, was = pxw.snap_even(a)
+            self.assertEqual(info, was, name)
+            self.assertTrue(np.array_equal(o, even), name)
+
+    def test_a_sheet_of_native_sprites_is_no_bent_grid(self):
+        """The layout and the shared outlines have a rhythm, and lines that may bend fit it; the detail inside the
+        cells gives it away."""
+        for cell, w, h, cols, rows in ((24, 16, 19, 6, 4), (32, 22, 25, 6, 4), (48, 33, 38, 6, 4), (64, 44, 51, 8, 2)):
+            for kinds in (3, 99):
+                a = np.zeros((cell * rows, cell * cols, 4), np.uint8)
+                for k in range(rows * cols):
+                    y, x = k // cols * cell + 1, k % cols * cell + 1
+                    a[y:y + h, x:x + w] = drawn_scene(w, h, 20 + k % kinds)
+                o, info = pxw.snap_auto(a)
+                self.assertNotEqual(info["pitch_source"], "bent", (cell, kinds))
+                self.assertTrue(np.array_equal(o, a), (cell, kinds))
+
+    def test_the_caller_can_keep_an_even_grid(self):
+        big = bent_upscale(drawn_scene(64, 48, 3), 5.3, wave=2.5)
+        for opts in (dict(elastic=False), dict(elastic=True), dict(detector="coherence"), dict(scale=5.3)):
+            self.assertNotEqual(pxw.snap_auto(big, **opts)[1].get("grid"), "bent", opts)
+
+
 class TestPitchSpectrum(Base):
     """pitch_grid, for what refit_size leaves: it is switched off where both would find the size."""
 
