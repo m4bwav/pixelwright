@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.48.1"
+VERSION = "1.49.0"
 
 try:
     import numpy as np
@@ -5881,10 +5881,10 @@ def _nearest_idx(rgb, pal):
     return out_.reshape(rgb.shape[:2])
 
 
-def _auto_outline(pal, counts):
+def _auto_outline(pal, counts, floor=0.2):
     """Very dark version of the sprite's dominant saturated colour, so the line belongs to the sprite."""
     hsv = np.array([colorsys.rgb_to_hsv(*(c / 255)) for c in pal])
-    sat = hsv[:, 1] * hsv[:, 2] > 0.2
+    sat = hsv[:, 1] * hsv[:, 2] > floor
     i = int(np.argmax(np.where(sat, counts, -1))) if sat.any() else int(np.argmax(counts))
     r, g, b = colorsys.hsv_to_rgb(hsv[i, 0], min(1.0, hsv[i, 1] * 1.2 + 0.2), 0.2)
     return np.round(np.array([r, g, b]) * 255)
@@ -5949,6 +5949,338 @@ def cmd_pixelize(a):
              outline=None if a.outline == "none" else "#%02x%02x%02x" % tuple(int(v) for v in col),
              lone_pixels=lone, lone_share=round(lone / max(1, int(on.sum())), 4),
              palette=["#%02x%02x%02x" % tuple(int(v) for v in c_) for c_ in pal]))
+
+
+# A model rendered to many facings (polywright's `pw.py directions`) to one pixel art sheet. The way Factorio's artists
+# work (3D model, layered renders, sheets the engine assembles), with a palette and a pixel grid on top.
+def _cells(a, k):
+    """H*k x W*k (x C) to H*W x k*k (x C): the source pixels behind each output pixel."""
+    h, w = a.shape[0] // k, a.shape[1] // k
+    if a.ndim == 2:
+        return a.reshape(h, k, w, k).transpose(0, 2, 1, 3).reshape(h * w, k * k)
+    return a.reshape(h, k, w, k, -1).transpose(0, 2, 1, 3, 4).reshape(h * w, k * k, a.shape[2])
+
+
+def _hue_space(rgb):
+    """OKLab with hue counted twice (at 1.5 a pixel of the rod still went green). By plain luma-weighted RGB a dark grey rod is nearest to a dark
+    green hull tone and vanishes into it; a wrong shade of the right hue reads better than the right shade of a wrong one."""
+    return (oklab(rgb) * np.array([1.0, 2.0, 2.0])).astype(np.float32)
+
+
+def _nearest_hue(rgb, pal):
+    """Index of the nearest palette colour in `_hue_space`; each distinct colour is looked up once."""
+    flat = rgb.reshape(-1, 3).astype(np.int64)
+    codes, back = np.unique(flat[:, 0] << 16 | flat[:, 1] << 8 | flat[:, 2], return_inverse=True)
+    src = _hue_space(np.stack([codes >> 16, codes >> 8 & 255, codes & 255], 1))
+    ref, got = _hue_space(pal), np.empty(len(src), np.int32)
+    for i in range(0, len(src), 65536):
+        got[i:i + 65536] = ((src[i:i + 65536, None] - ref[None]) ** 2).sum(-1).argmin(1)
+    return got[back.reshape(-1)].reshape(rgb.shape[:-1])
+
+
+def part_colour_error(rgba, k, idx, part, pal, source):
+    """Per part: (sum of the distances between a pixel's colour and the mean of that part's source pixels, pixel
+    count). `part` is per output pixel, `source` the part map at render size."""
+    al = (_cells(rgba[..., 3], k) >= 128) & (_cells(source, k) == part.reshape(-1)[:, None])
+    src = _cells(rgba[..., :3], k).astype(np.float64)
+    mean = (src * al[..., None]).sum(1) / np.maximum(al.sum(1), 1)[:, None]
+    i, q = idx.reshape(-1), part.reshape(-1)
+    on = (i >= 0) & al.any(1)
+    d = np.linalg.norm(_hue_space(mean[on]) - _hue_space(pal[i[on]]), axis=1)
+    return {int(v): (float(d[q[on] == v].sum()), int((q[on] == v).sum())) for v in np.unique(q[on])}
+
+
+PART_COLOUR_OFF = 0.09  # one part in one image: good sheets of the test tank stay under 0.074, a rod painted hull green had 0.107
+
+
+def render_part_map(ids, parts):
+    """Part index per pixel of an id render (0 = no named part, 1.. = the order of `parts`)."""
+    m = np.zeros(ids.shape[:2], np.int32)
+    for i, c in enumerate(parts.values(), 1):
+        m[(np.abs(ids[..., :3].astype(int) - np.array(c)).max(-1) <= 6) & (ids[..., 3] >= 128)] = i
+    return m
+
+
+def reduce_render(rgba, k, pal, coverage=0.5, part=None, keep=(), keep_cover=0.3):
+    """One render to palette indices at 1/k size (-1 = clear), and the part each pixel shows. A pixel takes the part
+    that covers most of its cell, then the palette colour most of that part's source pixels are nearest to: a vote,
+    never a blend. A part in `keep` takes a cell from `keep_cover` up, so a barrel or an antenna does not break up; its
+    colour is voted over the 3x3 cells around, since a few source pixels of a shiny rod give another answer per cell."""
+    al = _cells(rgba[..., 3], k) >= 128
+    col = _cells(_nearest_hue(rgba[..., :3], pal), k)
+    prt = _cells(part, k) if part is not None else np.zeros_like(col)
+    n, np_ = len(col), int(prt.max()) + 1
+    pc = np.zeros((n, np_), np.int32)
+    rows = np.repeat(np.arange(n), k * k).reshape(n, -1)
+    np.add.at(pc, (rows[al], prt[al]), 1)
+    win = pc.argmax(1)
+    on = al.mean(1) >= coverage
+    for q in keep:
+        if q < np_:
+            take = pc[:, q] >= keep_cover * k * k
+            win[take], on = q, on | take
+    use = al & (prt == win[:, None])
+    cc = np.zeros((n, len(pal)), np.int32)
+    np.add.at(cc, (rows[use], col[use]), 1)
+    shape = (rgba.shape[0] // k, rgba.shape[1] // k)
+    pick = cc.argmax(1)
+    for q in keep:
+        c = np.zeros((n, len(pal)), np.int32)
+        m = al & (prt == q)
+        np.add.at(c, (rows[m], col[m]), 1)
+        g = np.pad(c.reshape(shape + (-1,)), ((1, 1), (1, 1), (0, 0)))
+        g = sum(g[1 + y:1 + y + shape[0], 1 + x:1 + x + shape[1]] for y in (-1, 0, 1) for x in (-1, 0, 1))
+        pick = np.where(win == q, g.reshape(n, -1).argmax(1), pick)
+    idx = np.where(on, pick, -1)
+    return idx.reshape(shape), np.where(on, win, 0).reshape(shape)
+
+
+def _neighbours(a, fill):
+    p = np.pad(a, 1, constant_values=fill)
+    return np.stack([p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]])
+
+
+def lone_pixels(idx):
+    """Opaque pixels without a 4-neighbour of their own colour."""
+    return (idx >= 0) & ~(_neighbours(idx, -2) == idx).any(0)
+
+
+def settle_lone(idx, part, keep=()):
+    """A lone pixel takes the commonest colour among its neighbours of the same part. Kept parts are left alone."""
+    o = idx.copy()
+    nb, npart = _neighbours(idx, -1), _neighbours(part, -1)
+    for y, x in np.argwhere(lone_pixels(idx) & ~np.isin(part, list(keep))):
+        c = nb[:, y, x][(nb[:, y, x] >= 0) & (npart[:, y, x] == part[y, x])]
+        if len(c):
+            o[y, x] = np.bincount(c).argmax()
+    return o
+
+
+def drop_specks(mask, least=4):
+    """A mask without its islands (8-connected) under `least` pixels: a thin rod's shadow breaks into such dots."""
+    left, o = {tuple(v) for v in np.argwhere(mask)}, mask.copy()
+    while left:
+        stack = [left.pop()]
+        isle = list(stack)
+        while stack:
+            y, x = stack.pop()
+            for q in [(y + j, x + i) for j in (-1, 0, 1) for i in (-1, 0, 1)]:
+                if q in left:
+                    left.remove(q)
+                    stack.append(q)
+                    isle.append(q)
+        if len(isle) < least:
+            for q in isle:
+                o[q] = False
+    return o
+
+
+def sheet_palette(images, partmaps, colours, budget=24000):
+    """One palette for every render. Each part gets samples by the square root of its area, so a small accent (a team
+    stripe, a lamp) is not outvoted by the hull."""
+    pools = {}
+    for img, pm in zip(images, partmaps):
+        solid = img[..., 3] >= 250
+        for q in np.unique(pm[solid]):
+            pools.setdefault(int(q), []).append(img[..., :3][solid & (pm == q)])
+    pools = {q: np.concatenate(v) for q, v in sorted(pools.items())}
+    if not pools:
+        return None
+    root = {q: math.sqrt(len(v)) for q, v in pools.items()}
+    rng = np.random.default_rng(0)
+    take = [v[rng.choice(len(v), min(len(v), max(50, int(budget * root[q] / sum(root.values())))), replace=False)]
+            for q, v in pools.items()]
+    return cluster_reduce(np.concatenate(take), colours)
+
+
+def cmd_rendersheet(a):
+    need_deps()
+    src = Path(a.renders)
+    mf = src / "directions.json" if src.is_dir() else src
+    if not mf.is_file():
+        fail(f"no directions.json in {src}: render the folder with polywright's pw.py directions, or write one "
+             "(references/from-3d.md)")
+    meta = json.loads(mf.read_text(encoding="utf-8"))
+    folder, dst = mf.parent, Path(a.outdir)
+    if dst.resolve() == folder.resolve():
+        fail("the output folder is the render folder; give another one")
+    try:
+        k, (w, h), names, frames = int(meta["render_scale"]), meta["canvas_px"], [d["name"] for d in meta["directions"]], int(meta["frames"])
+        pivot, parts, passes = meta["pivot_px"], meta.get("parts") or {}, meta["passes"]
+    except (KeyError, TypeError, ValueError) as e:
+        fail(f"directions.json is missing or misstates {e}")
+    if "beauty" not in passes:
+        fail("the renders have no beauty pass")
+    keys = [(n, i) for n in names for i in range(frames)]
+
+    def read(name, size):
+        got = []
+        for n, i in keys:
+            p = folder / f"{name}_{n}_{i:03d}.png"
+            if not p.is_file():
+                fail(f"missing render: {p.name}")
+            im = load_u8(p)
+            if im.shape[:2] != (size[1] * k, size[0] * k):
+                fail(f"{p.name} is {im.shape[1]}x{im.shape[0]}, expected {size[0] * k}x{size[1] * k}")
+            got.append(im)
+        return got
+
+    order = list(parts)
+
+    def part_index(text, flag):
+        got = [v.strip() for v in (text or "").split(",") if v.strip()]
+        bad = [v for v in got if v not in order]
+        if bad or (got and "id" not in passes):
+            fail(f"{flag} {','.join(bad or got)}: the renders' id pass has the parts {order if 'id' in passes else []}")
+        return [order.index(v) + 1 for v in got]
+    keep, tint = part_index(a.keep, "--keep"), part_index(a.tint, "--tint")
+    beauty = read("beauty", (w, h))
+    pmaps = [render_part_map(i, parts) for i in read("id", (w, h))] if "id" in passes and parts \
+        else [np.zeros(b.shape[:2], np.int32) for b in beauty]
+    pal = load_palette(a.palette) if a.palette else sheet_palette(beauty, pmaps, a.colours)
+    if pal is None or not len(pal):
+        fail("the beauty renders are empty")
+    cells = [reduce_render(b, k, pal, a.coverage, pm, keep, a.keep_cover) for b, pm in zip(beauty, pmaps)]
+    lone0 = sum(int(lone_pixels(i).sum()) for i, _ in cells)
+    if not a.no_settle:
+        cells = [(settle_lone(i, q, keep), q) for i, q in cells]
+    lone1, solid = sum(int(lone_pixels(i).sum()) for i, _ in cells), sum(int((i >= 0).sum()) for i, _ in cells)
+    off = {}
+    for (n, f), b, pm, (i, q) in zip(keys, beauty, pmaps, cells):
+        for v, (err, count) in part_colour_error(b, k, i, q, pal, pm).items():
+            if count >= 4:  # the worst image counts: an average over all facings hides two bad ones
+                off[v] = max(off.get(v, (-1.0, "")), (round(err / count, 3), f"{n}_{f:03d}"))
+    off = {(order[v - 1] if v else "unnamed"): {"worst": e, "at": at_} for v, (e, at_) in sorted(off.items())}
+    line = None
+    if a.outline != "none":
+        counts = sum(np.bincount(i[i >= 0], minlength=len(pal)) for i, _ in cells)
+        line = np.array(_auto_outline(pal, counts, 0.1) if a.outline == "auto" else parse_rgb(a.outline)[:3], np.uint8)
+    imgs, edge, empty = [], [], []
+    for (n, i), (idx, _) in zip(keys, cells):
+        o = np.zeros((h, w, 4), np.uint8)
+        on = idx >= 0
+        o[on, :3], o[on, 3] = pal[idx[on]], 255
+        if line is not None:
+            ring = ~on & (_neighbours(on.astype(int), 0) > 0).any(0)
+            o[ring, :3], o[ring, 3] = line, 255
+        full = o[..., 3] > 0
+        if not on.any():
+            empty.append(f"{n}_{i:03d}")
+        # an outline needs a clear pixel outside the body; without one the body itself may be cut
+        cut = on if line is not None else full
+        if cut[0].any() or cut[-1].any() or cut[:, 0].any() or cut[:, -1].any():
+            edge.append(f"{n}_{i:03d}")
+        imgs.append(o)
+
+    # one column per frame and one row per facing; a still model is one row of facings
+    cols, rows = (frames, len(names)) if frames > 1 else (len(names), 1)
+    at = {key: ((key[1], names.index(key[0])) if frames > 1 else (names.index(key[0]), 0)) for key in keys}
+
+    def sheet(tiles, tw, th):
+        s = np.zeros((rows * th, cols * tw, 4), np.uint8)
+        for key, t in zip(keys, tiles):
+            c, r = at[key]
+            s[r * th:(r + 1) * th, c * tw:(c + 1) * tw] = t
+        return s
+    dst.mkdir(parents=True, exist_ok=True)
+    files = {}
+
+    def write(kind, arr):
+        p = dst / f"{a.name}{'' if kind == 'sprite' else '_' + kind}.png"
+        save_u8(arr, p)
+        files[kind] = p.name
+    write("sprite", sheet(imgs, w, h))
+    shadows = None
+    if "shadow" in passes:
+        sw, sh = meta["shadow"]["canvas_px"]
+        shadows = []
+        for im in read("shadow", (sw, sh)):
+            t = np.zeros((sh, sw, 4), np.uint8)
+            t[..., 3] = drop_specks(_cells(im[..., 3].astype(np.float32), k).mean(1).reshape(sh, sw) >= 128) * a.shadow_alpha
+            shadows.append(t)
+        write("shadow", sheet(shadows, sw, sh))
+    if tint:
+        lum = pal.astype(np.float64) @ np.array([0.30, 0.59, 0.11])
+        masks = [np.isin(q, tint) & (i >= 0) for i, q in cells]
+        top = max((float(lum[i[m]].max()) for (i, _), m in zip(cells, masks) if m.any()), default=0.0)
+        tiles = []
+        for (i, _), m in zip(cells, masks):
+            t = np.zeros((h, w, 4), np.uint8)
+            t[m, :3], t[m, 3] = np.round(lum[i[m]] * 255 / max(top, 1))[:, None], 255
+            tiles.append(t)
+        write("tint", sheet(tiles, w, h))
+    if "normal" in passes:
+        tiles = []
+        for im, (i, _) in zip(read("normal", (w, h)), cells):
+            c = _cells(im, k).astype(np.float64)
+            wt = (c[..., 3] >= 128)[..., None]
+            v = ((c[..., :3] / 127.5 - 1) * wt).sum(1)
+            length = np.linalg.norm(v, axis=1, keepdims=True)
+            v = np.where(length > 1e-6, v / np.maximum(length, 1e-6), [0.0, 0.0, 1.0])
+            t = np.zeros((h * w, 4), np.uint8)
+            t[:, :3], t[:, 3] = np.round((v + 1) * 127.5), (i >= 0).reshape(-1) * 255
+            t[t[:, 3] == 0] = 0
+            tiles.append(t.reshape(h, w, 4))
+        write("normal", sheet(tiles, w, h))
+
+    # previews: every facing on its shadow over a mid ground, and the turn (or the first facing's loop) as a GIF
+    ground = np.array(parse_rgb(a.ground), np.uint8)
+    sx, sy = (meta["shadow"]["pivot_px"] if shadows else pivot)
+    pw_, ph_ = (max(w, meta["shadow"]["canvas_px"][0]), max(h, meta["shadow"]["canvas_px"][1])) if shadows else (w, h)
+    ox, oy = max(pivot[0], sx), max(pivot[1], sy)
+    pw_, ph_ = max(pw_, ox + w - pivot[0]), max(ph_, oy + h - pivot[1])
+    if shadows:
+        pw_, ph_ = max(pw_, ox + meta["shadow"]["canvas_px"][0] - sx), max(ph_, oy + meta["shadow"]["canvas_px"][1] - sy)
+    scenes = []
+    for j, o in enumerate(imgs):
+        c = np.full((ph_, pw_, 4), 255, np.uint8)
+        c[..., :3] = ground
+        for layer, (lx, ly) in ([(shadows[j], (sx, sy))] if shadows else []) + [(o, pivot)]:
+            y0, x0 = oy - ly, ox - lx
+            view = c[y0:y0 + layer.shape[0], x0:x0 + layer.shape[1], :3]
+            al = layer[..., 3:4].astype(np.float32) / 255
+            view[:] = np.round(view * (1 - al) + layer[..., :3] * al)
+        scenes.append(c)
+    big = lambda im: Image.fromarray(im[..., :3]).resize((im.shape[1] * a.zoom, im.shape[0] * a.zoom), Image.NEAREST)
+    big(sheet(scenes, pw_, ph_)).save(dst / f"{a.name}_preview.png")
+    files["preview"] = f"{a.name}_preview.png"
+    turn = [big(scenes[keys.index((n, 0))]) for n in names]
+    if len(turn) > 1:
+        turn[0].save(dst / f"{a.name}_turn.gif", save_all=True, append_images=turn[1:], duration=a.turn_ms, loop=0)
+        files["turn"] = f"{a.name}_turn.gif"
+
+    still = [f"{a_}={b_}" for a_, b_ in zip(names, names[1:] + names[:1]) if len(names) > 1
+             and (imgs[keys.index((a_, 0))] == imgs[keys.index((b_, 0))]).all()]
+    used = np.unique(np.concatenate([opaque_colours(o) for o in imgs]), axis=0)
+    allowed = {tuple(c) for c in pal} | ({tuple(line)} if line is not None else set())
+    gates = {"alpha_binary": all(set(np.unique(o[..., 3])) <= {0, 255} for o in imgs),
+             "colours_outside_palette": sum(tuple(c) not in allowed for c in used),
+             "no_empty_image": not empty, "inside_canvas": not edge}
+    ok = gates["alpha_binary"] and not gates["colours_outside_palette"] and not empty and not edge
+    info = {"image": files["sprite"], "cell_px": [w, h], "pivot_px": pivot, "columns": cols, "rows": rows,
+            "directions": meta["directions"], "frames": frames,
+            "cells": {f"{n}_{i:03d}": {"x": at[n, i][0] * w, "y": at[n, i][1] * h} for n, i in keys},
+            "palette": ["#%02x%02x%02x" % tuple(int(v) for v in c) for c in used]}
+    if shadows:
+        info["shadow"] = {"image": files["shadow"], "cell_px": meta["shadow"]["canvas_px"], "pivot_px": [sx, sy]}
+    for kind in ("tint", "normal"):
+        if kind in files:
+            info[kind] = {"image": files[kind], "cell_px": [w, h], "pivot_px": pivot}
+    (dst / f"{a.name}.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+    res = dict(ok=ok, outdir=dst.as_posix(), files=dict(files, json=f"{a.name}.json"), cell_px=[w, h], pivot_px=pivot,
+               directions=names, frames=frames, colours=len(used), gates=gates,
+               lone_share={"before": round(lone0 / max(1, solid), 4), "after": round(lone1 / max(1, solid), 4)})
+    if empty:
+        res["empty"] = empty
+    if edge:
+        res["at_canvas_edge"] = edge
+    lost = [f"{n} ({v['at']})" for n, v in off.items() if v["worst"] > PART_COLOUR_OFF]
+    res["part_colour_error"], res["warnings"] = off, []
+    if lost:
+        res["warnings"].append(f"no palette colour is near {', '.join(lost)}: raise --colours or add its colour to --palette")
+    if still:
+        res["warnings"] += [f"the same picture for neighbouring facings ({', '.join(still)}): a round model, or it did not turn"]
+    out(res, 0 if ok else 1)
 
 
 def _iso_hits(n, scale):
@@ -13856,6 +14188,23 @@ def main(argv=None):
     c.add_argument("--outline", default="auto", help="auto (dark of the dominant hue), none, or a hex colour")
     c.add_argument("--seed", type=int, default=0)
     c.set_defaults(fn=cmd_pixelize)
+    c = sub.add_parser("rendersheet", help="a 3D model rendered to N facings (polywright's pw.py directions) to one pixel art sheet: one palette, grid and pivot, plus shadow, tint and normal sheets")
+    c.add_argument("renders", help="folder with directions.json and the renders")
+    c.add_argument("outdir")
+    c.add_argument("--name", default="sprite", help="file name stem")
+    c.add_argument("--colours", type=int, default=16, help="palette size learnt from all renders together")
+    c.add_argument("--palette", help="a palette instead: a built-in name, a file, or from:<png>[,<png>] (match a set)")
+    c.add_argument("--coverage", type=float, default=0.5, help="a pixel less covered than this is clear")
+    c.add_argument("--keep", help="comma list of thin parts (barrel, antenna) that win a pixel from --keep-cover up")
+    c.add_argument("--keep-cover", type=float, default=0.3)
+    c.add_argument("--tint", help="comma list of parts to write as a grey mask sheet for team colours")
+    c.add_argument("--outline", default="none", help="none, auto (dark of the dominant hue), or a hex colour")
+    c.add_argument("--shadow-alpha", type=int, default=110, help="opacity of the shadow sheet's pixels, 1-255")
+    c.add_argument("--no-settle", action="store_true", help="leave lone pixels as the vote made them")
+    c.add_argument("--ground", default="6b7355", help="ground colour of the previews")
+    c.add_argument("--zoom", type=int, default=3, help="preview enlargement")
+    c.add_argument("--turn-ms", type=int, default=140)
+    c.set_defaults(fn=cmd_rendersheet)
     c = sub.add_parser("tells", help="generated-art tells: speckle share, even detail, exact mirror (native scale)")
     c.add_argument("inp")
     c.add_argument("--tile", type=int, default=8)

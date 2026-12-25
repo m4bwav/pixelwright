@@ -197,6 +197,7 @@ calls `pxw.py`; `SPRITEWRIGHT_AW` is still read beside `PIXELWRIGHT_AW`. Uninsta
 Each of these plugins works on its own. Together:
 
 - **[artwright](https://github.com/m4bwav/artwright)**: artwright's `aw.py` measures pixel art (grid, palette, doubled corners). pixelwright fixes what it finds, and still works on its own.
+- **[polywright](https://github.com/m4bwav/polywright)**: `pw.py directions` renders a 3D model in 4, 8 or 16 facings with its shadow, part colours and normals, and `rendersheet` makes one pixel art sheet of it: one palette, one grid, one pivot.
 - **[sfxwright](https://github.com/m4bwav/sfxwright)**: pixelwright makes no sound. With sfxwright installed, the actions that need sound go to it (`synth retro` suits pixel games and needs no model), and its `sounds.json` pairs files with strips.
 - **[askwright](https://github.com/m4bwav/askwright)**: pixelwright's review page links to an askwright question set or inbox, so keep/redo picks and the questions that go with them sit together.
 - **[grindwright](https://github.com/m4bwav/grindwright)**: grindwright's animation lane runs pixelwright and tracks each render's start and end images, so a changed input files a redo.

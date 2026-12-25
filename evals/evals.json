@@ -12,6 +12,15 @@
       "runs": 3
     },
     {
+      "id": "trigger-3d",
+      "kind": "trigger",
+      "prompt": "I have a low poly tank as tank.glb. I need it as pixel art sprites facing 8 directions for my top-down game.",
+      "expectations": [
+        "the pixelwright hub or pixelwright-make skill is invoked"
+      ],
+      "runs": 3
+    },
+    {
       "id": "trigger-2",
       "kind": "trigger",
       "prompt": "make a placement animation for this sprite, like it powers on after being built, and give me a sprite sheet",

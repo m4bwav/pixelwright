@@ -6,6 +6,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-112 · 2026-12-25 · `hue-before-light`: match render colours by hue, and judge the worst image, not the mean
+- Trigger: a grey antenna vanished in two of eight facings while every gate passed. Its pixels were there, in hull green.
+- Hypothesis: the nearest colour by luma-weighted RGB hardly sees hue, so a dark grey takes a dark green of its own brightness. The mean error over all facings hid it (0.04, as good as a clean sheet).
+- Rule: match in OKLab with hue counted twice (at 1.5 one pixel still went green) and gate the worst single image per part: 0.107 where it was broken, 0.073 at most where it was right.
+- Evidence: `_hue_space`, `part_colour_error`, `PART_COLOUR_OFF` in pxw.py; tests RenderSheet. One model, so the limit is a warning and not a failure.
+- Scope: skill (pxw.py rendersheet; `pixelize` still matches the old way)
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-25
+
 ### L-111 · 2026-12-24 · `example-before-merge`: write a new command's public example before its pull request merges
 - Trigger: `halo --fix` exited 0 with 41% of the old rim still in the edge. Its tests, ten planted faults and CI on six systems had passed, and 1.44.0 was out; the wiki example showed it the same evening, on its first run. Again on 2026-12-25: `snap` 1.46.0 to 1.48.0 went out before their example, whose plain mushroom came back as 6 x 6 cells.
 - Hypothesis: the tests and the code came from one fixture and one idea of the fault. The example is drawn later, by other rules, and its whole JSON is read, not only the fields a test asserts.

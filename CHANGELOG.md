@@ -4,6 +4,11 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-5 · 2026-12-25 · `rendersheet`: a 3D model's renders to one pixel art sheet (1.49.0)
+- because: user request; R-20261225-1. `pixelize` takes one image, so eight facings of one tank came out with eight sizes and 110 colours.
+- files: skills/pixelwright/scripts/pxw.py (`cmd_rendersheet`, `reduce_render`, `sheet_palette`, `part_colour_error`; `_auto_outline` takes a floor, default unchanged), tests/test_make.py (RenderSheet), pixelwright-make references/from-3d.md (new) and SKILL.md, hub SKILL.md (route, one trigger phrase), evals/evals.json (trigger case), LEARNINGS.md (L-112), version fields
+- Reads the folder polywright 1.4.0's `pw.py directions` writes, or one from any renderer. Sheets for the sprite, shadow, team mask and normals share facings and frames. No existing command changes its output.
+
 ### C-20261225-4 · 2026-12-25 · `snap` finds the grid behind a few big shapes (1.48.1)
 - because: a simple 48 px sprite, enlarged 6.4 times and compressed, came back as 6 x 6 cells. The distance between its shapes repeats more strongly than its pixels, that spacing won the search, and the limit of 12 cells then threw it away without a second look.
 - files: skills/pixelwright/scripts/pxw.py (`snap_auto`), tests/test_make.py, LEARNINGS.md (L-111, second case), version fields

@@ -134,7 +134,7 @@ lit from straight above; every surface mark has a cause. Replacing approved art:
 - Rotating a sprite or a part: `pxw.py rotate in.png out.png --deg 30` (RotSprite, no new colours). Tilemaps:
   `pxw.py tileset map.png out --cell 8 --flip` (tiles.png + tilemap.json). Ramp recolour and shading,
   `--dither fs` or `atkinson` (quieter lights and darks; stills only), thick outlines: [recipe](references/recipe.md#commands).
-- Pseudo-3D turnarounds (cars, crates, trees seen from above): `pxw.py stack slices.png sheet.png --angles 16
+- A 3D model to sprites in 4, 8 or 16 facings: `pxw.py rendersheet` ([from-3d](references/from-3d.md)); it beats every route below when a model exists. No model, pseudo-3D (cars, crates, trees from above): `pxw.py stack slices.png sheet.png --angles 16
   [--method rotsprite] [--squash 0.75] [--outline 1a1a22] [--gif t.gif]` draws the slices (a vertical strip,
   bottom first, or a folder) turned, 1 px up per layer; `--squash 0.75` angles the camera, `--outline` rings the
   finished stack once. Slices: the user's, a voxel export, or `pxw.py carve views.png slices.png [--round]` from

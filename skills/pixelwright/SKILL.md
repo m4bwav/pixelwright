@@ -1,6 +1,6 @@
 ---
 name: pixelwright
-description: "Start here for pixel art and 2D sprite work an agent should make or animate, when no sibling clearly owns the request: picks the route, checks pxw.py is ready, and hands over. pixelwright-make turns an AI render, PixelLab output or a drawing into real pixel art (grid snap, palette lock, outline, crop, tiles, gates); pixelwright-animate animates an existing still in code inside region masks (glows, sparks, parts, construction, sheets, a review page). A new sprite from scratch is rendered with comfyui-gen (or PixelLab) first, then made real here. Use on 'make me a pixel art sprite of', 'pixel art for my game', 'turn this into pixel art and animate it', 'sprite pipeline', 'pixelwright', 'spritewright' (the old name). Measuring and critiquing pixel art is artwright-pixel; engine import is the engine plugin. Also 'refresh pixelwright', 'is pixelwright stale'."
+description: "Start here for pixel art and 2D sprite work an agent should make or animate, when no sibling clearly owns the request: picks the route, checks pxw.py is ready, and hands over. pixelwright-make turns an AI render, PixelLab output or a drawing into real pixel art (grid snap, palette lock, outline, crop, tiles, gates); pixelwright-animate animates an existing still in code inside region masks (glows, sparks, parts, construction, sheets, a review page). A new sprite from scratch is rendered with comfyui-gen (or PixelLab) first, then made real here. Use on 'make me a pixel art sprite of', 'pixel art for my game', 'turn this into pixel art and animate it', 'turn my 3D model into sprites', 'sprite pipeline', 'pixelwright', 'spritewright' (the old name). Measuring and critiquing pixel art is artwright-pixel; engine import is the engine plugin. Also 'refresh pixelwright', 'is pixelwright stale'."
 ---
 
 # pixelwright
@@ -23,6 +23,7 @@ JSON object; exit 1 means a check failed, 2 a usage error (argparse's usage text
 | Normal maps so 2D lights shade a sprite, sheet or GIF | [pixelwright-make](../pixelwright-make/SKILL.md#hand-offs) (`pxw.py normals`) |
 | Edit an existing sprite with an image model, or cut an 8-direction ring sheet | [pixelwright-make](../pixelwright-make/SKILL.md#hand-offs) (`pxw.py pad`/`unpad`, `pxw.py dirs`) |
 | A model's animated GIF or video frames (explosion, lightning, spell) to clean into a sheet | [pixelwright-animate](../pixelwright-animate/references/model-effects.md) (`pxw.py anim`) |
+| A 3D model (GLB, .blend, FBX) as pixel art, a unit in 4, 8 or 16 facings, a sheet that turns | polywright's `pw.py directions` renders it, `pxw.py rendersheet` makes the sheet: [from-3d](../pixelwright-make/references/from-3d.md) |
 | Both: "make this a sprite and animate it" | make first; its `out/<id>.png` is the animation's `still` |
 | "Is this good pixel art", "what is wrong with this sprite" | artwright-pixel (measures and critiques; never fixes) |
 | Importing into Unity, Godot or Roblox | the engine plugin; pixelwright names the rules, it does not configure the engine |

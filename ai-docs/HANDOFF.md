@@ -2,6 +2,8 @@
 
 Next: the remaining Retro Diffusion ideas, in order from ai-docs/notes/2026-12-25-remaining-ideas-queue.md. Nothing of it is started. First is a fault, not an idea: `snap` with its defaults halves finished sprites (10 of 12); until it is fixed, use `--pitch-fallback off` on native art. `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`
 
+2026-12-25: 1.49.0 adds `rendersheet` (3D model to a pixel art sheet in N facings, with polywright 1.4.0). Log: ai-docs/log/2026-12-25-rendersheet-1490.md.
+
 The blog list is read; its prompt (2026-12-24-retro-diffusion-blogs-continue-prompt.md) is only for a new post, email or link.
 
 2026-12-25: 1.46.0 to 1.48.1. `snap` has a second grid detector (27% to 85% exact on 1,204 damaged upscales) and takes the middle of a cell; `bg` clears a painted transparency checkerboard; `palette --reduce cluster`. Open: warped grids, and 27% to 51% of very simple drawn sprites that `snap` still misreads after a smooth enlargement (`--scale` settles them). The wiki shows both rescues; its check program is ai-docs/notes/2026-12-25-wiki-verify-snap-board.py. Log: ai-docs/log/2026-12-25-retro-diffusion-list-done.md.
