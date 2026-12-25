@@ -1705,6 +1705,34 @@ class TestPitchSpectrum(Base):
             was = pxw.snap_with_fallback(a)
             self.assertTrue(np.array_equal(o, was[0]) and info == was[1], name)
 
+    def test_a_few_big_shapes_do_not_hide_the_grid(self):
+        """The spacing of the shapes is stronger than the cells themselves; 1.48.0 stopped there and returned the
+        first detector's 6 to 9 cells."""
+        im = Image.new("RGB", (48, 48), (92, 148, 196))
+        d = ImageDraw.Draw(im)
+        d.ellipse([5, 6, 42, 32], fill=(198, 52, 62), outline=(34, 24, 44))
+        d.rectangle([4, 24, 43, 33], fill=(92, 148, 196))
+        d.rectangle([5, 21, 42, 24], fill=(150, 34, 66))
+        d.line([5, 25, 42, 25], fill=(34, 24, 44))
+        d.line([5, 19, 5, 25], fill=(34, 24, 44))
+        d.line([42, 19, 42, 25], fill=(34, 24, 44))
+        d.arc([8, 8, 34, 26], 190, 280, fill=(242, 112, 98))
+        for x, y, r in ((14, 14, 3), (26, 11, 4), (35, 18, 2)):
+            d.ellipse([x - r, y - r, x + r, y + r], fill=(250, 238, 214))
+        d.rectangle([15, 26, 32, 42], fill=(236, 210, 172), outline=(34, 24, 44))
+        d.rectangle([28, 26, 31, 41], fill=(196, 158, 128))
+        d.rectangle([19, 31, 20, 34], fill=(34, 24, 44))
+        d.rectangle([25, 31, 26, 34], fill=(34, 24, 44))
+        d.line([21, 38, 24, 38], fill=(160, 70, 84))
+        for n in (307, 350, 400):
+            big = np.array(im.resize((n, n), Image.BILINEAR).convert("RGBA"))
+            g = pxw.pitch_grid(big)
+            self.assertLess(n / g["scale"][0], 12, n)  # the trap is really there
+            o, info = pxw.snap_auto(big)
+            self.assertEqual((info["native"], info.get("pitch_source")), ([48, 48], "spectrum"), n)
+            off = np.abs(o[..., :3].astype(int) - np.array(im)).max(-1)
+            self.assertGreater((off < 40).mean(), 0.9, n)
+
     def test_agreement_keeps_the_first_result(self):
         big = upscale(self.sprite, 5, offset=3, bg=SKY, pad=2)
         o, info = pxw.snap_auto(big)

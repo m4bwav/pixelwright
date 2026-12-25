@@ -14,6 +14,26 @@ Each idea was searched for in `pxw.py`, the skills and RESEARCH.md. Earlier harv
 - 5 shipped in 1.45.0: `items` (2026-12-24-item-sheets-measured.md).
 - 6 and 7 wait for a project that needs them.
 
+## Second pass: every page in full (2026-12-25)
+
+Shipped:
+- 1.46.0 and 1.48.1: a second grid detector for `snap`. 1.46.1: cells take the colour of their middle.
+- 1.47.0: `bg` clears a painted transparency checkerboard.
+- 1.48.0: `palette --reduce cluster`.
+
+Ruled out by measurement: k-centroid cell colour; palette matching that keeps light steps between touching colours.
+Not worth it: .ase, .pal and picture palettes (.gpl opens in Aseprite, GIMP and Krita), an automatic number of colours, Godot
+SpriteFrames files (import code belongs to the game).
+
+Open, each until a project or a real picture needs it:
+- warped or strongly drifting grids in `snap`, where Pixel Art Fixer is far ahead; simple sprites that `snap` still misses
+- colours and mood taken from a reference picture; ramps ordered by which colours touch in a sprite
+- clean-edge rotation measured against `rotate`; hex tiles; a 3 x 3 direction sheet for `dirs`
+- gaps 6 (material maps) and 7 (UI kit cutter) below
+
+For comfyui-gen: RD Flow 64's prompt and guidance rules, job files that can be run twice safely, and one trap: an inpainting
+mask without transparency selects the whole picture. For polywright and cinewright: capture of a 3D scene frame by frame.
+
 ## Gaps, best first
 1. **Terrain tile families.** One tile repeated shows its grid, however clean the seam. Their case study keeps a 2 px ring
    of the base tile fixed, repaints only the inside for plain variants, makes rare feature variants more loosely, then lays

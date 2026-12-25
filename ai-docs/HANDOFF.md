@@ -1,6 +1,8 @@
 # pixelwright handoff
 
-Next: the rest of Retro Diffusion's blog, the RD Flow 64 report first. Nothing of it is started; the state is in ai-docs/notes/2026-12-24-retro-diffusion-reading-list.md. `Execute ai-docs/plans/2026-12-24-retro-diffusion-blogs-continue-prompt.md`
+Next: nothing is waiting. Every page of the Retro Diffusion reading list is read; run its prompt again only for a new post, email or link, or when a project needs one of the open lines in ai-docs/notes/2026-12-24-retro-diffusion-public-posts-harvest.md. `Execute ai-docs/plans/2026-12-24-retro-diffusion-blogs-continue-prompt.md`
+
+2026-12-25: 1.46.0 to 1.48.1. `snap` has a second grid detector (27% to 85% exact on 1,204 damaged upscales) and takes the middle of a cell; `bg` clears a painted transparency checkerboard; `palette --reduce cluster`. Open: warped grids, and 27% to 51% of very simple drawn sprites that `snap` still misreads after a smooth enlargement (`--scale` settles them). The wiki shows both rescues; its check program is ai-docs/notes/2026-12-25-wiki-verify-snap-board.py. Log: ai-docs/log/2026-12-25-retro-diffusion-list-done.md.
 
 2026-12-24, evening: gaps 1 to 5 from the public posts are closed. 1.43.0 `tilecheck`, `tilevary`, `tilelay`; 1.44.0 `halo`, `motion`; 1.45.0 `items`. Masks for `layers` come from a rough box and SAM 3.1 (`sprite_mask.py` in comfyui-gen); the layered image model is ruled out. The wiki has recipes for all of them and the command list of 1.45.0. Open: `tilevary --mask` was never run with a real edit model; `tilecheck` calls a seam on an almost flat tile that wraps; gaps 6 and 7 wait for a project that needs them.
 
