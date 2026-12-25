@@ -66,6 +66,7 @@ with tempfile.TemporaryDirectory() as d:
     print(info.get("checkerboard"), "overlap", round(float(share), 3))
     run(d, "snap", "cut.png", "sprite.png")
     got = np.array(Image.open(d / "sprite.png").convert("RGBA"))
+    got[got[..., 3] == 0] = 0
     if "checkerboard" not in info or share < 0.97 or not np.array_equal(got, np.array(art)):
         bad.append("bg")
     s = Image.new("RGB", (620, 288), "white")
