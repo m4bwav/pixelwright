@@ -165,6 +165,28 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   ComfyUI). On 16 composites with a known part the overlap was 0.86, against 0.67 for the rough box alone; a part mostly
   hidden behind a hand fails, so look at the mask first. Words work for "hair" and "head", not for "arm".
 
+## Item sheets
+
+Icons, food, loot, small props: ask an image model for one sheet of 16 instead of 16 renders, so they share light, outline
+and pixel size. A prompt that gave a clean grid eight times out of eight (Z-Image Turbo, 1024 x 1024): "Pixel art sprite
+sheet: a 4 by 4 grid of sixteen separate small items, four rows and four columns, evenly spaced with wide empty gaps, on a
+flat solid bright green background, chunky pixels, dark outlines, no grid lines, no text, no shadows. First row, red
+things: health potion, ruby, apple, red mushroom. Second row, blue things: ..." Take magenta when the items are green.
+
+`pxw.py items sheet.png out --sheet 4x4 --names potion,ruby,...` then finds one pixel size and one palette (`--colours`,
+`--palette`) for the whole sheet, keeps every item whole and writes each on the same canvas (`--size 32x32`, default the
+largest item), plus `_sheet.png` and `_palette.gpl`. Cutting first and snapping each cell gives every item its own pixel
+size. It exits 1 and names the cells that are `missing`, `cut_off` by the image edge, `joined` (two things that touch),
+`off_grid` (the sheet is not the grid you said) or `too_big`. Three lists are for your eye:
+
+- `background_inside`: on white or grey, a patch of the background colour inside an item. An egg keeps it, a ring should
+  not: `--holes 1` cuts such patches out of the whole sheet. On a coloured background they are cut without asking.
+- `alike`: two items that show the same thing; models repeat themselves.
+- `several_pieces`: more than one large piece in a cell.
+
+Read `_sheet.png` against the names: the model may draw an axe where the mace should be, and no gate sees that. Items come
+out 15 to 29 px on the longer side from a 4x4 sheet at 1024; for more detail ask for 3x3.
+
 ## Tile families
 
 One ground tile repeats as a visible grid however clean its seam. Wrap it (`tile`), then:

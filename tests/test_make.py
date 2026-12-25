@@ -2611,6 +2611,146 @@ class ShadowLeakAndIntact(unittest.TestCase):
             self.assertIn("doubled", out["list"][1]["issues"][0])
 
 
+class TestItems(Base):
+    """items: one sheet of separate things to a sprite each, whole, on one pixel grid and one palette."""
+
+    KEY, INK = (100, 205, 105), (20, 16, 28)
+
+    def things(self):
+        """Six native-size things: a gem, a ring (a gap), a lone-pixel seed, a tall staff, a wand with a loose spark,
+        a green board close to the key colour."""
+        def new(h, w):
+            return np.zeros((h, w, 4), np.uint8)
+        gem = new(9, 9)
+        gem[:] = [*self.INK, 255]
+        gem[1:-1, 1:-1] = [200, 40, 60, 255]
+        gem[2:4, 2:4] = [250, 170, 180, 255]
+        ring = new(11, 11)
+        ring[:] = [*self.INK, 255]
+        ring[1:-1, 1:-1] = [235, 190, 60, 255]
+        ring[3:-3, 3:-3] = [*self.INK, 255]
+        ring[4:-4, 4:-4] = 0
+        melon = new(8, 12)
+        melon[:] = [*self.INK, 255]
+        melon[1:-1, 1:-1] = [230, 70, 60, 255]
+        melon[4, 6] = [*self.INK, 255]
+        staff = new(19, 4)
+        staff[:] = [*self.INK, 255]
+        staff[1:-1, 1:-1] = [130, 80, 40, 255]
+        wand = new(13, 8)
+        wand[4:, :4] = [*self.INK, 255]
+        wand[5:-1, 1:3] = [90, 110, 200, 255]
+        wand[0:2, 6:8] = [250, 240, 120, 255]  # the spark, not connected
+        board = new(10, 10)
+        board[:] = [*self.INK, 255]
+        board[1:-1, 1:-1] = [40, 170, 90, 255]
+        return [gem, ring, melon, staff, wand, board]
+
+    def boot(self):
+        a = np.zeros((16, 18, 4), np.uint8)
+        a[:, :6] = a[12:] = [*self.INK, 255]
+        a[1:-1, 1:5] = a[13:-1, 1:-1] = [150, 90, 50, 255]
+        return a
+
+    def sheet(self, things, at=None, bg=None, cols=3, cell=20, scale=8, name="s.png"):
+        """things on a flat sheet enlarged by scale; at = {index: (dy, dx)} moves one off its cell's centre."""
+        rows = -(-len(things) // cols)
+        a = np.full((rows * cell, cols * cell, 4), 255, np.uint8)
+        a[..., :3] = bg or self.KEY
+        for i, t in enumerate(things):
+            if t is None:
+                continue
+            h, w = t.shape[:2]
+            dy, dx = (at or {}).get(i, (0, 0))
+            y, x = i // cols * cell + (cell - h) // 2 + dy, i % cols * cell + (cell - w) // 2 + dx
+            y0, x0 = max(0, -y), max(0, -x)
+            part = a[max(y, 0):y + h, max(x, 0):x + w]
+            src = t[y0:y0 + part.shape[0], x0:x0 + part.shape[1]]
+            part[src[..., 3] > 0] = src[src[..., 3] > 0]
+        save(a.repeat(scale, 0).repeat(scale, 1), self.dir / name)
+
+    def test_every_thing_comes_out_whole_and_unchanged(self):
+        # the staff leans into the first row and the melon down, so no straight line separates the rows; the wand's
+        # spark lies in the board's cell
+        things = self.things()
+        self.sheet(things, {3: (-3, 0), 2: (6, 0), 4: (0, 7)})
+        names = "gem,ring,melon,staff,wand,board"
+        code, res = self.run_pxw("items", "s.png", "o", "--sheet", "2x3", "--names", names)
+        self.assertEqual((code, res["ok"], res["canvas"], res["scale"]), (0, True, [12, 19], [8.0, 8.0]), res)
+        self.assertEqual([res[k] for k in ("missing", "cut_off", "off_grid", "joined", "several_pieces", "alike",
+                                           "background_inside")], [[]] * 7)
+        for n, t in zip(names.split(","), things):
+            got = self.load(f"o/{n}.png")
+            self.assertEqual(got.shape[:2], (19, 12))
+            h, w = t.shape[:2]
+            x = (12 - w) // 2
+            self.assertTrue((got[19 - h:, x:x + w] == t).all(), n)  # the seed, the ring's gap and the spark included
+            self.assertEqual((got[..., 3] > 0).sum(), (t[..., 3] > 0).sum(), n)
+        self.assertEqual(self.load("o/_sheet.png").shape[:2], (38, 36))
+        self.sheet([self.boot(), things[0]], {1: (-1, -7)}, cols=2)  # the gem reaches into the boot's box
+        code, res = self.run_pxw("items", "s.png", "b", "--sheet", "1x2")
+        self.assertEqual((code, res["canvas"]), (0, [18, 16]), res)
+        self.assertTrue((self.load("b/01.png") == self.boot()).all())
+
+    def test_the_gate_names_what_is_wrong(self):
+        gem, ring, melon, staff, wand, board = things = self.things()
+        cases = {"missing": ([gem, None, *things[2:]], None, ["02"]),
+                 "cut_off": (things, {0: (0, -8)}, ["01"]),
+                 "off_grid": (things, {3: (0, 9)}, ["04"])}
+        for key, (ts, at, want) in cases.items():
+            self.sheet(ts, at)
+            code, res = self.run_pxw("items", "s.png", "o", "--sheet", "2x3")
+            self.assertEqual((code, res["ok"], res[key]), (1, False, want), (key, res))
+        bar = np.zeros((4, 26, 4), np.uint8)  # two things that touch: one piece over two cells
+        bar[:] = [*self.INK, 255]
+        self.sheet([None, None, *things[2:]])
+        a = self.load("s.png")
+        a[8 * 8:12 * 8, 7 * 8:33 * 8] = [*self.INK, 255]
+        save(a, self.dir / "s.png")
+        code, res = self.run_pxw("items", "s.png", "o", "--sheet", "2x3")
+        self.assertEqual((code, len(res["joined"])), (1, 1), res)
+        self.sheet(things)
+        code, res = self.run_pxw("items", "s.png", "o2", "--sheet", "2x3", "--size", "12x12")
+        self.assertEqual((code, res["too_big"]), (1, ["04", "05"]), res)
+        self.assertFalse((self.dir / "o2" / "04.png").exists())
+
+    def test_what_is_left_to_the_eye(self):
+        gem, ring, melon, staff, wand, board = self.things()
+        boot = self.boot()
+        blue = boot.copy()
+        blue[(blue[..., :3] == (150, 90, 50)).all(-1), :3] = (40, 60, 200)
+        pair = np.zeros((8, 13, 4), np.uint8)
+        pair[:, :6] = pair[:, 7:] = [*self.INK, 255]
+        self.sheet([boot, boot[:, ::-1], blue, pair, melon, staff])
+        code, res = self.run_pxw("items", "s.png", "o", "--sheet", "2x3")
+        self.assertEqual((code, res["alike"], res["several_pieces"]), (0, [["01", "02"]], ["04"]), res)
+        # on white a gap and an egg look the same: kept and named, cut only when told to
+        self.sheet([gem, ring, melon, staff, board, blue], bg=(255, 255, 255))
+        code, res = self.run_pxw("items", "s.png", "o", "--sheet", "2x3")
+        self.assertEqual((code, res["background_inside"], res["gaps_cleared"]), (0, ["02"], 0), res)
+        code, res = self.run_pxw("items", "s.png", "o", "--sheet", "2x3", "--holes", "1")
+        self.assertEqual((code, res["background_inside"], res["gaps_cleared"]), (0, [], 9), res)
+
+    def test_the_key_colour_goes_from_the_edge(self):
+        gem = self.things()[0]
+        soft = np.zeros((11, 11, 4), np.uint8)
+        soft[1:-1, 1:-1] = gem
+        soft[0, 2:9] = [*(np.array(self.KEY) // 2 + np.array(self.INK) // 2).tolist(), 255]
+        self.sheet([soft] * 6)
+        code, res = self.run_pxw("items", "s.png", "o", "--sheet", "2x3")
+        self.assertEqual((code, res["canvas"]), (0, [9, 9]), res)
+        code, res = self.run_pxw("items", "s.png", "o", "--sheet", "2x3", "--fringe", "0")
+        self.assertEqual((code, res["canvas"]), (0, [9, 10]), res)
+
+    def test_wrong_options_are_usage_errors(self):
+        self.sheet(self.things())
+        for extra in (["--sheet", "2by3"], ["--sheet", "0x3"], ["--sheet", "2x3", "--names", "a,b"],
+                      ["--sheet", "2x3", "--names", "a,A,b,c,d,e"], ["--sheet", "2x3", "--names", "a,../b,c,d,e,f"],
+                      ["--sheet", "2x3", "--names", "_sheet,b,c,d,e,f"], ["--sheet", "2x3", "--size", "12"]):
+            code, res = self.run_pxw("items", "s.png", "o", *extra)
+            self.assertEqual((code, res["ok"]), (2, False), (extra, res))
+
+
 class TestHalo(Base):
     """halo: the old background left as a blend in the edge of a cut-out, found without being told the colour."""
 
