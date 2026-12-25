@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-1 · 2026-12-25 · `snap` takes the middle of a cell in a smooth enlargement (1.46.1)
+- because: R-20261224-1. On the same exact grids Pixel Art Fixer's colours lay nearer the original. Colours blend across a smooth enlargement, and the commonest colour of a cell's inner 60% was often such a blend.
+- files: skills/pixelwright/scripts/pxw.py (`snap_grid`, `snap_auto`), tests/test_make.py, references/recipe.md, RESEARCH.md, version fields
+- **Output changes** only for results that say `pitch_source: "spectrum"` with an even grid (new in 1.46.0): each cell is the median of its inner 30%. Walked grids and everything the first detector finds are byte-identical.
+- Measured on 1,028 exact grids: colour difference 2.6 before, 1.5 now, 2.0 for Pixel Art Fixer. After locking to the right palette, wrong pixels fall from 13.2% to 11.0%.
+
 ### C-20261224-6 · 2026-12-24 · `snap` finds the grid of blurred, compressed and wide upscales (1.46.0)
 - because: R-20261224-1. On 1,204 damaged upscales with a known answer `snap` found the exact native size of 27%; a clean 4x or 6x enlargement of a 192 px wide sheet already read as 2x, because the scale search moves in steps of 1%.
 - files: skills/pixelwright/scripts/pxw.py (`pitch_grid`, `snap_auto`, `_grid_cuts`; `snap`, `make` and `items` use them), tests/test_make.py (TestPitchSpectrum), pixelwright-make SKILL.md and references/recipe.md, README.md, RESEARCH.md, version fields

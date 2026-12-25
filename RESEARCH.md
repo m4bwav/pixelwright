@@ -34,7 +34,6 @@ Topic: Making real pixel art from AI renders and drawings (true-grid snap, palet
 
 - Wandering grids: a grid bent like a warped photo (`snap` 36% exact, Pixel Art Fixer 100%) or drifting by more than a
   cell (both 7%); does a lattice of local pitches pay for its complexity? See R-20261224-1.
-- Block colour: on the same exact grids Pixel Art Fixer's colours lie nearer the original (difference 2.0 against 2.6).
 - Does PixelLab `animate-with-text-v3` take an arbitrary non-character image directly, or through `/uploads`
   first; does it accept a palette or mask? (schemas in `api.pixellab.ai/v2/openapi.json` not read in full)
 - PixelLab USD price per generation and per-tier quotas (the pricing page renders by JavaScript; use a browser or
