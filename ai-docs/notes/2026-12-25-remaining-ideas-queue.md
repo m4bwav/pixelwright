@@ -20,10 +20,10 @@ each with its date and a link to the note.
 | 12 | For other plugins: comfyui-gen, polywright, cinewright | done, 2026-12-25: mask check and job ledger in comfyui-gen; long captions ruled out for cleaner pixels; the stepped clock went into threewright 1.48.1 ([note](2026-12-25-other-plugins-measured.md)) |
 | 13 | `snap` takes sheets of native sprites for enlarged ones | shipped 1.54.2, 2026-12-25 ([note](2026-12-25-sheets-measured.md)) |
 | 14 | `load_palette` ends in a traceback on a file that is no colour list | shipped 1.54.3, 2026-12-25; it also lost the first colour after a byte order mark |
-| 15 | `snap` finds no grid on generated interface sheets without `--scale` | open |
-| 16 | The maps of `normals --materials` in a game engine | open |
+| 15 | `snap` finds no grid on generated interface sheets without `--scale` | ruled out, 2026-12-26: one sheet mixes cells of 4 to 9 px (2026-12-26-interface-sheet-grids-measured.md) |
+| 16 | The maps of `normals --materials` in a game engine | done in Unity, 2026-12-26: maps right, the advice on light styles was wrong (1.54.4) |
 | 17 | The eval case `trigger-3d` was never run | done, 2026-12-25: 3 of 3 (T-20261225-1 in TESTS.md) |
-| 18 | `snap` shrinks a single plain sprite whose steps fit a grid | open |
+| 18 | `snap` shrinks a single plain sprite whose steps fit a grid | shipped 1.54.4, 2026-12-26 (2026-12-26-single-sprites-measured.md) |
 
 ## 1. `snap` halves finished sprites (a fault, not an idea)
 Seen 2026-12-25 on 12 finished sprites of 41 to 59 px: `pxw.py snap` with its defaults returns 10 of them at about half

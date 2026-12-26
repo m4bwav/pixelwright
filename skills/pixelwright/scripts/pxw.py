@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.54.3"
+VERSION = "1.54.4"
 
 try:
     import numpy as np
@@ -7989,6 +7989,32 @@ def _short_runs(a, scale):
     return short / max(1, n)
 
 
+def fine_steps(a, scale, colours=64):
+    """(all, one_way): how much of a clean picture's edges is finer than its cells. all: the share of their straight pieces
+    that are under 0.6 of a cell long. one_way: of the pieces under 1.5 cells, the same share in the direction where it is
+    higher (6 pieces at least), because the slope of a waving flag climbs by a pixel at a time but runs on for many.
+    A clean enlargement has none, one whose cells waver has some, and the slopes of art at its own size consist of them.
+    (0.0, 0.0) when the picture is not clean (cut out with hard alpha, in few colours) or has no steps of one pixel,
+    which makes it an enlargement that was read too coarse."""
+    hard = a[..., 3] >= 128
+    if hard.all() or ((a[..., 3] > 0) & (a[..., 3] < 255)).any():
+        return 0.0, 0.0
+    k = np.where(hard, a[..., :3].astype(np.int64) @ np.array([65536, 256, 1]) + 1, 0)
+    if len(np.unique(k)) > colours + 1:
+        return 0.0, 0.0
+    n = short = single = 0
+    way = 0.0
+    for g, s in ((k, scale[1]), (k.T, scale[0])):
+        e = np.pad((g[:, 1:] != g[:, :-1]).T.astype(np.int8), ((0, 0), (1, 1)))  # one row for every line between columns
+        d = np.diff(e, axis=1)
+        size = np.nonzero(d < 0)[1] - np.nonzero(d > 0)[1]
+        fine, near = int((size < 0.6 * s).sum()), int((size < 1.5 * s).sum())
+        n, short, single = n + len(size), short + fine, single + int((size == 1).sum())
+        if near >= 6:
+            way = max(way, fine / near)
+    return (short / max(1, n), way) if single > 0.04 * n else (0.0, 0.0)
+
+
 def one_copy(a, least=8, share=0.8, dip=0.15):
     """The first copy of a drawing that repeats, as the frames of a sheet do, or None. Along each axis: the shift under
     which most of the picture falls on itself, where pixels that are background both times do not count. A large flat
@@ -8010,6 +8036,22 @@ def one_copy(a, least=8, share=0.8, dip=0.15):
 
 
 def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runlen", detector="auto"):
+    """snap_repeats, then a last look at a clean picture: when its edges are mostly steps much shorter than the cells found,
+    it is at its own size and comes back as it is (fine_steps and the refused seen_scale in the result). Every other
+    result stands."""
+    img, info = snap_repeats(a, scale, offset, smax, elastic, fallback, detector)
+    if scale or detector == "coherence" or info["scale"] == [1, 1] \
+            or info.get("pitch_source") in ("refit", "bent", "one copy"):
+        return img, info
+    fine, s = fine_steps(a, info["scale"]), min(info["scale"])
+    # both limits lie just over the most that thousands of clean enlargements with wavering cells had (2026-12-26 note)
+    if fine[0] <= np.interp(s, (2, 3.2, 3.5, 6, 9), (0.43, 0.48, 0.62, 0.66, 0.8)) and (fine[1] <= 0.95 or s < 2.3):
+        return img, info
+    return a.copy(), dict(scale=[1, 1], offset=[0, 0], native=[a.shape[1], a.shape[0]], uniform_blocks=1.0, detected=True,
+                          pitch_source="none", fine_steps=[round(v, 3) for v in fine], seen_scale=info["scale"])
+
+
+def snap_repeats(a, scale=None, offset=None, smax=64, elastic=None, fallback="runlen", detector="auto"):
     """snap_bent, then a second look at a drawing that repeats. The edges of a repeating picture lie on whole fractions of
     its spacing whatever is drawn, and ten copies of a few edges count as ten times the evidence. So where one copy has runs
     much shorter than the cells found, and read alone does not give the same cells (or gives under 10 of them, which any

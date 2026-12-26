@@ -6,6 +6,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-116 · 2026-12-26 · `run-the-reported-case`: a better benchmark does not mean that the reported picture is fixed
+- Trigger: on fresh drawings `snap` misread 0 to 5% of plain sprites instead of 16 to 22%. The flag frame that had opened the item still came back as 13 x 12.
+- Hypothesis: the drawings of the benchmark were made from the description of the fault, and waved more than the real case. The measure averaged over two directions, which hides steps that all go one way.
+- Rule: put the reported picture into the test first, and run it before the benchmark numbers are written down. When it fails while the benchmark passes, add its kind to the benchmark.
+- Evidence: ai-docs/notes/2026-12-26-single-sprites-measured.md; `test_a_flag_that_hardly_waves`; the kind `ripple` in 2026-12-26-single-bench.py, 65% misread before.
+- Scope: skill (any fix that is judged on drawn cases)
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-26
+
 ### L-115 · 2026-12-25 · `rerun-all-after-each-edit`: a late edit to a detector gets every benchmark again, not only its own
 - Trigger: a small rule added after the held-out runs of `snap` 1.54.2 passed 223 tests, the wiki example and three benchmarks. The fourth, for single warped sprites, had fallen from 97% to 50%.
 - Hypothesis: the edit was judged on the pictures it was made for. A helper that found repeats also found them in any large flat shape, which no sheet shows.

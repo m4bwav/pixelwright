@@ -136,6 +136,9 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   fractions of the spacing: when one copy has runs much shorter than the cells found and does not give the same cells on
   its own, the sheet comes back unchanged, or takes the copy's cells if those fit (`pitch_source: "one copy"`). `one_copy`
   and `sheet_scale` in the result name the copy's size and the cells that were refused; `--scale` overrides both.
+  A sprite with hard alpha and up to 64 colours is checked by its edges too: when most of their straight pieces, or nearly
+  all the steps in one direction, are much shorter than the cells found, those are the slopes of a finished drawing, and it comes
+  back unchanged (`fine_steps` holds both shares, `seen_scale` the refused cells). An opaque picture gets no such look, so cut a plain sprite out before `snap`.
   Still weak: lines that wave and drift at once on a sparse drawing, often one cell off; `--scale` keeps an even grid.
   Each block keeps its inner 60% and takes the most common colour at 5 bits a channel, averaged inside that bin:
   the block's own colour, not a blend of its neighbours.
@@ -226,7 +229,8 @@ One template of named rectangles cuts every sheet with the same layout, so a new
 1. Draw the layout as flat boxes on magenta, at 4 times its size, and let an edit model restyle it: "Redraw every element of
    image 1 as carved oak with iron corners. Keep every element at exactly the same place and size, on the same flat pure
    magenta background". Then `snap sheet.png s.png --scale 4 --offset 0,0` and `bg s.png clean.png --key auto`. A pink or
-   purple skin needs a green ground.
+   purple skin needs a green ground. Always give `--scale`: the model draws parts of one sheet with cells of 4 to 9 px, so
+   without it `snap` answers for some of them only.
 2. `uikit clean.png kit.json out --view v.png` writes one PNG per part and `out/kit.json`. A shape goes whole to the rectangle
    that holds most of it, because models draw 1 to 3 px over the line; more than `--reach` fails. The part's canvas then
    grows, `at` says where it starts against the rectangle, and all states of a part (`button.normal`, `button.hover`: the
@@ -274,9 +278,11 @@ the base lacks, two tiles that are the same, or a hard edge between any two.
 - Name the materials with the user; a yellow pixel can be a flame or a trim. `box` ([x, y, w, h] in the cell) keeps a colour that two
   parts share to one of them; `areas` in the output shows where each material was found.
 - It exits 1 on a colour the sprite lacks (`absent`) and on pixels in two materials. The rest is matt: glow 0, roughness 1, metal 0.
-- Unity 2D: the packed map as `_MaskTex`; a light with "Additive with Mask (R)" then adds to the glowing pixels only. Green and blue are where
-  glTF has roughness and metal. Godot's CanvasTexture takes no glow: put `_e` on a second, unlit sprite above. From the documents; not
-  tried in an engine.
+- Unity 2D: the maps as secondary textures `_NormalMap` and `_MaskTex` of the sprite, and one global light of the style "Multiply with
+  Mask", intensity 1 less the room's light: the glowing pixels then show in their own colours. "Additive with Mask" adds white and burns
+  them out. Tried in Unity 6000.7 (URP 2D); the normal map is right there for light from all four sides and with `flipX`.
+- Green and blue are where glTF has roughness and metal; the 2D renderer reads neither. Godot's CanvasTexture takes no glow: put `_e` on a
+  second, unlit sprite above (from its documents, not tried).
 
 ## Hexagon tiles
 

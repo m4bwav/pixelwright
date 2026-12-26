@@ -2079,6 +2079,58 @@ class TestRepeatedParts(Base):
         self.assertEqual(o[0, -1].tolist(), [228, 0, 0, 255])
 
 
+class TestPlainSprites(Base):
+    """A cut-out sprite in few colours without an outline: its slopes are steps of a pixel, and a few of them fit some grid."""
+
+    def pennant(self, n, seed):
+        a = np.zeros((n * 3 // 4, n, 4), np.uint8)
+        for x in range(n):
+            y, light = round(n / 12 * (1 + math.sin(seed + 7 * x / n))), 20 * round(math.cos(seed + 7 * x / n))
+            for k, c in enumerate(((180, 60, 50), (210, 180, 90))):
+                a[y + k * n // 4:y + (k + 1) * n // 4, x] = [c[0] + light, c[1] + light, c[2] + light, 255]
+        return a
+
+    def test_one_flag_keeps_its_size(self):
+        for n, seed in ((56, 5), (64, 7), (72, 6), (80, 2), (96, 3)):
+            a = self.pennant(n, seed)
+            o, info = pxw.snap_auto(a)
+            self.assertTrue(np.array_equal(o, a), (n, seed, info))
+            self.assertIn("seen_scale", info)  # the older detectors wanted to shrink it
+            self.assertGreater(info["fine_steps"][0], 0.43)
+
+    def test_a_flag_that_hardly_waves(self):
+        """Its steps all go one way and the long runs between them hide them in the average."""
+        for amp in (2, 3):
+            a = np.zeros((48, 48, 4), np.uint8)
+            a[3:45, 6:9] = (122, 88, 62, 255)
+            for x in range(33):
+                y = 8 + round(amp * math.sin(x * math.pi / 20))
+                a[y:y + 19, 9 + x] = (66, 98, 178, 255) if x < 17 else (52, 78, 150, 255)
+            o, info = pxw.snap_auto(a)
+            self.assertTrue(np.array_equal(o, a), (amp, info))
+            self.assertGreater(info["fine_steps"][1], 0.95)
+            big = np.repeat(np.repeat(a, 4, 0), 4, 1)
+            self.assertEqual(pxw.snap_auto(big)[1]["native"], [48, 48])
+
+    def test_the_same_flag_enlarged_is_still_found(self):
+        for n, seed in ((56, 5), (64, 7)):
+            a = self.pennant(n, seed)
+            for s in (2, 3, 5.5):
+                big = Image.fromarray(a).resize((round(n * s), round(len(a) * s)), Image.NEAREST)
+                self.assertEqual(pxw.snap_auto(np.array(big))[1]["native"], [n, len(a)], (n, seed, s))
+
+    def test_fine_steps(self):
+        a = self.pennant(56, 5)
+        self.assertGreater(pxw.fine_steps(a, (3, 3))[0], 0.5)
+        self.assertEqual(pxw.fine_steps(np.repeat(np.repeat(a, 4, 0), 4, 1), (4, 4)), (0, 0))
+        soft, solid = a.copy(), a.copy()
+        soft[20, 20, 3], solid[..., 3] = 200, 255
+        many = a.copy()
+        many[..., 2] = np.arange(many[..., 2].size).reshape(many.shape[:2]) % 251
+        for other in (soft, solid, many):  # soft edges, no ground or many colours: not clean, no verdict
+            self.assertEqual(pxw.fine_steps(other, (3, 3)), (0, 0))
+
+
 class TestFinishedSprites(Base):
     """Art at its own size comes back as it is; up to 1.48.1 the commonest run of one colour, 2 px, halved it."""
 

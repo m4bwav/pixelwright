@@ -4,6 +4,16 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261226-2 · 2026-12-26 · Glow in Unity: "Multiply with Mask", not "Additive" (1.54.4)
+- because: work queue, item 16. The maps of `normals --materials` were lit in Unity 6000.7.1 with URP 2D. The recipe's advice was from the documents and wrong: an additive light on the mask turned a yellow flame white.
+- files: skills/pixelwright-make/references/recipe.md (What glows and what shines). No code changed: the mask lit the flame only, and the normal map was right from all four sides. Program: ai-docs/notes/2026-12-26-unity-material-maps.cs.
+
+### C-20261226-1 · 2026-12-26 · `snap` leaves plain single sprites at their own size (1.54.4)
+- because: work queue, item 18. A shape without an outline has no detail one pixel wide, and its few steps fit some grid: one frame of a waving flag, 48 px wide, came back as 13 x 12.
+- files: skills/pixelwright/scripts/pxw.py (`snap_auto`, `snap_repeats`, `fine_steps`), tests/test_make.py (TestPlainSprites), pixelwright-make SKILL.md and references/recipe.md, version fields
+- **Output changes** for `snap` and `make` on sprites with hard alpha and up to 64 colours, where a grid was found and most straight pieces of the edges, or nearly all the steps in one direction, are much shorter than its cells: they come back as they are. On drawings not used for tuning, misreads fell from 23% to 0% for plain shapes, 18% to 1.7% for waving flags, 17% to 2.6% for outlined figures and 53% to 11% for flags that wave by a pixel or two; plain sheets went from 4.4% to 0.4%. Hard enlargements are unchanged; of 2,880 with wavering cells about 10 more are lost.
+- The recipe for interface sheets now says why `--scale` is needed (item 15, ruled out): a model draws the parts of one sheet with different cell sizes.
+
 ### C-20261225-16 · 2026-12-25 · A wrong palette file or colour is an error with its line, not a traceback (1.54.3)
 - because: work queue, item 14. A line with a word of six or eight letters, or a number over 255, ended in a Python traceback instead of the JSON object every command prints.
 - files: skills/pixelwright/scripts/pxw.py (`parse_rgb`, `ColourError`, `load_palette`, `main`), tests/test_make.py (TestWrongColours), version fields
