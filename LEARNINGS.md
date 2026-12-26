@@ -9,8 +9,8 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-114 · 2026-12-25 · `run-covered-by`: "another tool already does this" is a claim to run, not to read
 - Trigger: identical takes of a browser scene were to be ruled "covered", because a sibling's skill text said frame-exact. Two takes of a page with a CSS animation and a `setInterval` had 0 of 30 equal frames. The first comparison even said "identical": both folders were empty.
 - Hypothesis: the text is true for the cases its author had, and a comparison of nothing with nothing passes.
-- Rule: before an idea is ruled covered, run the other tool on the case that would break it, and count the files before comparing them.
-- Evidence: threewright 1.48.0, `R-20261225-1` there; ai-docs/notes/2026-12-25-other-plugins-measured.md.
+- Rule: before an idea is ruled covered, run the other tool on the case that would break it, and count the files before comparing them. Then check one position against its true time: two equal takes can both be wrong (threewright 1.48.0 was).
+- Evidence: threewright 1.48.0 and 1.48.1, `R-20261225-1` there; ai-docs/notes/2026-12-25-other-plugins-measured.md.
 - Scope: skill (work queues and harvests)
 - Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-25
 
