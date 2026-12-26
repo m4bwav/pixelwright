@@ -64,6 +64,11 @@ Moving object (a landing, a crane)? Render each distinct pose once. Travel, hold
 sheet on the pixel grid; an object that travels in 3D shifts its edges by part of a pixel and shimmers. Parts under
 2 game pixels (slats, small cells, a thin arm) scramble or vanish: thicken them, or name them in `--keep`.
 
+An object that enters from outside the picture: keep it whole in every frame. Never let the frame's top edge cut it; the game
+may show more sky than the frame has, and the object then slides out of an invisible line in the open. Cap its height at the
+highest place where it fits, let the engine lift the sprite by the rest, and start as high as the view's real top needs. On the lander
+the game showed 550 px above the ground and a frame had 384. A mock-up whose sky ends at the frame hides this: record the game.
+
 Measured on a test tank, eight facings at 64 px: `pixelize` image by image gave eight sizes and 110 colours;
 `rendersheet` gave one size and 16 colours at most.
 

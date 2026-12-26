@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261226-3 · 2026-12-26 · From 3D: an object that enters the picture stays whole in its frames (1.54.5)
+- because: a landing strip 384 px high played in a game that showed 550 px above the ground. The ship was cut off by the top of its frame in open sky; the mock-up ended at the frame and did not show it.
+- files: skills/pixelwright-make/references/from-3d.md (Beside painted sprites), version fields. No code changed.
+
 ### C-20261226-2 · 2026-12-26 · Glow in Unity: "Multiply with Mask", not "Additive" (1.54.4)
 - because: work queue, item 16. The maps of `normals --materials` were lit in Unity 6000.7.1 with URP 2D. The recipe's advice was from the documents and wrong: an additive light on the mask turned a yellow flame white.
 - files: skills/pixelwright-make/references/recipe.md (What glows and what shines). No code changed: the mask lit the flame only, and the normal map was right from all four sides. Program: ai-docs/notes/2026-12-26-unity-material-maps.cs.
