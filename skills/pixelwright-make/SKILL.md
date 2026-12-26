@@ -37,7 +37,7 @@ thousands of colours. Then `pxw.py snap <render.png> snapped.png` alone and read
 - A wrong `native` (half or double): pass `--scale` (render width / native width) and check again.
 - `pitch_source: "refit"`: a whole picture enlarged smoothly, size sure. `"spectrum"`: blurred, compressed or cropped
   (`contrast` near 0 is sure, 0.7 a guess). A known layout beats a guess: `--scale 4 --offset 0,0` for boogu sheets.
-- `one_px` in the result: detail one pixel wide, so it is at its own size and came back unchanged; else pass `--scale`.
+- `one_px` (detail one pixel wide) or `one_copy` (the grid was a sheet's layout): at its own size, unchanged; else `--scale`.
 - `uniform_blocks` far under 1 on a clean upscale means the offset is wrong; give `--offset`.
 - `grid: "bent"`: grid lines that wave or drift, pulled straight; the size may be off by one cell. `"elastic"`: cell
   edges walked to strong boundaries (jitter). `--elastic off` (recipe `snap.elastic`) keeps an even grid, `on` walks.

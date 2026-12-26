@@ -132,6 +132,10 @@ isometric crate's lowest row is one corner pixel, so its anchor is that corner.
   the spacing, the smoothest path that keeps the edges on the lines gives their course, and the picture is pulled
   straight along them before it is read. It wins only where its cells are clearly flatter than the even grid's, they
   measure 2.8 px or more, and hardly any detail is narrower than a cell, which rules out sheets of native sprites.
+  A sheet whose parts repeat (frames, copies of a tile) gets one more look, since its layout alone puts every edge on
+  fractions of the spacing: when one copy has runs much shorter than the cells found and does not give the same cells on
+  its own, the sheet comes back unchanged, or takes the copy's cells if those fit (`pitch_source: "one copy"`). `one_copy`
+  and `sheet_scale` in the result name the copy's size and the cells that were refused; `--scale` overrides both.
   Still weak: lines that wave and drift at once on a sparse drawing, often one cell off; `--scale` keeps an even grid.
   Each block keeps its inner 60% and takes the most common colour at 5 bits a channel, averaged inside that bin:
   the block's own colour, not a blend of its neighbours.

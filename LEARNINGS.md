@@ -6,6 +6,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
+### L-115 · 2026-12-25 · `rerun-all-after-each-edit`: a late edit to a detector gets every benchmark again, not only its own
+- Trigger: a small rule added after the held-out runs of `snap` 1.54.2 passed 223 tests, the wiki example and three benchmarks. The fourth, for single warped sprites, had fallen from 97% to 50%.
+- Hypothesis: the edit was judged on the pictures it was made for. A helper that found repeats also found them in any large flat shape, which no sheet shows.
+- Rule: freeze the file, run every benchmark in ai-docs/notes that calls the command, and only then write numbers down. After any further edit start again; compare the released file with the frozen one (`cmp`). Test a new helper alone on pictures where it has to find nothing.
+- Evidence: ai-docs/notes/2026-12-25-sheets-measured.md, "Two mistakes on the way"; `test_one_copy` fails on the faulty version.
+- Scope: skill (pxw.py snap and its benchmarks)
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-25
+
 ### L-114 · 2026-12-25 · `run-covered-by`: "another tool already does this" is a claim to run, not to read
 - Trigger: identical takes of a browser scene were to be ruled "covered", because a sibling's skill text said frame-exact. Two takes of a page with a CSS animation and a `setInterval` had 0 of 30 equal frames. The first comparison even said "identical": both folders were empty.
 - Hypothesis: the text is true for the cases its author had, and a comparison of nothing with nothing passes.

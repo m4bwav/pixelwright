@@ -22,6 +22,7 @@ import tempfile
 import unittest
 from unittest import mock
 import unittest.mock
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -1941,6 +1942,101 @@ class TestRunLength(Base):
         o1, i1 = pxw.snap_with_fallback(a)
         self.assertTrue(np.array_equal(o0, o1))
         self.assertEqual((i1["pitch_source"], i1["scale"]), ("coherence", [6.0, 6.0]))
+
+
+class TestRepeatedParts(Base):
+    """The rhythm of a sheet is no pixel grid: the layout alone puts every edge on fractions of its spacing."""
+
+    def boulder(self, n, seed):
+        """Flat facets, no outline, nothing one pixel wide but the steps of its slopes."""
+        r, im = np.random.default_rng(seed), Image.new("RGBA", (n, n))
+        d, c = ImageDraw.Draw(im), r.integers(60, 150, 3)
+        tone = lambda k: tuple(int(v) for v in np.clip(c + k, 0, 255)) + (255,)
+        d.polygon([(1, n * 2 // 3), (n // 4, 2), (n * 2 // 3, 1), (n - 3, n // 2), (n - 5, n - 3), (3, n - 3)], fill=tone(0))
+        d.polygon([(n // 4, 2), (n * 2 // 3, 1), (n // 2, n // 2), (3, n * 2 // 3)], fill=tone(int(r.integers(35, 70))))
+        d.polygon([(n // 2, n // 2), (n - 3, n // 2), (n - 5, n - 3), (n // 3, n - 3)], fill=tone(-int(r.integers(35, 55))))
+        x, y = (int(v) for v in r.integers(n // 4, n // 2, 2))
+        d.rectangle([x, y, x + 2, y + 2], fill=tone(100))
+        return np.array(im)
+
+    def sheet(self, part, cell, cols, rows, bob=False):
+        out = np.zeros((cell * rows, cell * cols, 4), np.uint8)
+        for k in range(cols * rows):
+            c, (y, x) = part.copy(), (k // cols * cell + 1, k % cols * cell + 1)
+            if bob and k % 2:  # the upper half of every other frame moves down a pixel
+                c[1:len(c) // 2] = part[:len(c) // 2 - 1]
+            out[y:y + len(c), x:x + len(c)] = c
+        return out
+
+    def crate(self, n, seed):
+        """Boards on a 4 px raster with a few nails off it."""
+        r, im = np.random.default_rng(seed), Image.new("RGBA", (n, n))
+        d, c = ImageDraw.Draw(im), r.integers(70, 160, 3)
+        tone = lambda k: tuple(int(v) for v in np.clip(c + k, 0, 255)) + (255,)
+        for y in range(0, n, 4):
+            for x in range(0, n, 8):
+                d.rectangle([x, y, x + 7, y + 3], fill=tone(int(r.integers(-45, 60))))
+        for _ in range(3):
+            x, y = (int(v) for v in r.integers(1, n - 3, 2))
+            d.rectangle([x, y, x + 1, y + 1], fill=tone(-70))
+        return np.array(im)
+
+    def test_a_sheet_of_one_part_keeps_its_size(self):
+        looked = 0
+        for n, cell, seed, cols, rows in ((14, 16, 1, 6, 4), (21, 24, 3, 3, 3), (28, 32, 0, 6, 4), (28, 32, 6, 3, 3),
+                                          (43, 48, 1, 3, 3), (43, 48, 0, 3, 3)):
+            for bob in (False, True):
+                a = self.sheet(self.boulder(n, seed), cell, cols, rows, bob)
+                o, info = pxw.snap_auto(a)
+                self.assertTrue(np.array_equal(o, a), (n, seed, bob, info))
+                looked += "one_copy" in info
+        self.assertGreater(looked, 6)  # the older detectors wanted to shrink them
+
+    def test_the_same_sheets_enlarged_are_still_found(self):
+        for n, cell, seed in ((14, 16, 1), (28, 32, 0)):
+            a = self.sheet(self.boulder(n, seed), cell, 4, 3)
+            for s, q in ((3, 0), (4, 75)):
+                big = Image.fromarray(np.repeat(np.repeat(a, s, 0), s, 1))
+                if q:
+                    ground = Image.new("RGBA", big.size, (92, 148, 196, 255))
+                    buf = io.BytesIO()
+                    Image.alpha_composite(ground, big).convert("RGB").save(buf, "JPEG", quality=q)
+                    big = Image.open(buf)
+                self.assertEqual(pxw.snap_auto(np.array(big.convert("RGBA")))[1]["native"], [cell * 4, cell * 3], (n, s, q))
+
+    def test_a_waving_flag_is_no_bent_grid(self):
+        a = np.zeros((48, 288, 4), np.uint8)
+        for k in range(6):
+            a[3:45, 48 * k + 6:48 * k + 9] = (122, 88, 62, 255)
+            for x in range(30):  # the cloth moves up and down by at most 2 px, a pixel at a time
+                y = 6 + round(2 * math.sin((x + 8 * k) * math.pi / 24))
+                a[y:y + 19, 48 * k + 9 + x] = (66, 98, 178, 255) if x < 15 else (52, 78, 150, 255)
+        o, info = pxw.snap_auto(a)
+        self.assertTrue(np.array_equal(o, a), info)
+        self.assertEqual(info["one_copy"], [48, 48])
+
+    def test_the_cells_of_one_copy_beat_the_rhythm_of_the_layout(self):
+        for seed in (0, 2):
+            a = np.tile(self.crate(32, seed), (3, 3, 1))
+            o, info = pxw.snap_auto(np.repeat(np.repeat(a, 3, 0), 3, 1))
+            self.assertEqual((info["native"], info["pitch_source"], info["sheet_scale"]), ([96, 96], "one copy", [12.0, 12.0]))
+            self.assertTrue(np.array_equal(o, a))
+
+    def test_one_copy(self):
+        part = self.boulder(21, 3)
+        self.assertEqual(pxw.one_copy(self.sheet(part, 24, 5, 2)).shape, (24, 24, 4))
+        self.assertIsNone(pxw.one_copy(drawn_scene(96, 96, 4)))
+        self.assertIsNone(pxw.one_copy(np.zeros((32, 32, 4), np.uint8)))
+        for seed in range(6):  # a big flat shape falls on itself when it moves a little, but it is no repeat
+            self.assertIsNone(pxw.one_copy(np.repeat(np.repeat(self.boulder(43, seed), 6, 0), 6, 1)), seed)
+
+    def test_a_cell_at_the_very_edge_has_a_colour(self):
+        a = np.zeros((20, 20, 4), np.uint8)
+        a[..., 3], a[..., 0] = 255, np.arange(20) * 12
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            o, _ = pxw.snap_grid(a, (2.2, 2.2), (1.25, 1.25), centre=True)
+        self.assertEqual(o[0, -1].tolist(), [228, 0, 0, 255])
 
 
 class TestFinishedSprites(Base):
