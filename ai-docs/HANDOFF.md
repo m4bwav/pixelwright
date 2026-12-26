@@ -1,14 +1,10 @@
 # pixelwright handoff
 
-2026-12-25: the queue ai-docs/notes/2026-12-25-remaining-ideas-queue.md is empty; its table says what shipped (1.48.2 to 1.54.0) and what was ruled out (mood from a picture, clean-edge rotation), each with a note. The wiki describes 1.54.0. No next item is chosen.
+2026-12-25: the queue ai-docs/notes/2026-12-25-remaining-ideas-queue.md has three open items: 15 (`snap` on generated interface sheets), 16 (material maps in an engine) and 18 (`snap` shrinks a single plain sprite). Items 1 to 14 and 17 are closed. Released today: 1.54.2 (sheets of frames keep their size) and 1.54.3 (wrong palette files are named). Wiki and installed plugin are at 1.54.3. Nothing waits on the owner.
 
-Open findings, not started:
-- `snap` takes 17 of 144 sheets of native sprites for enlarged ones, through its first two detectors (since 1.49.1).
-- `snap` without `--scale` finds no grid on generated interface sheets; `uikit` works with a template.
-- The maps of `normals --materials` were not tried in an engine.
-- `load_palette` ends in a traceback, not in a JSON error, on a file with a six-letter word such as a JSON object.
+Next single action: `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`. Before a `snap` item read L-115 and ai-docs/log/2026-12-25-snap-sheets-1542.md: how to rebuild the picture sets, and which benchmarks to run after every edit.
 
-2026-12-25: 1.49.0 adds `rendersheet` (3D model to a pixel art sheet in N facings, with polywright 1.4.0). Open: the eval case `trigger-3d` (evals/evals.json) was added but never run. Log: ai-docs/log/2026-12-25-rendersheet-1490.md.
+2026-12-25: 1.49.0 adds `rendersheet` (3D model to a pixel art sheet in N facings, with polywright 1.4.0). Log: ai-docs/log/2026-12-25-rendersheet-1490.md.
 
 The blog list is read; its prompt (2026-12-24-retro-diffusion-blogs-continue-prompt.md) is only for a new post, email or link.
 

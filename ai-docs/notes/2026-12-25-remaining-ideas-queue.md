@@ -22,7 +22,7 @@ each with its date and a link to the note.
 | 14 | `load_palette` ends in a traceback on a file that is no colour list | shipped 1.54.3, 2026-12-25; it also lost the first colour after a byte order mark |
 | 15 | `snap` finds no grid on generated interface sheets without `--scale` | open |
 | 16 | The maps of `normals --materials` in a game engine | open |
-| 17 | The eval case `trigger-3d` was never run | open |
+| 17 | The eval case `trigger-3d` was never run | done, 2026-12-25: 3 of 3 (T-20261225-1 in TESTS.md) |
 | 18 | `snap` shrinks a single plain sprite whose steps fit a grid | open |
 
 ## 1. `snap` halves finished sprites (a fault, not an idea)
