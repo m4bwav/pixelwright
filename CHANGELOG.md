@@ -4,6 +4,12 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-16 · 2026-12-25 · A wrong palette file or colour is an error with its line, not a traceback (1.54.3)
+- because: work queue, item 14. A line with a word of six or eight letters, or a number over 255, ended in a Python traceback instead of the JSON object every command prints.
+- files: skills/pixelwright/scripts/pxw.py (`parse_rgb`, `ColourError`, `load_palette`, `main`), tests/test_make.py (TestWrongColours), version fields
+- The error names the line and what is expected there. A mistyped colour in any option or recipe is reported the same way.
+- **Output changes** for palette files that start with a byte order mark, as some Windows editors write: their first colour was dropped without a word and now counts. Every other file gives the same colours as before.
+
 ### C-20261225-15 · 2026-12-25 · `snap` leaves sheets of repeated parts alone (1.54.2)
 - because: work queue, item 13. A sheet of copies or frames has edges only on fractions of its layout's spacing, so some grid always looked clear, and ten copies of a few edges passed for ten times the evidence. A sheet of 96 x 64 px came back as 12 x 8.
 - files: skills/pixelwright/scripts/pxw.py (`snap_auto`, `snap_bent`, `one_copy`, `_short_runs`, `snap_grid`), tests/test_make.py (TestRepeatedParts), pixelwright-make SKILL.md and references/recipe.md, version fields

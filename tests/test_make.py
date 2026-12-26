@@ -1944,6 +1944,46 @@ class TestRunLength(Base):
         self.assertEqual((i1["pitch_source"], i1["scale"]), ("coherence", [6.0, 6.0]))
 
 
+class TestWrongColours(Base):
+    """A file or an option that is no colour ends in the command's JSON error, never in a traceback."""
+
+    def palette(self, data):
+        (self.dir / "p.txt").write_bytes(data if isinstance(data, bytes) else data.encode())
+        return self.run_pxw("palette", "a.png", "o.png", "--palette", "p.txt")
+
+    def setUp(self):
+        super().setUp()
+        save(np.full((4, 4, 4), 255, np.uint8), self.dir / "a.png")
+
+    def test_a_wrong_line_is_named(self):
+        for text, line in (("112233\norange\n", 2), ("abcdefgh\n", 1), ("1 2 3\n300 20 20\n", 2), ("shadow 112233\n", 1),
+                           ("JASC-PAL\n0100\n2\n1 2 3\n4 5 999\n", 5)):
+            code, res = self.palette(text)
+            self.assertEqual((code, res["ok"]), (1, False), text)
+            self.assertIn(f"line {line} of p.txt", res["error"])
+        for text in ('{"accent": "#ff0000"}', "", "#fff\n"):
+            code, res = self.palette(text)
+            self.assertEqual((code, res["ok"]), (1, False), text)
+            self.assertIn("RRGGBB", res["error"])
+
+    def test_a_byte_order_mark_costs_no_colour(self):
+        code, res = self.palette("\ufeff112233\nff0000\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(pxw.load_palette("p.txt", str(self.dir))), 2)
+        (self.dir / "j.pal").write_bytes("\ufeffJASC-PAL\r\n0100\r\n2\r\n1 2 3\r\n4 5 6\r\n".encode())
+        self.assertEqual(pxw.load_palette("j.pal", str(self.dir)).tolist(), [[1, 2, 3], [4, 5, 6]])
+
+    def test_a_wrong_option(self):
+        for args, want in ((("ramp", "--base", "orange"), 1), (("bg", "a.png", "o.png", "--key", "orange"), 2)):
+            code, res = self.run_pxw(*args)
+            self.assertEqual((code, res["ok"]), (want, False), args)
+            self.assertIn("'orange'", res["error"])
+        for good, want in (("#ff8000", [255, 128, 0]), ("1,2,3", [1, 2, 3]), ("ff8000", [255, 128, 0])):
+            self.assertEqual(pxw.parse_rgb(good), want)
+        for bad in ("fff", "1,2", "1,2,300", "gg0000", "", None):
+            self.assertRaises(ValueError, pxw.parse_rgb, bad)
+
+
 class TestRepeatedParts(Base):
     """The rhythm of a sheet is no pixel grid: the layout alone puts every edge on fractions of its spacing."""
 

@@ -19,7 +19,7 @@ each with its date and a link to the note.
 | 11 | 3 x 3 sheet of figures that face the centre | covered by `dirs --names`, one line in the skill, 1.53.0, 2026-12-25 |
 | 12 | For other plugins: comfyui-gen, polywright, cinewright | done, 2026-12-25: mask check and job ledger in comfyui-gen; long captions ruled out for cleaner pixels; the stepped clock went into threewright 1.48.1 ([note](2026-12-25-other-plugins-measured.md)) |
 | 13 | `snap` takes sheets of native sprites for enlarged ones | shipped 1.54.2, 2026-12-25 ([note](2026-12-25-sheets-measured.md)) |
-| 14 | `load_palette` ends in a traceback on a file that is no colour list | open |
+| 14 | `load_palette` ends in a traceback on a file that is no colour list | shipped 1.54.3, 2026-12-25; it also lost the first colour after a byte order mark |
 | 15 | `snap` finds no grid on generated interface sheets without `--scale` | open |
 | 16 | The maps of `normals --materials` in a game engine | open |
 | 17 | The eval case `trigger-3d` was never run | open |
