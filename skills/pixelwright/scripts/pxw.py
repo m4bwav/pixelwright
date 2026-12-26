@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.54.2"
+VERSION = "1.54.3"
 
 try:
     import numpy as np
@@ -7200,11 +7200,19 @@ def _hex(c):
     return "%02x%02x%02x" % tuple(int(v) for v in c[:3])
 
 
+class ColourError(ValueError):
+    """Text that is no colour; main prints it as the command's error."""
+
+
 def parse_rgb(text):
-    t = text.strip().lstrip("#")
-    if "," in t:
-        return [int(v) for v in t.split(",")[:3]]
-    return [int(t[i:i + 2], 16) for i in (0, 2, 4)]
+    try:
+        t = text.strip().lstrip("#")
+        c = [int(v) for v in t.split(",")[:3]] if "," in t else [int(t[i:i + 2], 16) for i in (0, 2, 4)]
+        if len(c) == 3 and min(c) >= 0 and max(c) <= 255:
+            return c
+    except (AttributeError, ValueError):
+        pass
+    raise ColourError(f"not a colour: {str(text)[:40]!r} (write RRGGBB or R,G,B)")
 
 
 def opaque_colours(a):
@@ -7224,10 +7232,11 @@ def load_palette(spec, root=".", ordered=False):
     if not p.is_file():
         fail(f"palette not found: {spec} (built-in: {', '.join(sorted(PALETTES))})")
     cols = []
-    lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = p.read_text(encoding="utf-8-sig", errors="replace").splitlines()  # some editors put a mark before the text
+    first = 1
     if lines and lines[0].strip().upper() == "JASC-PAL":  # JASC (Paint Shop Pro, Lospec, Pixelorama): header,
-        lines = lines[3:]  # version and count lines, then "R G B" rows
-    for line in lines:
+        lines, first = lines[3:], 4  # version and count lines, then "R G B" rows
+    for n, line in enumerate(lines, first):
         line = line.strip()
         if not line or line.startswith((";", "GIMP", "Name:", "Columns:")) or (line[0] == "#" and not
                                                                                _is_hex(line.split()[0][1:])):
@@ -7235,11 +7244,15 @@ def load_palette(spec, root=".", ordered=False):
         parts = line.split()
         if len(parts) >= 3 and all(v.isdigit() for v in parts[:3]):
             cols.append([int(v) for v in parts[:3]])
+            if max(cols[-1]) > 255:
+                fail(f"line {n} of {spec} is no colour: {line[:40]!r} (0 to 255 each)")
         elif len(parts[0].lstrip("#")) in (6, 8):
             h = parts[0].lstrip("#")
+            if not _is_hex(h):
+                fail(f"line {n} of {spec} is no colour: {line[:40]!r} (one RRGGBB per line, a .gpl or a JASC .pal)")
             cols.append(parse_rgb(h[2:] if len(h) == 8 else h))  # Paint.NET's AARRGGBB
     if not cols:
-        fail(f"no colours in palette file: {spec}")
+        fail(f"no colours in palette file: {spec} (one RRGGBB per line, a .gpl or a JASC .pal)")
     if ordered:  # file order, first of any repeat kept: index i of one file maps to index i of another
         _, first = np.unique(np.array(cols, np.uint8), axis=0, return_index=True)
         return np.array(cols, np.uint8)[np.sort(first)]
@@ -15235,6 +15248,8 @@ def main(argv=None):
         a.fn(a)
     except OSError as e:  # a missing or unreadable input: one JSON object, not a traceback
         fail(f"{type(e).__name__}: {e}")
+    except ColourError as e:
+        fail(str(e))
 
 
 if __name__ == "__main__":
