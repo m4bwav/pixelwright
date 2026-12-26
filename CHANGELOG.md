@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261226-4 · 2026-12-26 · Recipe: a hull burning through air, and heap clouds (1.54.6)
+- because: a ship's descent through nine kinds of air was drawn in code. The first shock stood out as wings, the first clouds looked like bubbles, and a flame cut short was a square block.
+- files: skills/pixelwright-animate/references/effects.md (A hull burning through air), version fields. No code changed.
+
 ### C-20261226-3 · 2026-12-26 · From 3D: an object that enters the picture stays whole in its frames (1.54.5)
 - because: a landing strip 384 px high played in a game that showed 550 px above the ground. The ship was cut off by the top of its frame in open sky; the mock-up ended at the frame and did not show it.
 - files: skills/pixelwright-make/references/from-3d.md (Beside painted sprites), version fields. No code changed.
