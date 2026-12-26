@@ -21,8 +21,8 @@ For the first open item, and then the next:
    wiki, installed plugin. Then mark the item in the queue with date, version and note, and go on to the next one.
 
 An existing command keeps its output byte for byte unless the CHANGELOG says why it changed. After every
-edit of `snap` run all of its benchmarks again on a frozen copy: 2026-12-25-sheet-bench.py, 2026-12-25-snap-bench.py and
-2026-12-25-bent-bench.py in ai-docs/notes, with real folders for `--natives` and `--pictures` (how to get them:
+edit of `snap` run all of its benchmarks again on a frozen copy: 2026-12-26-single-bench.py, 2026-12-25-sheet-bench.py,
+2026-12-25-snap-bench.py and 2026-12-25-bent-bench.py in ai-docs/notes, with real folders for `--natives` and `--pictures` (how to get them:
 ai-docs/log/2026-12-25-snap-sheets-1542.md). Programs that produced a number go into ai-docs/notes with folders as arguments, not into a temporary folder.
 
 Do not stop after one item. Hand over when the context is getting full or nothing is open. Decide small questions yourself
