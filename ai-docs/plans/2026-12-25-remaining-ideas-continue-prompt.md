@@ -20,9 +20,10 @@ For the first open item, and then the next:
 7. One release per item that ships: all tests, every CI check finished, merge, confirm that it is merged, tag, release,
    wiki, installed plugin. Then mark the item in the queue with date, version and note, and go on to the next one.
 
-An existing command keeps its output byte for byte unless the CHANGELOG says why it changed. `snap` items (1 to 3) are
-compared with ai-docs/notes/2026-12-25-snap-bench.py and the public benchmark it names; pass real folders for `--natives` and
-`--pictures`. Programs that produced a number go into ai-docs/notes with folders as arguments, not into a temporary folder.
+An existing command keeps its output byte for byte unless the CHANGELOG says why it changed. After every
+edit of `snap` run all of its benchmarks again on a frozen copy: 2026-12-25-sheet-bench.py, 2026-12-25-snap-bench.py and
+2026-12-25-bent-bench.py in ai-docs/notes, with real folders for `--natives` and `--pictures` (how to get them:
+ai-docs/log/2026-12-25-snap-sheets-1542.md). Programs that produced a number go into ai-docs/notes with folders as arguments, not into a temporary folder.
 
 Do not stop after one item. Hand over when the context is getting full or nothing is open. Decide small questions yourself
 and say so; put a question that only the owner can answer on an askwright page and carry on with the next item. Nothing is

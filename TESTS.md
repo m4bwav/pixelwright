@@ -15,6 +15,10 @@ Entry shape: `### T-YYYYMMDD-n · date · harness · env · passed/total`, then 
 
 ## Runs
 
+### T-20261225-1 · 2026-12-25 · trigger-3d, claude -p with --plugin-dir, project settings only, 3 runs, with arm only · Windows 11, Opus 5.5 · 3/3
+- Evidence: the first tool call of every trace is Skill `pixelwright:pixelwright`, the second reads a reference of pixelwright-make. Runs ended at the limit of four turns by design. No decoy was run. Cost $0.72.
+- led to: none
+
 ### T-20261120-1 · 2026-11-20 · unittest · Windows · test_make 75/75 (5 new TestChromaKey), test_pxw 89/89, check_skills ok
 - Mutation: with the spill clamp disabled, 3 of 5 chroma key tests fail (fringe pixels survive).
 - led to: C-20261120-2, L-095
