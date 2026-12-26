@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-14 · 2026-12-25 · From 3D: beside painted sprites, and objects that travel (1.54.1)
+- because: user request. A lander built from a 3D model looked like plastic beside a painted set until its render was repainted and projected back.
+- files: skills/pixelwright-make/references/from-3d.md, version fields
+
 ### C-20261225-13 · 2026-12-25 · `normals --materials`: maps for glow, roughness and metal (1.54.0)
 - because: work queue, item 8. A normal map alone lets a lantern go dark with the room and steel look like cloth.
 - files: skills/pixelwright/scripts/pxw.py (`load_materials`, `material_maps`, `_night`, `cmd_normals`), tests/test_make.py (TestMaterials), pixelwright-make SKILL.md and references/recipe.md (What glows and what shines), README.md, version fields

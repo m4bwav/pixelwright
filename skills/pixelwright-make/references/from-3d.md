@@ -53,6 +53,17 @@ glitter on diagonals. The first version of this command passed its gates with a 
 Too busy at this size? Change the model, not the pixels: fewer materials, thicker rods, larger wheels, no textures.
 Repaint by hand only when the model is final, because a new render replaces the sheet.
 
+## Beside painted sprites
+
+A render with flat materials looks like plastic next to a set with rivets, grime and dark outlines. Let an image model
+repaint one render per state (closed, open) in the set's style, and polywright's `pw.py project` (1.8.0) puts the paint
+back on the model, so every pose carries the same one. Then `rendersheet` as above, with `--colours 56` and a near-black
+`--outline`. Seen on a lander of 38 poses: at most 9 of about 2,600 hull pixels changed between poses.
+
+Moving object (a landing, a crane)? Render each distinct pose once. Travel, holds, exhaust and dust are added to the
+sheet on the pixel grid; an object that travels in 3D shifts its edges by part of a pixel and shimmers. Parts under
+2 game pixels (slats, small cells, a thin arm) scramble or vanish: thicken them, or name them in `--keep`.
+
 Measured on a test tank, eight facings at 64 px: `pixelize` image by image gave eight sizes and 110 colours;
 `rendersheet` gave one size and 16 colours at most.
 
