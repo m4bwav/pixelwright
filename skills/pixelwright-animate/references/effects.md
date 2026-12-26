@@ -273,6 +273,23 @@ colour (L-041 to L-043). No pos pass: `rotate` with `plane` is the fallback for 
 Build a level's loop from the exact file that was picked, with the tone references its still used, then compare
 strip frame 0 with the still: only the moving part may differ, or the building jumps in colour when work starts (L-044).
 
+## A hull burning through air, and the clouds it falls past
+
+No command draws these; write them per project with numpy, on the sprite's own grid, and keep the script beside the art.
+
+- **The sheath comes from the silhouette.** The wind blows against the fall. For each column take the hull's leading pixel, spread it sideways
+  with a falling curve and push it out 3 to 6 px: that line is the shock. Behind it, a layer along the hull (distance to the
+  silhouette) and a wake on the lee side, both torn by noise that scrolls with the wind and repeats over the loop. Fade the shock with
+  distance from the hull, or its ends stand out as wings. It works for every pose of a turning hull without new art.
+- **Hot metal belongs to the ship, not to the wind:** measure from the nose along the ship's axis, pick the step in the heat ramp from heat plus
+  the sprite's own brightness, and leave the outline dark a step longer. It appears later than the flame and cools slowly.
+- **Draw 4 strengths, not a fade.** A few drawn levels, stepped, stay on the palette; alpha fades do not.
+- **One sheet, many gases:** draw in one ramp and swap the palette. Keep the core white and change only the cooler steps (orange in nitrogen
+  and oxygen, rose to violet in carbon dioxide, violet in nitrogen with methane).
+- **Shorten a flame by squeezing its rows.** Cutting it off leaves a square block.
+- **Heap clouds:** circles alone look like bubbles. Bend the coordinates with two scales of noise, merge the circles' heights by smoothing, shade mostly by
+  height above a flat base and only a little by slope. Draw in four greys and tint per world. Near clouds pass beside the subject, not over it.
+
 ## External
 
 For motion the effects cannot make. Get the human's go-ahead with the cost first. Make the frames at the still's
