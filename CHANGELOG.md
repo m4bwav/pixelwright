@@ -4,6 +4,13 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261225-15 · 2026-12-25 · `snap` leaves sheets of repeated parts alone (1.54.2)
+- because: work queue, item 13. A sheet of copies or frames has edges only on fractions of its layout's spacing, so some grid always looked clear, and ten copies of a few edges passed for ten times the evidence. A sheet of 96 x 64 px came back as 12 x 8.
+- files: skills/pixelwright/scripts/pxw.py (`snap_auto`, `snap_bent`, `one_copy`, `_short_runs`, `snap_grid`), tests/test_make.py (TestRepeatedParts), pixelwright-make SKILL.md and references/recipe.md, version fields
+- **Output changes** for `snap` and `make` where the grid found is doubted: a drawing that repeats, and one copy of it that has runs much shorter than the cells or, for a bent grid, does not give the same cells alone. The sheet then stays as it is or takes the cells of the copy, which also repairs enlarged sheets that were read 2 to 8 times too coarse. On sheets not used for tuning, misreads fell from 31% to 4.4% for plain shapes and from 9.6% to 2.5% for real pixel art; of 2,214 enlarged sheets one is lost and one gained.
+- A cell at the very edge of a smooth enlargement could cover no pixel and came out empty; it now takes the last pixel's colour.
+- Still open: a single plain sprite whose steps fit a grid (queue, item 18). Numbers: ai-docs/notes/2026-12-25-sheets-measured.md.
+
 ### C-20261225-14 · 2026-12-25 · From 3D: beside painted sprites, and objects that travel (1.54.1)
 - because: user request. A lander built from a 3D model looked like plastic beside a painted set until its render was repainted and projected back.
 - files: skills/pixelwright-make/references/from-3d.md, version fields

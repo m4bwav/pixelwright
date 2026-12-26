@@ -18,6 +18,12 @@ each with its date and a link to the note.
 | 10 | Ramps ordered by touching colours | shipped 1.53.0, 2026-12-25 ([note](2026-12-25-touching-ramps-measured.md)) |
 | 11 | 3 x 3 sheet of figures that face the centre | covered by `dirs --names`, one line in the skill, 1.53.0, 2026-12-25 |
 | 12 | For other plugins: comfyui-gen, polywright, cinewright | done, 2026-12-25: mask check and job ledger in comfyui-gen; long captions ruled out for cleaner pixels; the stepped clock went into threewright 1.48.1 ([note](2026-12-25-other-plugins-measured.md)) |
+| 13 | `snap` takes sheets of native sprites for enlarged ones | shipped 1.54.2, 2026-12-25 ([note](2026-12-25-sheets-measured.md)) |
+| 14 | `load_palette` ends in a traceback on a file that is no colour list | open |
+| 15 | `snap` finds no grid on generated interface sheets without `--scale` | open |
+| 16 | The maps of `normals --materials` in a game engine | open |
+| 17 | The eval case `trigger-3d` was never run | open |
+| 18 | `snap` shrinks a single plain sprite whose steps fit a grid | open |
 
 ## 1. `snap` halves finished sprites (a fault, not an idea)
 Seen 2026-12-25 on 12 finished sprites of 41 to 59 px: `pxw.py snap` with its defaults returns 10 of them at about half
@@ -98,3 +104,35 @@ Search each plugin first; one pull request per repository, by its own rules.
 - comfyui-gen: an edit mask without transparency can select the whole picture, so check masks before a run; job files that
   can be run again without doing the work twice; the prompt and guidance rules of RD Flow 64, tested on a local model.
 - polywright, cinewright: recording a browser scene on a stepped clock, one frame at a time, so that every take is identical.
+
+Items 13 to 17 are the open findings of items 1 to 12, added 2026-12-25 on the owner's request; 18 was found with item 13.
+
+## 13. Sheets of native sprites
+17 of 144 sheets of native sprites come back smaller, through the first two detectors (2026-12-25-bent-grids-measured.md).
+- Start: 2026-12-25-sheet-bench.py. Baseline: 1.54.0.
+- Done when: clearly fewer sheets are misread, and no enlargement is lost, neither of the same sheets nor among the 43 kinds of
+  damage.
+
+## 14. `load_palette` on a wrong file
+A line with a word of six or eight letters, as in a JSON object, reaches `parse_rgb` and ends in a traceback. Every command
+prints one JSON object, so this has to be a JSON error that names the line. Files that load today keep their colours.
+
+## 15. Generated interface sheets
+`snap` without `--scale` returns them as they are; `uikit` works with a template. Measure first why: no rhythm, several pixel
+sizes in one sheet, or a limit that is too strict. Several sizes in one sheet cannot have one right answer: then rule it out.
+
+## 16. Material maps in an engine
+Load the maps in one engine that is installed here and light the sprite: channel order, glow and normal direction as the
+documents say. A fault becomes a fix; otherwise a line in the note is the whole job.
+
+## 17. `trigger-3d`
+Run the case of evals/evals.json by the rules of TESTS.md and record the result.
+
+## 18. A single plain sprite
+A shape without an outline has no detail one pixel wide, and its few steps fit some grid: one frame of a waving flag, 48 px,
+comes back as 13 x 12, a faceted stone of 43 px at 9.6 px a cell. On a sheet the other copies settle it (item 13); alone
+nothing does yet.
+- Start: `one_px_detail` gives 0 lines and 0.6 to 0.8 corners here. `plain` in 2026-12-25-sheet-bench.py draws such shapes.
+- Idea, untried: a picture with clean transparency and few colours was never resampled unevenly, so all its edges have to lie on
+  the lines of the grid. A render reduced to a palette is the case that must not be lost.
+- Drop when: it costs renders or damaged enlargements. A warped copy and a waving flag can be the same picture.

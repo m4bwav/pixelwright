@@ -183,7 +183,7 @@ import zlib
 import sys
 from pathlib import Path
 
-VERSION = "1.54.1"
+VERSION = "1.54.2"
 
 try:
     import numpy as np
@@ -7562,10 +7562,12 @@ def snap_grid(a, scale=None, offset=None, smax=64, elastic=None, fill=True, cent
     uniform, rim = 0, 0.35 if centre else 0.2
     for j, (y0, y1) in enumerate(ys):
         m = (y1 - y0) * rim
-        r0, r1 = max(0, int(round(y0 + m))), min(h, max(int(round(y1 - m)), int(round(y0 + m)) + 1))
+        r0 = min(max(0, int(round(y0 + m))), h - 1)
+        r1 = min(h, max(int(round(y1 - m)), r0 + 1))
         for i, (x0, x1) in enumerate(xs):
             m = (x1 - x0) * rim
-            c0, c1 = max(0, int(round(x0 + m))), min(w, max(int(round(x1 - m)), int(round(x0 + m)) + 1))
+            c0 = min(max(0, int(round(x0 + m))), w - 1)
+            c1 = min(w, max(int(round(x1 - m)), c0 + 1))
             px = a[r0:r1, c0:c1].reshape(-1, 4).astype(np.int32)
             key = ((px[:, 0] >> 3) << 11) | ((px[:, 1] >> 3) << 6) | ((px[:, 2] >> 3) << 1) | (px[:, 3] >= 128)
             vals, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
@@ -7962,8 +7964,69 @@ def _bent_wins(a, g, info):
     return fine < (0.03 if _empty_bands(rgb) > 1 else 0.25 if cell >= 6 and min(g["fit"]) > 0.7 else 0.08)
 
 
-# harvestwright: rd-pixel-bench https://github.com/Retro-Diffusion/pixel-bench tier - 2026-12-24 (MIT; the benchmark showed the miss, the detector is written fresh)
+def _short_runs(a, scale):
+    """Share of the runs between two hard edges, along rows and columns, that are under 0.6 of a cell long: an
+    enlargement has next to none before it is damaged."""
+    f = np.dstack([np.where(a[..., 3:] >= 128, a[..., :3], 0), np.where(a[..., 3] >= 128, 255, 0)]).astype(np.int16)
+    n = short = 0
+    for g, s in ((f, scale[0]), (f.transpose(1, 0, 2), scale[1])):
+        row, x = np.nonzero(np.abs(np.diff(g, axis=1)).max(axis=2) > 30)
+        run = np.diff(x)[np.diff(row) == 0]
+        n, short = n + len(run), short + int((run < 0.6 * s).sum())
+    return short / max(1, n)
+
+
+def one_copy(a, least=8, share=0.8, dip=0.15):
+    """The first copy of a drawing that repeats, as the frames of a sheet do, or None. Along each axis: the shift under
+    which most of the picture falls on itself, where pixels that are background both times do not count. A large flat
+    shape also falls on itself when it moves a little, so some smaller shift has to match clearly worse."""
+    k = np.where(a[..., 3] >= 128, a[..., :3].astype(np.int64) @ np.array([65536, 256, 1]) + 1, 0)
+    v, c = np.unique(k, return_counts=True)
+    ground, size = v[c.argmax()], [a.shape[1], a.shape[0]]
+    for i, g in enumerate((k, k.T)):
+        g = g[::max(1, len(g) // 96)]
+        drawn, best, low = g != ground, (share, None), 1.0
+        for q in range(least, g.shape[1] // 2 + 1):
+            m = drawn[:, q:] | drawn[:, :-q]
+            same = float(((g[:, q:] == g[:, :-q]) & m).sum() / max(1, int(m.sum())))
+            if same > best[0] and same - low >= dip:
+                best = (same, q)
+            low = min(low, same)
+        size[i] = best[1] or size[i]
+    return None if size == [a.shape[1], a.shape[0]] else a[:size[1], :size[0]]
+
+
 def snap_auto(a, scale=None, offset=None, smax=64, elastic=None, fallback="runlen", detector="auto"):
+    """snap_bent, then a second look at a drawing that repeats. The edges of a repeating picture lie on whole fractions of
+    its spacing whatever is drawn, and ten copies of a few edges count as ten times the evidence. So where one copy has runs
+    much shorter than the cells found, and read alone does not give the same cells (or gives under 10 of them, which any
+    few long edges fit), the grid is the layout's: the cells of
+    the copy are taken when its runs fit them, else the picture is at its own size (one_copy in the result). Lines that bend
+    would bend every copy differently, so a bent grid on copies that match needs no short runs to be doubted."""
+    img, info = snap_bent(a, scale, offset, smax, elastic, fallback, detector)
+    bent = info.get("pitch_source") == "bent"
+    if scale or detector == "coherence" or info["scale"] == [1, 1] or info.get("pitch_source") == "refit" \
+            or not (bent or _short_runs(a, info["scale"]) > 0.03):
+        return img, info
+    part = one_copy(a)
+    if part is None or not (bent or _short_runs(part, info["scale"]) > 0.05):
+        return img, info
+    own = snap_bent(part, None, None, smax, elastic, fallback, detector)[1]
+    count = [n * whole / size for n, whole, size in zip(own["native"], a.shape[1::-1], part.shape[1::-1])]
+    if min(own["native"]) >= 10 and any(all(abs(p - q) <= 0.04 * q for p, q in zip(x, info[key]))
+                                        for x, key in ((own["scale"], "scale"), (count, "native"))):
+        return img, info
+    seen = dict(one_copy=[part.shape[1], part.shape[0]], sheet_scale=info["scale"])
+    if min(own["scale"]) > 1 and _short_runs(part, info["scale"]) > 0.05 >= _short_runs(part, own["scale"]):
+        img, info = snap_grid(a, tuple(own["scale"]), tuple(own["offset"]), smax, bool(elastic))
+        info.update(detected=True, pitch_source="one copy", **seen)
+        return img, info
+    return a.copy(), dict(scale=[1, 1], offset=[0, 0], native=[a.shape[1], a.shape[0]], uniform_blocks=1.0, detected=True,
+                          pitch_source="none", **seen)
+
+
+# harvestwright: rd-pixel-bench https://github.com/Retro-Diffusion/pixel-bench tier - 2026-12-24 (MIT; the benchmark showed the miss, the detector is written fresh)
+def snap_bent(a, scale=None, offset=None, smax=64, elastic=None, fallback="runlen", detector="auto"):
     """snap_even, then a look for a grid whose lines bend or drift (bent_grid, pitch_source "bent"). It is taken only when
     it explains the picture clearly better (_bent_wins); every other result stands, byte for byte. The picture is
     pulled straight along the lines first, then read like an even grid. A given scale, elastic on or off and detector
