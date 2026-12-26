@@ -30,4 +30,6 @@ empty 64 x 64 mask, so nothing is edited, without a word. `comfy_gen.py check` n
 ## A stepped clock for browser scenes
 
 polywright and cinewright record no browser pages, so nothing was added there. threewright does, with `tw video`, and its takes were not
-the same: with CSS animations and `setInterval` on the page 0 of 30 frames matched. From threewright 1.48.0 all 30 do.
+the same: with CSS animations and `setInterval` on the page 0 of 30 frames matched. From threewright 1.48.0 all 30 do. 1.48.0 let
+the timers of a page without a canvas start early; both takes were wrong in the same way, so comparing takes did not show it. The picture
+of the wiki example did. Use 1.48.1.
