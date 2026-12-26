@@ -24,7 +24,24 @@ Baseline: `swap --map` can paint a packed map when all colours are listed. It ha
 | Godot class reference, `CanvasTexture` | a normal and a specular texture, each its own picture; no emission |
 
 So red for glow suits Unity's 2D mask, green and blue follow glTF. For Godot the glowing pixels go on a second sprite above the first
-that no light darkens. None of the maps was tried in an engine here.
+that no light darkens.
+
+## In an engine (2026-12-26)
+
+Unity 6000.7.1, URP 17.7 with the 2D renderer, gamma colours, `Sprite-Lit-Default`. Program: 2026-12-26-unity-material-maps.cs.
+
+| Light on a grey dome of 48 px | the half towards it | the other half |
+|---|---|---|
+| left, right, top, bottom | 62 to 63 | 13 to 14 |
+| with `--green-down`: top, bottom | 18 | 51 |
+
+- So green up is right for Unity; with `--green-down` top and bottom are swapped, as that option says. A sprite with `flipX` is lit
+  from the right side too.
+- A new 2D renderer has the four light styles, and both with a mask read red. In a room of 0.15 a masked light of 1 changed the flame and
+  no other pixel, not even the trim in the flame's colour outside the box.
+- "Additive with Mask" gave the flame 255, 255, 255. "Multiply with Mask" gave it its own colours times 1.15, hence the advice to take the
+  room's light off the intensity.
+- Not tried: Godot, which is not installed here, a linear project, and values of glow between 0 and 1.
 
 ## Not built
 
