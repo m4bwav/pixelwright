@@ -1,8 +1,10 @@
 # pixelwright handoff
 
-2026-12-25: the queue ai-docs/notes/2026-12-25-remaining-ideas-queue.md has three open items: 15 (`snap` on generated interface sheets), 16 (material maps in an engine) and 18 (`snap` shrinks a single plain sprite). Items 1 to 14 and 17 are closed. Released today: 1.54.2 (sheets of frames keep their size) and 1.54.3 (wrong palette files are named). Wiki and installed plugin are at 1.54.3. Nothing waits on the owner.
+2026-12-26: the queue ai-docs/notes/2026-12-25-remaining-ideas-queue.md is closed, items 1 to 18. Last releases: 1.54.2 (sheets of frames keep their size), 1.54.3 (wrong palette files are named), 1.54.4 (single plain sprites keep their size; the right light style for glow in Unity). Wiki and installed plugin are at 1.54.4. Nothing waits on the owner, and no next item is chosen.
 
-Next single action: `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`. Before a `snap` item read L-115 and ai-docs/log/2026-12-25-snap-sheets-1542.md: how to rebuild the picture sets, and which benchmarks to run after every edit.
+Known and left as they are: `snap` still shrinks about one of nine flags that wave by only a pixel or two (2026-12-26-single-sprites-measured.md); the material maps were not tried in Godot, which is not installed here; interface sheets need `--scale`.
+
+A new idea goes into the queue as a new row; then `Execute ai-docs/plans/2026-12-25-remaining-ideas-continue-prompt.md`. Before any change to `snap` read L-115, L-116 and ai-docs/log/2026-12-25-snap-sheets-1542.md: how to rebuild the picture sets, and which benchmarks to run after every edit.
 
 2026-12-25: 1.49.0 adds `rendersheet` (3D model to a pixel art sheet in N facings, with polywright 1.4.0). Log: ai-docs/log/2026-12-25-rendersheet-1490.md.
 
