@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261226-5 · 2026-12-26 · From 3D: versions of one model share a palette (1.54.7)
+- because: one rocket was rendered with three different cargoes into three sheets. Each sheet learnt its own 18 colours, so the same hull came out in other colours in each. Compared with and without a shared palette: 13 against about 3,000 different pixels in the pictures where the cargo is hidden.
+- files: skills/pixelwright-make/references/from-3d.md (What rendersheet does, point 2), version fields. No code changed.
+
 ### C-20261226-4 · 2026-12-26 · Recipe: a hull burning through air, and heap clouds (1.54.6)
 - because: a ship's descent through nine kinds of air was drawn in code. The first shock stood out as wings, the first clouds looked like bubbles, and a flame cut short was a square block.
 - files: skills/pixelwright-animate/references/effects.md (A hull burning through air), version fields. No code changed.

@@ -24,7 +24,9 @@ pxw.py rendersheet renders out --name tank --keep barrel --tint team
 1. **One grid.** Every image is cut into the same cells, `render_scale` pixels wide. Nothing is cropped or centred per
    image, so the pivot stays on one pixel and the unit does not hop when it turns.
 2. **One palette**, learnt from all renders together (`--colours 16`), or `--palette` (a name, a file, `from:` the
-   set's sprites). A small part gets its share, so a stripe or a lamp keeps a colour.
+   set's sprites). A small part gets its share, so a stripe or a lamp keeps a colour. Versions of one model in separate
+   sheets (another load, another weapon) need the same `--palette from:<first sheet>`: learnt one by one, the shared body
+   changed about 3,000 of 20,480 pixels per picture, with one palette 13 at most, and those pictures can be stored once.
 3. **A vote, no blending.** A pixel takes the part that covers most of its cell, then that part's commonest colour.
    Hue counts double: by brightness alone a dark grey antenna turned hull green and vanished.
 4. **`--keep barrel,antenna`**: a thin part wins a pixel from 30% cover up, and its colour is voted over the
