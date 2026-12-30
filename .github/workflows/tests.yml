@@ -30,5 +30,7 @@ jobs:
         run: python tests/check_skills.py
       - name: pxw.py animation tests
         run: python tests/test_pxw.py
+      - name: pxfind video tests (skipped where the runner has no ffmpeg)
+        run: python tests/test_pxfind.py
       - name: pxw.py make tests
         run: python tests/test_make.py
