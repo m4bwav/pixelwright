@@ -145,6 +145,8 @@ claude plugin marketplace add m4bwav/pixelwright
 claude plugin install pixelwright@pixelwright
 ```
 
+Google Antigravity: `agy plugin install https://github.com/m4bwav/pixelwright`.
+
 Other agents (Copilot, Codex, Cursor, Gemini CLI): point them at the `skills/` folder. Python 3.9+ with numpy and
 Pillow ([how to install](https://github.com/m4bwav/pixelwright/wiki/Install-Python)):
 
