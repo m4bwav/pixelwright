@@ -4,6 +4,10 @@ Every change to [README.md](README.md) and its companions, newest first, each wi
 
 Entry shape: see the line under the newest entries.
 
+### C-20261231-1 · 2026-12-31 · Route: many small sprites from a seed go to procwright (1.54.8)
+- because: the hub had no route for creatures, items or offspring grown from a seed, which procwright's generators draw without art. Checked on 35 pictures (7 kinds, 5 seeds each): `bg --holes 1 --tol 1` cut every cell of the flat ground and none of the sprite.
+- files: skills/pixelwright/SKILL.md (Route), version fields. No code changed.
+
 ### C-20261226-5 · 2026-12-26 · From 3D: versions of one model share a palette (1.54.7)
 - because: one rocket was rendered with three different cargoes into three sheets. Each sheet learnt its own 18 colours, so the same hull came out in other colours in each. Compared with and without a shared palette: 13 against about 3,000 different pixels in the pictures where the cargo is hidden.
 - files: skills/pixelwright-make/references/from-3d.md (What rendersheet does, point 2), version fields. No code changed.
