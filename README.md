@@ -29,7 +29,8 @@ for 2.0.
 Every picture here is drawn in code and run through `pxw.py`; nothing is hand-touched. They are kept in the wiki so the plugin stays small.
 [make_gallery.py](.github/make_gallery.py) and [make_effects.py](.github/make_effects.py) rebuild them all.
 More in the wiki: the [Gallery](https://github.com/m4bwav/pixelwright/wiki/Gallery) (every picture) and the
-[Effects catalog](https://github.com/m4bwav/pixelwright/wiki/Effects-Catalog) (thirty effects, each with its command).
+[Effects catalog](https://github.com/m4bwav/pixelwright/wiki/Effects-Catalog) (forty-six effects, each with its command). [Checks and repairs](https://github.com/m4bwav/pixelwright/wiki/Checks-And-Repairs)
+shows what the checking commands find, drawn by [make_checks.py](.github/make_checks.py).
 
 | An image model's "pixel art" | `make`: 32x32, 7 colours, clear ground | `palette --palette pico-8` | `rotate --deg 30` (RotSprite) |
 |:---:|:---:|:---:|:---:|
@@ -90,19 +91,20 @@ See [Tutorial cards](https://github.com/m4bwav/pixelwright/wiki/Tutorial-Cards).
 
 ## Commands by job
 
-`pxw.py` has 89 commands; each prints one JSON object and exits 1 when a gate fails. The main ones are below, and
+`pxw.py` has 92 commands; each prints one JSON object and exits 1 when a gate fails. The main ones are below, and
 the wiki has the [full list](https://github.com/m4bwav/pixelwright/wiki/Command-List).
 
 | Job | Commands |
 |---|---|
-| Turn a render into pixel art | `make` (all steps from a recipe), `items` (one generated sheet of separate things to a sprite each), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells`, `offgrid` (flags renders that are half vector art), `blocks` (block size, then whether it holds everywhere; `--expect WxH`, `--fix`), `holes` (see-through bites a background cut left in faces; `--source`, `--fill`), `halo` (old background left in a cut-out's edge; view and repair) |
+| Turn a render into pixel art | `make` (all steps from a recipe), `items` (one generated sheet of separate things to a sprite each), `snap`, `bg`, `palette`, `clean`, `crop`, `pixelize`, `tells`, `offgrid` (flags renders that are half vector art), `blocks` (block size, then whether it holds everywhere; `--expect WxH`, `--fix`), `holes` (see-through bites a background cut left in faces; `--source`, `--fill`), `halo` (old background left in a cut-out's edge; view and repair), `debris` and `islands` (backdrop between the legs, loose specks; `--fix`), `aa`, `lines`, `clusters` (line and pixel craft), `find` and `tech` (pixel art in a folder, and what techniques it uses) |
 | Colour | `palette`, `palettes`, `swap`, `ramp`, `fit` (Game Boy and NES budgets; `--sprite`/`--scene` NES colour rules), `ladder` (one item at 16/24/32 px); `ramp --check` shape flags, `ramp --wheel` palette grids |
-| Tiles and UI | `tile`, `tilecheck` (what shows when a tile repeats; the gate for a set), `tilevary` (variants that fit side by side), `tilelay` (a map without the grid), `hextile` (a hexagon tile from a texture, or the check of one), `tileset`, `cubenet` (fold a cross sheet into a block), `iso`, `isolines` (2:1 line rhythm), `isocircle`, `isoorder` (draw order of isometric boxes), `nineslice`, `uikit` (a sheet of panels, buttons and icons cut by one template, so a new sheet is a new skin), `font`, `parallax` (pixel-perfect loop), `screen` (native resolution and tile fit) |
+| Tiles and UI | `tile`, `tilecheck` (what shows when a tile repeats; the gate for a set), `tilevary` (variants that fit side by side), `tilelay` (a map without the grid), `hextile` (a hexagon tile from a texture, or the check of one), `tileset`, `cubenet` (fold a cross sheet into a block), `iso`, `isolines` (2:1 line rhythm), `isocircle`, `isoorder` (draw order of isometric boxes), `ysort` (sort rows of top-down props; `--split`), `nineslice`, `uikit` (a sheet of panels, buttons and icons cut by one template, so a new sheet is a new skin), `font`, `parallax` (pixel-perfect loop), `screen` (native resolution and tile fit) |
 | Docs | `tutorial` (an animated tutorial card GIF from a JSON spec, for a README or wiki page) |
-| Animate a still in code | `frames`, `grid`, `mask`, `buildup`, `assemble`, `collapse`, `breathe`, `idle-breathe` |
-| Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact`, `motion` (where a strip moves, and boxes that must stay still) |
+| Animate a still in code | `frames`, `grid`, `mask`, `buildup`, `assemble`, `collapse`, `breathe`, `idle-breathe`, `shine`, `glitch`, `rain`, `snow`, `neonrain` |
+| Clean a model's animation | `anim`, `dirs`, `loop`, `loopcheck`, `gait`, `fxcheck`, `strike` (attack timing), `flash` (hit flash), `overlap`, `contact`, `motion` (where a strip moves, and boxes that must stay still), `cycle-mirror`, `loopplan`, `squash` |
+| Check a cut-out rig | `intact` (no loose or doubled part), `rigid` (a hand moves as one piece), `limbcut` (no clothing cut with the arm), `legible` (the sheet against its floor) |
 | Edit models and poses | `pad`, `unpad`, `locality`, `action-inputs` |
-| 3D-ish | `rotate`, `stack`, `carve`, `normals` (`--materials`: maps for glow, roughness and metal), `shadow`, `reflect` |
+| 3D-ish | `rotate`, `stack`, `carve`, `normals` (`--materials`: maps for glow, roughness and metal), `shadow`, `reflect`, `rendersheet` (renders of a 3D model in every facing to one sheet; the same `--palette` keeps two versions of a model alike) |
 | Aseprite | `aseprite` (frames or a strip to an `.aseprite` file with timings, tags and layers), `layers` (cut a sprite into parts, with what each part hides filled in), `touchup` (what a hand edit changed) |
 | Ship it | `pack`, `atlas`, `review`, `doctor` |
 
@@ -132,7 +134,8 @@ the file. Details: [Aseprite](https://github.com/m4bwav/pixelwright/wiki/Aseprit
 | [pixelwright-animate](skills/pixelwright-animate/SKILL.md) | an existing still moves; sheets, previews, review page |
 
 Rendering a new still is a generator's job (ComfyUI, PixelLab); judging pixel art is artwright-pixel's. pixelwright
-sits between them and does not rebuild either.
+sits between them and does not rebuild either. Many small sprites from a seed, without art, go to
+[procwright](https://github.com/m4bwav/procwright) when it is installed.
 
 ## Install
 
@@ -209,7 +212,7 @@ More on each pairing, with an example flow: [Works with](https://github.com/m4bw
 
 ## Choices made
 
-Built-in palettes: PICO-8 only (CC0); every other palette comes from a file, since Lospec palettes carry their own
+Built-in palettes: PICO-8 (CC0) and the four Game Boy greens; every other palette comes from a file, since Lospec palettes carry their own
 licences. Dithering is ordered (Bayer) only and off by default; `"space": "linear"` keeps each area's light. Grid detection is pixelwright's own (phase
 coherence over edge positions, checked by a spectrum of the colour steps), so it works without artwright; artwright's checks are called, never copied.
 
